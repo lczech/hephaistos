@@ -24,18 +24,29 @@ This step only keeps them possible: a Terminal View is addressed by the ID of it
   Only `core/terminals/tmux.py` speaks control mode, so that another Keeper (herdr-core, shpool, one of our own) gives the same stream.
 - The first screen is the history and the screen of the pane from `capture-pane`, up to `terminals.history`; xterm.js keeps as many lines.
   It is how tmux renders them, as iTerm2 repaints too; what comes after is the raw output.
+  One line of commands gives it all, so that no output falls between its parts: the state of the pane (cursor, scroll region, modes such as application keys and the mouse), the history, the screen, the main screen saved below the alternate one, and the input tmux holds of a sequence not yet complete (`capture-pane -P`).
+  The output after it is what follows the reply to the last of those commands in the stream, cut there by the parser.
 - The parser of control mode passes what it does not know, and logs it once.
-- Flow control: acknowledgements over the WebSocket, as the [flow control guide of xterm.js](https://xtermjs.org/docs/guides/flowcontrol/) says, with `pause-after` of tmux behind them; tmux drops the output it holds while paused, so the View repaints after a pause.
+  It ends a block of reply only with the `%end` or `%error` of the same time and number as its `%begin`, as a program can print such a line, which a capture then holds; a line of several commands gets a block for each.
+- Keys: `send-keys -H`, at most 256 bytes a command, sent without waiting for the replies.
+  It passes every byte as it is, with each version and keyboard mode; one command takes at most about 8000, past which tmux sends nothing and still says it did, and the time of a command grows faster than its length.
+  `send-keys -l` is faster but not exact: it loses NUL (Ctrl+Space), and from tmux 3.5, for a program that asked for modifyOtherKeys, Ctrl+C, Ctrl+W, and the newlines of a paste.
+- Flow control: acknowledgements over the WebSocket, as the [flow control guide of xterm.js](https://xtermjs.org/docs/guides/flowcontrol/) says; while too much is not acknowledged, the Daemon stops reading from tmux.
+  With the View the only client, tmux then stops reading the pane, so the program waits, as with a slow terminal, and nothing is lost.
+  With another client too, e.g. the CLI, tmux reads on for it, and holds the output of the View, without bound; `pause-after=5` bounds it: tmux pauses the pane for that client only and drops what it holds, so the View continues it and repaints.
 - The Server: one WebSocket per Terminal View, `/api/terminals/{id}/stream`.
   The token is its first message, as for `/api/live`, and a connection with an `Origin` must come from the page of the Server.
   Output and keys are binary messages; sizes, acknowledgements, ended, lost and gone are JSON text messages; WebSocket tells the two apart itself (RFC 6455, opcodes 0x1 and 0x2).
-- Sizes: `refresh-client -C`; the pane takes the size of the client used last (`window-size latest`, the default of tmux), and a Panel shows a pane of another size as well as it can.
+- Sizes: `refresh-client -C`; the pane takes the size of the client used last (`window-size latest`, the default of tmux): of the View once it attaches or sends a key, else e.g. of the CLI, whose keys make it the one used last.
+  The stream tells the View the size of the pane (`%layout-change`), and xterm.js keeps that size, which the output was written for, the Panel showing it as well as it can; a View sized otherwise shows a screen half written, as the spike of 2026-10-28 did once.
 
 ### Queries of programs
 
 - tmux answers the queries of programs, e.g. which terminal it is, where the cursor is, which colours it has, as their terminal; it does so also while no View is attached, and the same from the CLI.
 - xterm.js answers none of them: the View drops its replies through the parser hooks of xterm.js (`registerCsiHandler`, `registerOscHandler`), as a second reply reaches the program as typed input, e.g. junk at a prompt or keys in vim.
-- Colours: from tmux 3.5, the View gives tmux the colours of our theme (`refresh-client -r`), again when the theme switches; on older versions, tmux answers with its own, unless the prototype finds a way that is not a hack.
+- Colours: from tmux 3.5, the View gives tmux the colours of our theme (`refresh-client -r`), again when the theme switches; tmux 3.6 also answers then whether the theme is light or dark.
+  Before, with only control clients, tmux 3.4 answers black for both, and 3.2a and 3.3a give no answer: there, the Daemon sets the `window-style` of the pane to the colours of the View while one is attached, again when the theme switches, and unsets it once the last detaches; a CLI attached meanwhile shows those colours too.
+  A program gets one answer, so a View and a CLI attached at once, or two Views, cannot both have their own colours, with any version; the View last attached or switched sets them.
 
 ### Lifecycle
 
@@ -102,9 +113,26 @@ As in GNOME Terminal and Zed, and the terminal panels of VS Code and JetBrains:
   | Connecting | `loader-circle` |
   | The right-click menu | `copy`, `clipboard-paste`, `text-select`, `external-link` |
 
+## What the prototype found
+
+Scripts and raw output: `.agents/scratch/terminal-view/proto/` (`NOTES.md`), with each tmux from 3.2a to 3.8.
+
+- From a key to its echo, median (p99): 1.5 to 1.6 ms (2.0) through a control client, the relay of the Server (Starlette, uvicorn) and a WebSocket; 0.5 ms (0.8) with `tmux attach` in a pty; 0.2 to 0.3 ms with the program in a pty alone.
+  Far below a frame of the screen (16 ms).
+- Heavy output (`cat` of 32 MiB) is bound by tmux, which takes a whole core parsing it for its own screen: through the whole stream 14 MiB/s with tmux 3.2a, 11 with 3.5a, 23 with 3.8, but 4 to 6 with 3.4 (Ubuntu and conda-forge alike), which is as slow for `tmux attach` (7 to 9).
+  The Daemon takes 1 to 3.5 s of CPU for those 32 MiB (unescaping by the C decoder of Python, 3 times faster than a regular expression); the WebSocket client, 1 to 2 s.
+- Queries: tmux answers DA1, DA2, DSR, CPR, XTVERSION and the size in characters with each version; from 3.4 also the sizes in pixels, guessed for control clients; from 3.6 DECRQM, DECRQSS and the theme (`?996n`); OSC 10 and 11 as above; never OSC 4, 12 or 52, XTGETTCAP or the kitty keyboard.
+  Each query reaches the View too, in the output, so xterm.js must drop its replies.
+- First screen: the same as the pane, cell by cell and with the cursor, in 30 trials of each case with tmux 3.4 and 10 with each version (a prompt with history, a TUI on the alternate screen with a scroll region, a program writing coloured lines), but for one thing: the colours set just before the capture are lost (tmux gives no format for them), so the text the program writes after it in them shows without them, until it sets colours again.
+- Sizes, flow control and keys: as in the Decisions above.
+
+Decided with the user then:
+- Colours before tmux 3.5: by `window-style` while a View is attached, as in the Decisions above.
+- The colours lost at the first screen are accepted, as iTerm2 has them too: they last until the program next sets colours, mostly the next line; avoiding them would take a terminal emulator of our own in the Daemon for each Terminal shown, as Orca has.
+
 ## Steps
 
-- [ ] 0 A prototype in `.agents/scratch/terminal-view/`, not tracked, measuring before the design goes into the Core:
+- [x] 0 A prototype in `.agents/scratch/terminal-view/`, not tracked, measuring before the design goes into the Core:
   - the time from a key to its echo, through a control client, an asyncio relay and a WebSocket, against `tmux attach` in a pty;
   - the throughput of heavy output (e.g. `cat` of a large file) through the parser of control mode in Python, and its CPU;
   - which queries tmux answers, and how, with tmux 3.4 and a later one; whether colours can reach tmux 3.4;
