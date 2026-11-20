@@ -139,7 +139,7 @@ Decided with the user then:
   - how `send-keys -H` passes keys, e.g. Home, End, Shift+Enter;
   - `pause-after` under heavy output.
   The results go into this plan; bad ones go to the user before any further step.
-- [ ] 1 Lucide updated to 1.77.
+- [x] 1 Lucide updated to 1.77.
 - [ ] 2 The stream in the Core: the stream of the Keeper, control mode for tmux, with tests against every tmux version, as the Keeper has.
 - [ ] 3 The actions of the Core: restoring in the last current directory or its nearest parent; forgetting lost Terminals when the Daemon starts (`terminals.forget_after_days`).
 - [ ] 4 The Server: endpoints for creating, renaming, closing, killing and restoring Terminals, and the stream (API minor bump).
