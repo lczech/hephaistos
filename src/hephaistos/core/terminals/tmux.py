@@ -18,20 +18,19 @@ import subprocess
 import tempfile
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime
 from functools import cached_property
 from pathlib import Path
 
 from hephaistos.core import config
 from hephaistos.core.terminals.keeper import (
     TERMINAL_VARIABLE,
-    Ending,
     KeeperError,
     Listing,
     NameTakenError,
     NoSuchSessionError,
     Session,
 )
+from hephaistos.core.terminals.tmux_stream import TmuxStream, ending, tmux_time
 from hephaistos.core.utils import scopes as scopes_module
 from hephaistos.core.utils.paths import HOME_VARIABLE, Paths
 from hephaistos.core.utils.scopes import Scopes
@@ -373,24 +372,6 @@ def _id(text: str) -> uuid.UUID | None:
         return None
 
 
-def _time(text: str) -> datetime:
-    return datetime.fromtimestamp(int(text), UTC)
-
-
-def _ending(dead: str, kept: str, status: str, signal: str, at: str) -> Ending | None:
-    """How the program of a pane ended, from its fields; None while it runs.
-
-    Only once our hook `kept` it, as tmux then knows how; not if it runs again, respawned by hand.
-    """
-    if dead != "1" or kept != "1":
-        return None
-    return Ending(
-        status=int(status) if status else None,
-        signal=int(signal) if signal and not status else None,
-        at=_time(at) if at else None,
-    )
-
-
 class TmuxKeeper:
     """Keeps Terminals alive in tmux; see the module docstring."""
 
@@ -413,6 +394,7 @@ class TmuxKeeper:
         self.timeout = timeout
         self._detect_scopes = detect_scopes
         self._checked = False
+        self.version: tuple[int, int] | None = None  # once `check` found it
 
     @classmethod
     def from_settings(cls, paths: Paths, env: Mapping[str, str] = os.environ) -> "TmuxKeeper":
@@ -502,6 +484,7 @@ class TmuxKeeper:
                 " install a newer one, e.g. in your home directory, and set terminals.tmux.path"
                 " to it"
             )
+        self.version = found.version
         self.config = config_text(self.history, reaping=found.may_miss_exits, hinting=found.hints)
         self._write_config()
         self._checked = True
@@ -558,10 +541,10 @@ class TmuxKeeper:
                 program=started if program in WRAPPERS else program,
                 pid=int(pid) if pid else None,  # a dead pane holds none since 3.8
                 attached=int(attached),
-                created_at=_time(created),
-                active_at=_time(active),
+                created_at=tmux_time(created),
+                active_at=tmux_time(active),
                 panes=1,
-                ending=_ending(dead, kept, dead_status, dead_signal, dead_time),
+                ending=ending(dead, kept, dead_status, dead_signal, dead_time),
             )
         except ValueError:
             log.warning("skipped a tmux session we cannot read: %r", record[:200])
@@ -796,6 +779,11 @@ class TmuxKeeper:
     def attach_command(self, session: Session) -> list[str]:
         """Plain `tmux attach-session`, by the ID of the session: tmux, as the user knows it."""
         return [self.binary, *self._options(), "attach-session", "-t", session.key]
+
+    def stream(self, session: Session, size: tuple[int, int]) -> TmuxStream:
+        """A client in control mode on `session`; see `Keeper.stream` and `tmux_stream`."""
+        self.check()
+        return TmuxStream([self.binary, *self._options()], self.version, session, size)
 
     def kill(self, name: str, *, force: bool = False) -> None:
         """Ends a session; see `Keeper.kill`.

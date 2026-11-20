@@ -21,7 +21,7 @@ This step only keeps them possible: a Terminal View is addressed by the ID of it
   Control mode passes the bytes a program writes as they are, before tmux parses them (`window.c`, `control.c` of tmux), so xterm.js shows what the program wrote, with its own scrollback.
   Others build the same parts: a process holding the pty and a screen to repaint from (Orca: a daemon with a headless xterm.js; VS Code: the pty host), a transport, flow control, xterm.js; here, tmux is the process holding the pty.
 - The Core gets a stream that knows nothing of tmux, behind the Keeper: a first screen, then output bytes, ended or lost; and from the View, keys and sizes.
-  Only `core/terminals/tmux.py` speaks control mode, so that another Keeper (herdr-core, shpool, one of our own) gives the same stream.
+  Only the tmux modules (`core/terminals/tmux.py`, `tmux_stream.py`) speak tmux, so that another Keeper (herdr-core, shpool, one of our own) gives the same stream.
 - The first screen is the history and the screen of the pane from `capture-pane`, up to `terminals.history`; xterm.js keeps as many lines.
   It is how tmux renders them, as iTerm2 repaints too; what comes after is the raw output.
   One line of commands gives it all, so that no output falls between its parts: the state of the pane (cursor, scroll region, modes such as application keys and the mouse), the history, the screen, the main screen saved below the alternate one, and the input tmux holds of a sequence not yet complete (`capture-pane -P`).
@@ -31,9 +31,9 @@ This step only keeps them possible: a Terminal View is addressed by the ID of it
 - Keys: `send-keys -H`, at most 256 bytes a command, sent without waiting for the replies.
   It passes every byte as it is, with each version and keyboard mode; one command takes at most about 8000, past which tmux sends nothing and still says it did, and the time of a command grows faster than its length.
   `send-keys -l` is faster but not exact: it loses NUL (Ctrl+Space), and from tmux 3.5, for a program that asked for modifyOtherKeys, Ctrl+C, Ctrl+W, and the newlines of a paste.
-- Flow control: acknowledgements over the WebSocket, as the [flow control guide of xterm.js](https://xtermjs.org/docs/guides/flowcontrol/) says; while too much is not acknowledged, the Daemon stops reading from tmux.
-  With the View the only client, tmux then stops reading the pane, so the program waits, as with a slow terminal, and nothing is lost.
-  With another client too, e.g. the CLI, tmux reads on for it, and holds the output of the View, without bound; `pause-after=5` bounds it: tmux pauses the pane for that client only and drops what it holds, so the View continues it and repaints.
+- Flow control: acknowledgements over the WebSocket, as the [flow control guide of xterm.js](https://xtermjs.org/docs/guides/flowcontrol/) says; while too much is not acknowledged, the Server takes no events from the stream.
+  The stream reads tmux at once whatever, holds up to 1 MiB of output, and past that drops it and says so; once the View caught up, it repaints from a new Screen (decided with the user, after step 2 found the flow control of tmux unfit, see below).
+  So the program never waits for a View, and tmux never holds output for one.
 - The Server: one WebSocket per Terminal View, `/api/terminals/{id}/stream`.
   The token is its first message, as for `/api/live`, and a connection with an `Origin` must come from the page of the Server.
   Output and keys are binary messages; sizes, acknowledgements, ended, lost and gone are JSON text messages; WebSocket tells the two apart itself (RFC 6455, opcodes 0x1 and 0x2).
@@ -93,7 +93,7 @@ As in GNOME Terminal and Zed, and the terminal panels of VS Code and JetBrains:
 - The system `monospace` font; the background of the other Panels; a default palette of our own for the colours of programs, settings later.
 - xterm.js 6 with `@xterm/addon-fit`, `@xterm/addon-webgl` (its own DOM renderer as fallback), `@xterm/addon-unicode11`, `@xterm/addon-web-links` and `@xterm/addon-clipboard`.
 - A new family of Views, Terminals, in green.
-- Icons, from Lucide, updated to 1.77 for two of them:
+- Icons, from Lucide, updated to 1.77 for `square-chevrons-right`:
 
   | What | Icon |
   |---|---|
@@ -125,6 +125,7 @@ Scripts and raw output: `.agents/scratch/terminal-view/proto/` (`NOTES.md`), wit
   Each query reaches the View too, in the output, so xterm.js must drop its replies.
 - First screen: the same as the pane, cell by cell and with the cursor, in 30 trials of each case with tmux 3.4 and 10 with each version (a prompt with history, a TUI on the alternate screen with a scroll region, a program writing coloured lines), but for one thing: the colours set just before the capture are lost (tmux gives no format for them), so the text the program writes after it in them shows without them, until it sets colours again.
 - Sizes, flow control and keys: as in the Decisions above.
+- Found in step 2, by its review: tmux holds the output of a client that stops reading without bound, while another client takes the output of the pane (36 to 52 MiB in 5 s of heavy output); with `pause-after`, it pauses the pane for a client whose output it held for longer, also for a client alone, depending on timing (3 of 4 runs with tmux 3.4, 2 of 4 with 3.8), and tmux 3.8 then sent no `%pause` within 4 s, so the View would not know to repaint.
 
 Decided with the user then:
 - Colours before tmux 3.5: by `window-style` while a View is attached, as in the Decisions above.
@@ -140,7 +141,7 @@ Decided with the user then:
   - `pause-after` under heavy output.
   The results go into this plan; bad ones go to the user before any further step.
 - [x] 1 Lucide updated to 1.77.
-- [ ] 2 The stream in the Core: the stream of the Keeper, control mode for tmux, with tests against every tmux version, as the Keeper has.
+- [x] 2 The stream in the Core: the stream of the Keeper, control mode for tmux, with tests against every tmux version, as the Keeper has.
 - [ ] 3 The actions of the Core: restoring in the last current directory or its nearest parent; forgetting lost Terminals when the Daemon starts (`terminals.forget_after_days`).
 - [ ] 4 The Server: endpoints for creating, renaming, closing, killing and restoring Terminals, and the stream (API minor bump).
 - [ ] 5 The Terminals View, its family and its icons.

@@ -1,11 +1,13 @@
 """What keeps Terminals alive: the interface the Core uses, whichever tool implements it.
 
-A Keeper holds the process of each Terminal and its output while nothing shows it. It knows
-nothing of the database; the Core compares its sessions with the State it stores.
+A Keeper holds the process of each Terminal and its output while nothing shows it, and streams
+it to what shows it. It knows nothing of the database; the Core compares its sessions with the
+State it stores.
 """
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -57,6 +59,86 @@ class Session:
     active_at: datetime  # when it last had input or output
     panes: int  # more than 1 if someone split it outside hephaistos; the first one counts
     ending: Ending | None = None  # how its program ended; None while it runs
+
+
+@dataclass(frozen=True)
+class Screen:
+    """All a session shows: what takes a fresh terminal of `columns` by `rows` to its state.
+
+    Its history, screen, cursor and modes; the colours its program set last, at the cursor,
+    are not in it, so the text it writes next in them shows without them until it sets some.
+    """
+
+    data: bytes
+    columns: int
+    rows: int
+
+
+@dataclass(frozen=True)
+class Output:
+    """What the program of a session wrote, as it wrote it, for the size last given."""
+
+    data: bytes
+
+
+@dataclass(frozen=True)
+class Resized:
+    """The session has another size, e.g. that of another terminal used last."""
+
+    columns: int
+    rows: int
+
+
+@dataclass(frozen=True)
+class Dropped:
+    """The stream dropped output while the reader lagged: `Stream.repaint` gives a Screen."""
+
+
+@dataclass(frozen=True)
+class Ended:
+    """The program of the session ended; it stays, showing its last screen."""
+
+    ending: Ending
+
+
+#: What a stream gives: first a Screen, then the others as they come.
+Event = Screen | Output | Resized | Dropped | Ended
+
+
+class Stream(Protocol):
+    """A session shown in a terminal emulator, e.g. a Terminal View: its output, and keys to it.
+
+    Its events come as the reader takes them: while it takes none, the stream holds some of the
+    output, then drops it, saying so (`Dropped`); the program never waits for the reader.
+    """
+
+    def events(self) -> AsyncIterator[Event]:
+        """The events, a Screen first; they end with the session or its Keeper, or on `close`."""
+        ...
+
+    def keys(self, data: bytes) -> None:
+        """Passes `data` to the program as typed, byte for byte, e.g. ESC [ H for Home."""
+        ...
+
+    def resize(self, columns: int, rows: int) -> None:
+        """Gives the size of the terminal emulator: the session takes it if it is used last."""
+        ...
+
+    def colours(self, foreground: str, background: str) -> None:
+        """Gives the colours of the terminal emulator, `#rrggbb`, which programs may ask for."""
+        ...
+
+    def repaint(self) -> None:
+        """Asks for a Screen, e.g. after `Dropped`; it comes among the events, in its place.
+
+        A Screen holds the history too, so may be large: ask once the reader has passed on what
+        it took, else on a slow connection it may never catch up.
+        """
+        ...
+
+    async def close(self) -> None:
+        """Detaches; the session runs on."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -143,4 +225,13 @@ class Keeper(Protocol):
 
     def attach_command(self, session: Session) -> list[str]:
         """The command that attaches the terminal emulator it runs in to `session`."""
+        ...
+
+    def stream(
+        self, session: Session, size: tuple[int, int]
+    ) -> AbstractAsyncContextManager[Stream]:
+        """Shows `session` in a terminal emulator of `size`, columns and rows, in a context.
+
+        Raises NoSuchSessionError on entering if the session is gone.
+        """
         ...
