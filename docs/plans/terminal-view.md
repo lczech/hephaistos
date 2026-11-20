@@ -1,0 +1,134 @@
+# Plan: the Terminal View
+
+The step that shows Terminals in the GUI: the stream in the Server, the Terminals View, and the Terminal View, a Terminal in a Panel.
+Branch `terminal-view`, worktree `~/orca/workspaces/hephaistos/terminals`.
+Terminals in the Core and the CLI are done ([terminals](../design/core/terminals.md)); this plan holds what was agreed with the user for this step (2026-11-20).
+
+## Goal
+
+A Terminal View: a Terminal in a Panel that feels like a plain terminal emulator, e.g. GNOME Terminal, with its own scrolling, selection, mouse, keys and colours, and no sign of tmux.
+Closing the Panel, the GUI or the Daemon leaves the Terminal running.
+The CLI attaches with plain tmux, which shows that it is tmux.
+
+Terminals on other Machines move to the step "Other Machines and Sync" (to note in the roadmap, on master).
+This step only keeps them possible: a Terminal View is addressed by the ID of its Terminal alone, as other entities are, its Machine coming from the State that Sync will copy; the stream client of the GUI is handed the Server to connect to, and a Server never relays the stream of another Machine.
+
+## Decisions
+
+### The stream
+
+- Each open Terminal View has one tmux client in control mode (`tmux -C attach`), a child of the Daemon.
+  Control mode passes the bytes a program writes as they are, before tmux parses them (`window.c`, `control.c` of tmux), so xterm.js shows what the program wrote, with its own scrollback.
+  Others build the same parts: a process holding the pty and a screen to repaint from (Orca: a daemon with a headless xterm.js; VS Code: the pty host), a transport, flow control, xterm.js; here, tmux is the process holding the pty.
+- The Core gets a stream that knows nothing of tmux, behind the Keeper: a first screen, then output bytes, ended or lost; and from the View, keys and sizes.
+  Only `core/terminals/tmux.py` speaks control mode, so that another Keeper (herdr-core, shpool, one of our own) gives the same stream.
+- The first screen is the history and the screen of the pane from `capture-pane`, up to `terminals.history`; xterm.js keeps as many lines.
+  It is how tmux renders them, as iTerm2 repaints too; what comes after is the raw output.
+- The parser of control mode passes what it does not know, and logs it once.
+- Flow control: acknowledgements over the WebSocket, as the [flow control guide of xterm.js](https://xtermjs.org/docs/guides/flowcontrol/) says, with `pause-after` of tmux behind them; tmux drops the output it holds while paused, so the View repaints after a pause.
+- The Server: one WebSocket per Terminal View, `/api/terminals/{id}/stream`.
+  The token is its first message, as for `/api/live`, and a connection with an `Origin` must come from the page of the Server.
+  Output and keys are binary messages; sizes, acknowledgements, ended, lost and gone are JSON text messages; WebSocket tells the two apart itself (RFC 6455, opcodes 0x1 and 0x2).
+- Sizes: `refresh-client -C`; the pane takes the size of the client used last (`window-size latest`, the default of tmux), and a Panel shows a pane of another size as well as it can.
+
+### Queries of programs
+
+- tmux answers the queries of programs, e.g. which terminal it is, where the cursor is, which colours it has, as their terminal; it does so also while no View is attached, and the same from the CLI.
+- xterm.js answers none of them: the View drops its replies through the parser hooks of xterm.js (`registerCsiHandler`, `registerOscHandler`), as a second reply reaches the program as typed input, e.g. junk at a prompt or keys in vim.
+- Colours: from tmux 3.5, the View gives tmux the colours of our theme (`refresh-client -r`), again when the theme switches; on older versions, tmux answers with its own, unless the prototype finds a way that is not a hack.
+
+### Lifecycle
+
+- Closing the Panel of a Terminal View detaches, always: the Terminal keeps running, its output too.
+- "Close terminal" (in the bar of the Terminal View and on the rows of the Terminals View) closes it as a tab of a terminal emulator does (SIGHUP, `terminal close`).
+  It asks first when a program other than the shell of the Terminal runs.
+  A Terminal still running 5 s later says so, and the button becomes "Kill" (SIGKILL, `terminal kill`); nothing is killed without it.
+- Ctrl+D in an ended Terminal closes it, as attached from the CLI: control mode runs no key bindings, so the View does it.
+- A lost Terminal is restored as a new login shell, its earlier output gone, in its last current directory; where that is gone, in the nearest of its parents that exists, else in the home directory.
+  Opening the GUI restores the lost Terminals of the Terminal Views in its Layout, and only those; the Terminals View restores one by its action.
+- Lost Terminals, and ended ones whose last screen went, are forgotten `terminals.forget_after_days` (30) after they were found gone, once when the Daemon starts: new lost ones come only with a reboot or a crash of the tmux server, and nothing runs between.
+  A Terminal View of a forgotten one says it is gone, with Close.
+- A Terminal opened again in the same GUI focuses its Panel; another GUI, e.g. the phone, attaches a client of its own.
+- When the connection drops, e.g. the Daemon restarts or the laptop sleeps, the View says "reconnecting…", connects again by itself, and repaints.
+
+### The Terminals View
+
+- A list as the others: name, status, current directory, program, last active; the most recently active first; a filter by status; ended and lost rows dimmed.
+- A row opens its Terminal View.
+- Actions on rows: rename, close (then kill), restore a lost one.
+- Its bar: "New terminal", in the home directory.
+- "Terminal here" opens a new Terminal at a Checkout, and at a folder in the Explorer.
+- Statuses: open, at its prompt; open, a program runs (any program other than the shell of the Terminal, by the last pass of the Watcher); ended, with status 0; ended, with another status; ended by a signal; lost.
+
+### Keys
+
+As in GNOME Terminal and Zed, and the terminal panels of VS Code and JetBrains:
+- Ctrl+Shift+W closes the active Panel, in every View; Ctrl+W keeps doing so outside Terminal Views.
+- In a Terminal View, every key goes to the program, Ctrl+W, Ctrl+F and Alt+← and Alt+→ included, but Ctrl+Shift+W, Ctrl+Shift+C (copy) and Ctrl+Shift+V (paste); later Ctrl+Shift+F (find).
+- In a browser, a page receives neither Ctrl+W nor Ctrl+Shift+W (reserved by Chrome and Firefox); only the Desktop does.
+
+### Mouse, clipboard and links
+
+- Selecting, with a double click a word and a triple click a line; Shift selects also where a program takes the mouse, e.g. htop.
+- In the Desktop, a selection is copied to the selection clipboard of Linux, and a middle click pastes it, as GNOME Terminal does; browsers cannot.
+- A right-click menu: copy, paste, select all, open link.
+- Ctrl+click opens links, plain URLs and those programs mark (OSC 8), in the browser of the user from the Desktop, in a new tab from a browser.
+- Programs may write to the clipboard (OSC 52), e.g. vim over SSH, but never read it: anything printed in a Terminal could read it otherwise.
+- In the Desktop, a file dropped onto a Terminal pastes its path, quoted.
+- The title a program sets (OSC 0 and 2) shows in the tooltip of the tab, below the name of the Terminal, which the tab keeps.
+
+### Looks
+
+- The system `monospace` font; the background of the other Panels; a default palette of our own for the colours of programs, settings later.
+- xterm.js 6 with `@xterm/addon-fit`, `@xterm/addon-webgl` (its own DOM renderer as fallback), `@xterm/addon-unicode11`, `@xterm/addon-web-links` and `@xterm/addon-clipboard`.
+- A new family of Views, Terminals, in green.
+- Icons, from Lucide, updated to 1.77 for two of them:
+
+  | What | Icon |
+  |---|---|
+  | Terminal View | `square-terminal` |
+  | Terminals View | two of `square-terminal`, drawn |
+  | New terminal, Terminal here | `square-terminal` open at a corner, with a +, drawn |
+  | Close terminal | `square-power` |
+  | Kill | `skull` |
+  | Restore | an arrow turning back in a square, drawn |
+  | Rename | `square-pen` |
+  | Open, at its prompt | `square-chevron-right` |
+  | Open, a program runs | `square-chevrons-right` |
+  | Ended, status 0 | `square-check` |
+  | Ended, another status | `square-x` |
+  | Ended by a signal | `square-exclamation-point` |
+  | Lost | `square-dashed` |
+  | Connecting | `loader-circle` |
+  | The right-click menu | `copy`, `clipboard-paste`, `text-select`, `external-link` |
+
+## Steps
+
+- [ ] 0 A prototype in `.agents/scratch/terminal-view/`, not tracked, measuring before the design goes into the Core:
+  - the time from a key to its echo, through a control client, an asyncio relay and a WebSocket, against `tmux attach` in a pty;
+  - the throughput of heavy output (e.g. `cat` of a large file) through the parser of control mode in Python, and its CPU;
+  - which queries tmux answers, and how, with tmux 3.4 and a later one; whether colours can reach tmux 3.4;
+  - how `send-keys -H` passes keys, e.g. Home, End, Shift+Enter;
+  - `pause-after` under heavy output.
+  The results go into this plan; bad ones go to the user before any further step.
+- [ ] 1 Lucide updated to 1.77.
+- [ ] 2 The stream in the Core: the stream of the Keeper, control mode for tmux, with tests against every tmux version, as the Keeper has.
+- [ ] 3 The actions of the Core: restoring in the last current directory or its nearest parent; forgetting lost Terminals when the Daemon starts (`terminals.forget_after_days`).
+- [ ] 4 The Server: endpoints for creating, renaming, closing, killing and restoring Terminals, and the stream (API minor bump).
+- [ ] 5 The Terminals View, its family and its icons.
+- [ ] 6 The Terminal View: xterm.js, the stream client, ended, lost and gone, reconnecting, closing then killing, restoring with the Layout, queries dropped.
+- [ ] 7 Keys, the clipboard, the right-click menu, links and titles; Ctrl+Shift+W in every View.
+- [ ] 8 In the Desktop: the selection clipboard and middle click, dropped files, links in the browser of the user.
+- [ ] 9 "Terminal here" at Checkouts and in the Explorer.
+
+Each with tests; to test across them:
+- keys (e.g. Home, End) and colours reach programs as xterm.js sends them;
+- a pane whose size another client sets, e.g. the CLI attached too, still shows well in its Panel;
+- closing the Panel, the GUI or the Daemon leaves the Terminal running, and the View reconnects after the Daemon restarts;
+- a program sees one reply to each of its queries.
+
+## At the merge
+
+- `gui/package-lock.json` changes: the main checkout needs `uv run npm --prefix gui ci && uv run npm --prefix gui run fetch-electron` before a build.
+- The roadmap (on master): this step done; Terminals on other Machines moved into "Other Machines and Sync".
+- This plan is deleted, once its decisions are in the ADRs and design docs.
