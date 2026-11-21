@@ -1,0 +1,163 @@
+// The stream of a Terminal: one WebSocket per Terminal View, to the Server of its Machine
+// (`/api/terminals/{id}/stream`, docs/design/daemon/server.md#terminals).
+
+import type { Schemas } from "../../api/client";
+import { forgetToken, token } from "../../token";
+
+export type Size = Schemas["SizeJson"];
+export type Ending = Schemas["EndingJson"];
+export type Colours = Schemas["ColoursJson"];
+/** Why a Terminal shows nothing: closed, lost (to restore first), or its last screen gone. */
+export type Gone = Schemas["StreamGoneJson"]["gone"];
+export type StreamState = "connecting" | "live" | "reconnecting" | "refused" | "stopped";
+
+/**
+ * What a stream shows, in the order it comes: a write resolves once its terminal emulator has
+ * shown it, and only then is it acknowledged, which the Server's flow control waits for.
+ */
+export interface Shown {
+  screen(size: Size, data: Uint8Array): Promise<void>; // all of it, for a fresh terminal
+  output(data: Uint8Array): Promise<void>;
+  resized(size: Size): void; // the output after it is for this size
+  dropped(): void; // output was dropped while lagging: a Screen comes
+  ended(ending: Ending): void; // its program ended; it shows its last screen
+  gone(why: Gone): void; // nothing to show: the stream connects no more
+  state(state: StreamState): void;
+}
+
+const REFUSED = 4401; // the Server's close code for a wrong or renewed token
+const AGAIN = 4000; // the stream ended while its Terminal is still there: at once again
+export const FIRST_DELAY = 500; // before connecting again; doubles with each failure
+export const LAST_DELAY = 15_000;
+
+type Socket = Pick<WebSocket, "send" | "close"> & {
+  binaryType: BinaryType;
+  onopen: ((event: Event) => void) | null;
+  onmessage: ((event: MessageEvent) => void) | null;
+  onclose: ((event: CloseEvent) => void) | null;
+};
+
+/** A Terminal's stream: connects again until stopped or gone, ever later after each failure. */
+export class TerminalStream {
+  private socket: Socket | null = null;
+  private open = false;
+  private delay = FIRST_DELAY;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  private screen: Size | null = null; // a Screen's size, while its bytes are to come
+  private written: Promise<void> = Promise.resolve(); // what is shown, in order
+  private finished = false; // stopped, or gone
+  private colouring: Colours | null = null;
+
+  constructor(
+    private readonly id: string,
+    private size: Size,
+    private readonly shown: Shown,
+    private readonly connectTo: (url: URL) => Socket = (url) => new WebSocket(url),
+  ) {}
+
+  start(): void {
+    this.shown.state("connecting");
+    this.connect();
+  }
+
+  stop(): void {
+    this.finished = true;
+    clearTimeout(this.retry);
+    this.drop();
+    this.shown.state("stopped");
+  }
+
+  /** Keys as the terminal emulator gives them, e.g. ESC [ A for Up; none while disconnected. */
+  keys(data: Uint8Array): void {
+    if (this.open) this.socket?.send(data);
+  }
+
+  resize(size: Size): void {
+    this.size = size;
+    if (this.open) this.socket?.send(JSON.stringify({ resize: size }));
+  }
+
+  /** The colours programs get when they ask, given again on each connection. */
+  colours(colours: Colours): void {
+    this.colouring = colours;
+    if (this.open) this.socket?.send(JSON.stringify({ colours }));
+  }
+
+  private connect(): void {
+    const url = new URL(`/api/terminals/${this.id}/stream`, window.location.href);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    const socket = this.connectTo(url);
+    socket.binaryType = "arraybuffer";
+    this.socket = socket;
+    this.screen = null;
+    const sent = token();
+    socket.onopen = () => {
+      this.open = true;
+      socket.send(JSON.stringify({ token: sent, ...this.size }));
+      if (this.colouring) socket.send(JSON.stringify({ colours: this.colouring }));
+      this.delay = FIRST_DELAY;
+      this.shown.state("live");
+    };
+    socket.onmessage = (event: MessageEvent) => this.take(socket, event.data);
+    socket.onclose = (event: CloseEvent) => {
+      if (socket !== this.socket) return;
+      this.socket = null;
+      this.open = false;
+      if (this.finished) return;
+      if (event.code === REFUSED) {
+        forgetToken(sent); // the page then shows how to get one, unless a newer one came
+        if (token() === null) {
+          this.shown.state("refused");
+          return;
+        }
+      }
+      this.later(event.code === AGAIN);
+    };
+  }
+
+  /** Acts on a message in order with what is shown before it. */
+  private take(socket: Socket, data: unknown): void {
+    if (typeof data !== "string") {
+      const bytes = new Uint8Array(data as ArrayBuffer);
+      const size = this.screen;
+      this.screen = null;
+      this.shownThen(async () => {
+        await (size ? this.shown.screen(size, bytes) : this.shown.output(bytes));
+        if (socket === this.socket) socket.send(JSON.stringify({ ack: bytes.length }));
+      });
+      return;
+    }
+    const message = JSON.parse(data) as Record<string, unknown>;
+    if ("screen" in message) this.screen = message.screen as Size;
+    else if ("resized" in message)
+      this.shownThen(() => this.shown.resized(message.resized as Size));
+    else if ("dropped" in message) this.shownThen(() => this.shown.dropped());
+    else if ("ended" in message) this.shownThen(() => this.shown.ended(message.ended as Ending));
+    else if ("gone" in message) {
+      this.finished = true;
+      this.shownThen(() => this.shown.gone(message.gone as Gone));
+    }
+  }
+
+  private shownThen(next: () => void | Promise<void>): void {
+    this.written = this.written.then(next, next);
+  }
+
+  /** Connects again: soon for a stream that ended while its Terminal is there, else ever later. */
+  private later(soon: boolean): void {
+    this.shown.state("reconnecting");
+    const delay = soon ? FIRST_DELAY : this.delay;
+    if (!soon) this.delay = Math.min(this.delay * 2, LAST_DELAY);
+    this.retry = setTimeout(() => this.connect(), delay);
+  }
+
+  /** Closes the socket without waiting for its handshake, which a stuck one never finishes. */
+  private drop(): void {
+    const socket = this.socket;
+    this.socket = null;
+    this.open = false;
+    if (socket === null) return;
+    socket.onopen = socket.onmessage = socket.onclose = null;
+    socket.close();
+  }
+}
