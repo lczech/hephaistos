@@ -12,6 +12,7 @@ import type { KindName } from "./kinds";
 import { LogView } from "./log/LogView";
 import { RepositoriesView } from "./repositories/RepositoriesView";
 import { StatusView } from "./status/StatusView";
+import { TerminalView } from "./terminal/TerminalView";
 import { TerminalsView } from "./terminals/TerminalsView";
 
 /**
@@ -44,6 +45,7 @@ export const VIEWS: Record<string, View> = {
   graph: GraphView,
   explorer: ExplorerView,
   terminals: TerminalsView,
+  terminal: TerminalView,
   log: LogView,
   config: ConfigView,
   db: DbView,

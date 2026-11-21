@@ -1,52 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeStreamSocket as FakeSocket } from "../../test/terminal";
 import { forgetToken, takeTokenFromUrl } from "../../token";
 import { FIRST_DELAY, type Shown, TerminalStream } from "./stream";
-
-/** A stand-in for a WebSocket that the tests feed and drop by hand, binary messages too. */
-class FakeSocket {
-  static opened: FakeSocket[] = [];
-  readonly sent: (string | Uint8Array)[] = [];
-  binaryType: BinaryType = "blob";
-  closed = false;
-  onopen: ((event: Event) => void) | null = null;
-  onmessage: ((event: MessageEvent) => void) | null = null;
-  onclose: ((event: CloseEvent) => void) | null = null;
-
-  constructor(readonly url: URL) {
-    FakeSocket.opened.push(this);
-  }
-
-  send(data: string | Uint8Array): void {
-    this.sent.push(data);
-  }
-
-  close(): void {
-    this.closed = true;
-  }
-
-  open(): void {
-    this.onopen?.(new Event("open"));
-  }
-
-  json(message: unknown): void {
-    this.onmessage?.(new MessageEvent("message", { data: JSON.stringify(message) }));
-  }
-
-  bytes(text: string): void {
-    const data = new TextEncoder().encode(text).buffer;
-    this.onmessage?.(new MessageEvent("message", { data }));
-  }
-
-  drop(code = 1006): void {
-    this.closed = true;
-    this.onclose?.({ code, reason: "" } as CloseEvent);
-  }
-
-  /** What it sent as JSON. */
-  get messages(): unknown[] {
-    return this.sent.filter((sent) => typeof sent === "string").map((sent) => JSON.parse(sent));
-  }
-}
 
 const last = () => FakeSocket.opened.at(-1) as FakeSocket;
 const decoded = (data: Uint8Array) => new TextDecoder().decode(data);

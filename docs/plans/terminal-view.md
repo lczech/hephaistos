@@ -149,6 +149,8 @@ Decided with the user then:
 - [x] 4 The Server: endpoints for creating, renaming, closing, killing and restoring Terminals, and the stream (API minor bump).
 - [x] 5 The Terminals View, its family and its icons; its rows open the Terminal View with step 6.
 - [ ] 6 The Terminal View: xterm.js, the stream client, ended, lost and gone, reconnecting, closing then killing, restoring with the Layout, queries dropped.
+  Done: xterm.js, the stream client, ended (Ctrl+D), lost (Restore) and gone, reconnecting, queries dropped, opened from the Terminals View.
+  Left: closing then killing from its bar (see the open question on killing), restoring the lost ones of the Layout as the GUI opens, the colours again when the theme switches, and a check in a browser of xterm.js with the first screen (G1 line drawing, wraps, colours).
 - [ ] 7 Keys, the clipboard, the right-click menu, links and titles; Ctrl+Shift+W in every View.
 - [ ] 8 In the Desktop: the selection clipboard and middle click, dropped files, links in the browser of the user.
 - [ ] 9 "Terminal here" at Checkouts and in the Explorer.

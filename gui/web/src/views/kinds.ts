@@ -9,6 +9,7 @@ import {
   type LucideIcon,
   ScrollText,
   SlidersHorizontal,
+  SquareTerminal,
 } from "lucide-react";
 import type { ComponentType } from "react";
 import { FileDiffs, GitCommits, GitTipsJoining, SquareTerminals } from "../drawnIcons";
@@ -60,6 +61,7 @@ const kinds = {
   graph: { name: "Graph", icon: GitTipsJoining, family: "git" },
   explorer: { name: "Explorer", icon: Files, family: "files", offered: "menu" },
   terminals: { name: "Terminals", icon: SquareTerminals, family: "terminals", offered: "atHand" },
+  terminal: { name: "Terminal", icon: SquareTerminal, family: "terminals" }, // by its `id`
   // A plain circle until known; its tabs show that of the health (`status/health.ts`).
   status: { name: "Status", icon: Circle, family: "machine", offered: "menu", TabIcon: StatusIcon },
   log: { name: "Log", icon: ScrollText, family: "machine", offered: "menu" },

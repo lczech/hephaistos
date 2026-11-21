@@ -15,6 +15,7 @@ import { useNow } from "../../useNow";
 import { loadErrorText } from "../CheckoutError";
 import { columnFilters, filteredParams, filteredTitle } from "../filters";
 import type { ViewProps } from "../index";
+import { clickOpening, useOpenView } from "../opening";
 import { useTitle } from "../title";
 import { columns, whereText } from "./columns";
 import { byActivity, STATUSES, statusOf, statusText, toneOf } from "./status";
@@ -40,6 +41,7 @@ function failedText(what: string, error: unknown): string {
 export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
   const terminals = useTerminals();
   const actions = useTerminalActions();
+  const openView = useOpenView();
   const home = useInfo().data?.home;
   const [asked, setAsked] = useState<Asked | null>(null);
   const [closing, setClosing] = useState<ReadonlyMap<string, number>>(new Map());
@@ -200,6 +202,9 @@ export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
           label: `Actions on ${terminal.name}`,
           groups: rowActions(terminal),
         })}
+        opens={(terminal) => (click) =>
+          openView({ kind: "terminal", params: { id: terminal.id } }, clickOpening(click))
+        }
       />
       {asked && <TerminalDialog asked={asked} onClose={() => setAsked(null)} />}
     </ViewPage>

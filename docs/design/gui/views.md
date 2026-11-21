@@ -55,6 +55,17 @@ An open shell counts as at its prompt while the program shown is a shell, by a l
 Its bar makes a new Terminal, in the home directory.
 A row's menu renames it, in a dialog that stays with why a name is refused; restores a lost one; and closes it, asking first while a program runs; one still open 5 s after closing is marked, and its menu kills it instead.
 An action that fails says so in the bar, naming it and the Terminal, until the next one is done.
+A row opens its Terminal View.
+
+## Terminal
+
+The Terminal View shows a Terminal by its ID (`terminal?id=…`) in xterm.js, from its stream ([Server](../daemon/server.md#terminals)), with WebGL where it can, else xterm.js's own renderer, Unicode 11's widths, and 11,000 rows above the screen: tmux's history (`terminals.history`) and a tenth more, as tmux drops a tenth of a full one at once.
+It sends the size of its Panel, and keeps the size of the pane, which the output was written for.
+A Screen resets it, then shows all again.
+tmux answers the queries of programs, so xterm.js answers none (`views/terminal/queries.ts`): device attributes, reports of the cursor, the size, modes and settings, colours asked for, and the clipboard, which is never read.
+It gives tmux the colours of the theme, for programs that ask.
+While it connects, it says so; an ended one says how, and Ctrl+D closes it, as attached from the CLI; a lost one offers Restore, then shows it; a closed one, or one ended with its last screen gone, says so.
+Closing its Panel only detaches.
 
 ## Events
 

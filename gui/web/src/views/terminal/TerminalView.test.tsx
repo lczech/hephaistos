@@ -1,0 +1,143 @@
+import { act, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { info, json, renderWithQueries, secondsAgo, serve } from "../../test/server";
+import { FakeStreamSocket } from "../../test/terminal";
+import { InPanel } from "../../test/view";
+import { forgetToken, takeTokenFromUrl } from "../../token";
+import { TerminalView } from "./TerminalView";
+
+/** What the fake xterm.js was shown, and the keys it can be given. */
+const xterm = vi.hoisted(() => ({
+  written: [] as string[],
+  sizes: [] as string[],
+  type: (_data: string) => {},
+  disposed: false,
+}));
+
+vi.mock("@xterm/xterm", () => ({
+  Terminal: class {
+    unicode = { activeVersion: "6" };
+    parser = {
+      registerCsiHandler: () => ({ dispose() {} }),
+      registerDcsHandler: () => ({ dispose() {} }),
+      registerOscHandler: () => ({ dispose() {} }),
+    };
+    loadAddon() {}
+    open() {}
+    reset() {
+      xterm.written.push("(reset)");
+    }
+    resize(columns: number, rows: number) {
+      xterm.sizes.push(`${columns}x${rows}`);
+    }
+    write(data: Uint8Array, done: () => void) {
+      xterm.written.push(new TextDecoder().decode(data));
+      done();
+    }
+    onData(typed: (data: string) => void) {
+      xterm.type = typed;
+      return { dispose() {} };
+    }
+    onBinary() {
+      return { dispose() {} };
+    }
+    dispose() {
+      xterm.disposed = true;
+    }
+  },
+}));
+vi.mock("@xterm/addon-fit", () => ({
+  FitAddon: class {
+    proposeDimensions() {
+      return { cols: 100, rows: 30 };
+    }
+  },
+}));
+vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: class {} }));
+vi.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: class {} }));
+
+const ID = "0199e000-0000-7000-8000-00000000aaaa";
+const last = () => FakeStreamSocket.opened.at(-1) as FakeStreamSocket;
+
+function serveTerminal(): Request[] {
+  const terminal = { id: ID, name: "api", status: "open", active_at: secondsAgo(1) };
+  return serve({
+    "GET /api/info": () => json(info()),
+    "GET /api/terminals": () => json([terminal]),
+    [`POST /api/terminals/${ID}/close`]: () => new Response(null, { status: 204 }),
+    [`POST /api/terminals/${ID}/restore`]: () => json(terminal),
+  });
+}
+
+beforeEach(() => {
+  FakeStreamSocket.opened = [];
+  xterm.written = [];
+  xterm.sizes = [];
+  xterm.disposed = false;
+  vi.stubGlobal("WebSocket", FakeStreamSocket);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  takeTokenFromUrl({ hash: "#token=secret", pathname: "/", search: "" } as Location);
+});
+
+afterEach(() => forgetToken());
+
+describe("the Terminal View", () => {
+  it("shows the stream of its Terminal, at the size of its Panel, and passes keys", async () => {
+    serveTerminal();
+    const { unmount } = renderWithQueries(
+      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />,
+    );
+    expect(await screen.findByText("connecting…")).toBeInTheDocument();
+    act(() => last().open());
+    expect(last().messages).toEqual([{ token: "secret", columns: 100, rows: 30 }]);
+    act(() => {
+      last().json({ screen: { columns: 100, rows: 30 } });
+      last().bytes("$ ");
+      last().bytes("ls\r\n");
+    });
+    await waitFor(() => expect(xterm.written).toEqual(["(reset)", "$ ", "ls\r\n"]));
+    expect(xterm.sizes).toEqual(["100x30"]);
+    expect(screen.queryByText("connecting…")).not.toBeInTheDocument();
+    act(() => xterm.type("x"));
+    expect(new TextDecoder().decode(last().sent.at(-1) as Uint8Array)).toBe("x");
+    unmount();
+    expect(last().closed).toBe(true); // closing the Panel only detaches
+    expect(xterm.disposed).toBe(true);
+  });
+
+  it("closes an ended Terminal on Ctrl+D", async () => {
+    const requests = serveTerminal();
+    renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
+    await screen.findByText("connecting…");
+    act(() => last().open());
+    act(() => last().json({ ended: { status: 3, signal: null, at: null } }));
+    expect(
+      await screen.findByText("Its program ended with status 3; Ctrl+D closes it."),
+    ).toBeInTheDocument();
+    act(() => xterm.type("\x04"));
+    await waitFor(() =>
+      expect(requests.some((request) => request.url.endsWith(`/${ID}/close`))).toBe(true),
+    );
+  });
+
+  it("says when its Terminal is lost, and restores it to show it", async () => {
+    const requests = serveTerminal();
+    renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
+    await screen.findByText("connecting…");
+    act(() => last().open());
+    act(() => {
+      last().json({ gone: "lost" });
+      last().drop(1000);
+    });
+    expect(await screen.findByText(/This terminal is lost/)).toBeInTheDocument();
+    act(() => screen.getByRole("button", { name: "Restore" }).click());
+    await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2)); // shown again
+    expect(requests.some((request) => request.url.endsWith(`/${ID}/restore`))).toBe(true);
+  });
+});

@@ -1,0 +1,159 @@
+import { FitAddon } from "@xterm/addon-fit";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { WebglAddon } from "@xterm/addon-webgl";
+import { Terminal } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useTerminalActions, useTerminals } from "../../api/queries";
+import controls from "../../components/controls.module.css";
+import { ViewPage } from "../../components/ViewBar";
+import type { ViewProps } from "../index";
+import { useTitle } from "../title";
+import { dropQueries } from "./queries";
+import { type Ending, type Gone, type Size, type StreamState, TerminalStream } from "./stream";
+import styles from "./TerminalView.module.css";
+
+/** Rows kept above the screen: those of tmux's history (`terminals.history`), and a tenth more,
+ * as tmux drops a tenth of a full one at once. */
+const SCROLLBACK = 11_000;
+const COLOUR = /^#[0-9a-f]{6}$/i;
+
+const STATES: Partial<Record<StreamState, string>> = {
+  connecting: "connecting…",
+  reconnecting: "reconnecting…",
+  refused: "the token was refused; see `hephaistos daemon token`",
+};
+
+const GONE: Record<Gone, string> = {
+  closed: "This terminal is closed.",
+  lost: "This terminal is lost: its session went, e.g. with a restart.",
+  screen: "Its program ended, and its last screen went with tmux.",
+};
+
+/** A theme's value of a variable of `theme.css`, e.g. `--background`. */
+function themed(element: Element, name: string): string {
+  return getComputedStyle(element).getPropertyValue(name).trim();
+}
+
+function endingText(ending: Ending): string {
+  if (ending.signal !== null) return `ended by signal ${ending.signal}`;
+  return ending.status === null ? "ended" : `ended with status ${ending.status}`;
+}
+
+/**
+ * A Terminal in a Panel, by its ID (`terminal?id=…`): xterm.js shows its stream, which takes its
+ * keys. Closing the Panel only detaches; Ctrl+D in an ended one closes it, as attached from the CLI.
+ */
+export function TerminalView({ params, setTitle }: ViewProps) {
+  const id = typeof params.id === "string" ? params.id : undefined;
+  const terminal = useTerminals().data?.find((each) => each.id === id);
+  const actions = useTerminalActions();
+  useTitle(setTitle, terminal?.name);
+  const box = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<StreamState>("connecting");
+  const [ended, setEnded] = useState<Ending | null>(null);
+  const [gone, setGone] = useState<Gone | null>(null);
+  const [attempt, setAttempt] = useState(0); // a new stream, e.g. once restored
+  const close = useEffectEvent((terminalId: string) =>
+    actions.close.mutate({ id: terminalId, force: false }),
+  );
+
+  useEffect(() => {
+    const element = box.current;
+    if (id === undefined || element === null || attempt < 0) return;
+    const shownEnded = { current: false };
+    const terminal = new Terminal({
+      allowProposedApi: true, // for Unicode 11's widths
+      fontFamily: themed(element, "--font-mono") || "monospace",
+      fontSize: Number.parseFloat(themed(element, "--code-size")) || 13,
+      scrollback: SCROLLBACK,
+      theme: { background: themed(element, "--background"), foreground: themed(element, "--text") },
+    });
+    const fit = new FitAddon();
+    terminal.loadAddon(fit);
+    terminal.loadAddon(new Unicode11Addon());
+    terminal.unicode.activeVersion = "11";
+    terminal.open(element);
+    try {
+      terminal.loadAddon(new WebglAddon());
+    } catch {
+      // Without WebGL, e.g. in a VM: xterm.js's own DOM renderer.
+    }
+    const queries = dropQueries(terminal);
+    const size = (): Size => {
+      const fits = fit.proposeDimensions();
+      const usable = fits && fits.cols >= 2 && fits.rows >= 2;
+      return usable ? { columns: fits.cols, rows: fits.rows } : { columns: 80, rows: 24 };
+    };
+    const shown = (data: Uint8Array) => new Promise<void>((done) => terminal.write(data, done));
+    const stream = new TerminalStream(id, size(), {
+      screen: async (screen, data) => {
+        terminal.reset();
+        terminal.resize(screen.columns, screen.rows);
+        await shown(data);
+      },
+      output: shown,
+      resized: (to) => terminal.resize(to.columns, to.rows),
+      dropped: () => {}, // a Screen follows
+      ended: (ending) => {
+        shownEnded.current = true;
+        setEnded(ending);
+      },
+      gone: setGone,
+      state: setState,
+    });
+    const encoder = new TextEncoder();
+    const typed = terminal.onData((data) => {
+      if (shownEnded.current && data === "\x04") close(id);
+      else stream.keys(encoder.encode(data));
+    });
+    const binary = terminal.onBinary((data) =>
+      stream.keys(Uint8Array.from(data, (character) => character.charCodeAt(0) & 0xff)),
+    );
+    const foreground = themed(element, "--text");
+    const background = themed(element, "--background");
+    if (COLOUR.test(foreground) && COLOUR.test(background)) {
+      stream.colours({ foreground, background });
+    }
+    stream.start();
+    const resizing = new ResizeObserver(() => stream.resize(size()));
+    resizing.observe(element);
+    return () => {
+      resizing.disconnect();
+      stream.stop();
+      typed.dispose();
+      binary.dispose();
+      queries.dispose();
+      terminal.dispose();
+    };
+  }, [id, attempt]);
+
+  const note = gone ? GONE[gone] : STATES[state];
+  return (
+    <ViewPage>
+      {(note || ended) && (
+        <div className={styles.note} role="status">
+          {note ?? (ended && `Its program ${endingText(ended)}; Ctrl+D closes it.`)}
+          {gone === "lost" && id && (
+            <button
+              type="button"
+              className={controls.action}
+              onClick={() =>
+                actions.restore.mutate(id, {
+                  onSuccess: () => {
+                    setGone(null);
+                    setEnded(null);
+                    setAttempt((was) => was + 1);
+                  },
+                })
+              }
+            >
+              Restore
+            </button>
+          )}
+        </div>
+      )}
+      <div ref={box} className={styles.terminal} />
+    </ViewPage>
+  );
+}
