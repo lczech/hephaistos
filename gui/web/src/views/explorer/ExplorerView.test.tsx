@@ -32,6 +32,7 @@ const DISK: Record<string, FileEntry[]> = {
 function serveDisk(): Request[] {
   return serve({
     "GET /api/info": () => json(info()),
+    "POST /api/terminals": () => json({ id: "T1", name: "proj" }, 201),
     "GET /api/repositories": () =>
       json([repository("proj", [{ ...clone("proj"), path: "/home/me/proj" }])]),
     "GET /api/files": (request) => {
@@ -237,6 +238,19 @@ describe("the Explorer View", () => {
     serveDisk();
     renderWithQueries(<Explorer initial={{ path: "/etc", root: "/home/me" }} />);
     expect(await screen.findByText("notes.md")).toBeInTheDocument(); // its root instead
+  });
+
+  it("opens a new Terminal in a folder from its menu", async () => {
+    const requests = serveDisk();
+    renderWithQueries(<Explorer initial={{ path: "/home/me", root: "/home/me" }} />);
+    fireEvent.contextMenu(await screen.findByText("proj"));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Terminal here" }));
+    await waitFor(() => {
+      const created = requests.find((request) => request.method === "POST");
+      expect(created?.url).toMatch(/\/api\/terminals$/);
+    });
+    const created = requests.find((request) => request.method === "POST");
+    expect(await created?.clone().json()).toEqual({ directory: "/home/me/proj" });
   });
 
   it("goes into a folder from its menu, within the same root", async () => {

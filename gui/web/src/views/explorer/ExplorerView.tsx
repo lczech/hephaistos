@@ -33,6 +33,7 @@ import type { ViewProps } from "../index";
 import { useKeyTarget } from "../keys";
 import { useOpenView, useShownViews } from "../opening";
 import { sortingOf, withSorting } from "../sorting";
+import { useTerminalHere } from "../terminals/here";
 import { useTitle } from "../title";
 import { ViewLink } from "../ViewLink";
 import { knownCheckouts, placeOf, RowActions, rowMenu, showsFile } from "./actions";
@@ -359,6 +360,7 @@ export function ExplorerView({
     shownTop === undefined ? undefined : known.find(({ paths }) => paths.includes(shownTop));
   const checkoutName = shownIn?.paths[0]?.split("/").at(-1) ?? "";
   const openView = useOpenView();
+  const terminalHere = useTerminalHere();
   const shownViews = useShownViews();
   const looks: ExplorerLooks = {
     open: (row) => opened.has(row.id),
@@ -533,7 +535,9 @@ export function ExplorerView({
           entry.type === "entry" ? <RowActions row={entry} place={placeOfRow(entry)} /> : null
         }
         menu={(entry) =>
-          entry.type === "entry" ? rowMenu(entry, placeOfRow(entry), openView, showIn) : undefined
+          entry.type === "entry"
+            ? rowMenu(entry, placeOfRow(entry), openView, showIn, terminalHere)
+            : undefined
         }
         seen={
           search &&

@@ -5,13 +5,16 @@ import { LayoutToggle } from "../../components/list/LayoutToggle";
 import { List } from "../../components/list/List";
 import { useList } from "../../components/list/table";
 import { BarEnd, BarGroup, ViewBar, ViewPage } from "../../components/ViewBar";
+import { SquareTerminalPlus } from "../../drawnIcons";
 import { useNow } from "../../useNow";
 import { loadErrorText, useKeptError } from "../CheckoutError";
+import { viewIconClass } from "../families";
 import type { ViewProps } from "../index";
+import { useTerminalHere } from "../terminals/here";
 import { columns } from "./columns";
 import styles from "./RepositoriesView.module.css";
 import { RepositoryDetails } from "./RepositoryDetails";
-import { entries, entryId, sortFragment, sorting, tone } from "./rows";
+import { checkout, entries, entryId, nameText, sortFragment, sorting, tone } from "./rows";
 
 /**
  * The Repositories, each with its Clones and their Worktrees within it, as `repo show` lists
@@ -22,6 +25,7 @@ export function RepositoriesView({ fragment, setFragment }: ViewProps) {
   const error = useKeptError(repositories, null);
   const home = useInfo().data?.home;
   const now = useNow(10_000);
+  const terminalHere = useTerminalHere();
   const listed = entries(repositories.data ?? []);
   const sorted = sorting(fragment);
   const [layout, setLayout] = useListLayout("repositories");
@@ -66,6 +70,18 @@ export function RepositoriesView({ fragment, setFragment }: ViewProps) {
         tone={tone}
         detailsLabel="Details"
         details={(entry) => <RepositoryDetails entry={entry} now={now} home={home} />}
+        menu={(entry) => {
+          const path = checkout(entry)?.path;
+          if (!path) return undefined; // a Repository, or a Checkout missing
+          const action = {
+            id: "terminal",
+            label: "Terminal here",
+            icon: SquareTerminalPlus,
+            iconClass: viewIconClass("terminal"),
+            onAction: () => terminalHere(path),
+          };
+          return { label: `Actions on ${nameText(entry, home)}`, groups: [[action]] };
+        }}
       />
     </ViewPage>
   );

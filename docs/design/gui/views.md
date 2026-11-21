@@ -45,6 +45,7 @@ A Diff's file header names the file and its lines, not the comparison again.
 
 The Repositories View lists the Repositories, their Clones and Worktrees as a tree, each with its state and activity.
 The row of a Checkout links to its Events and its files in the Explorer, then to what git has of it: its History, Graph, Changes and Diff; that of a Worktree to the Graph of its Clone, at its HEAD (`at`).
+Its menu opens a new Terminal there, "Terminal here", then its Terminal View.
 
 ## Terminals
 
@@ -292,6 +293,7 @@ What was copied shows in the status bar for a while (`notice.ts`).
 A file's row is marked while a Diff of it comparing the working tree, either way, is shown in any Group, from wherever it was opened: it is about the file as the Explorer shows it, on disk; a commit's changes or the staged ones are not.
 It is asked again on a hint, on focus and by its reload button.
 The Explorer opens from the row of a Checkout in Repositories, limited to it (`root`), and from the View menu, at the home directory.
+The menu of a folder opens a new Terminal there, "Terminal here", then its Terminal View.
 
 ### Finding by name
 

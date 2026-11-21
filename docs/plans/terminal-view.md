@@ -154,7 +154,7 @@ Decided with the user then:
 - [x] 7 Keys, the clipboard, the right-click menu, links and titles; Ctrl+Shift+W in every View.
 - [x] 8 In the Desktop: the selection clipboard and middle click, dropped files, links in the browser of the user.
   Links go by the guard of the Desktop as others do; the selection clipboard and middle click are xterm.js's own on Linux; files dropped paste their paths from `text/uri-list`. To try by hand in the Desktop: middle click, and dropping from Nautilus.
-- [ ] 9 "Terminal here" at Checkouts and in the Explorer.
+- [x] 9 "Terminal here" at Checkouts and in the Explorer: in the menus of their rows.
 
 Each with tests; to test across them:
 - keys (e.g. Home, End) and colours reach programs as xterm.js sends them;

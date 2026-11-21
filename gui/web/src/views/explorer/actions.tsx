@@ -4,6 +4,7 @@
 import { Copy, CopySlash, FolderInput } from "lucide-react";
 import type { Schemas } from "../../api/client";
 import type { RowAction } from "../../components/list/RowMenu";
+import { SquareTerminalPlus } from "../../drawnIcons";
 import { copyText } from "../../notice";
 import { SINCE_HEAD, WORKING_TREE } from "../../revisions";
 import { type Address, paramValues } from "../address";
@@ -121,17 +122,36 @@ function opening(id: string, label: string, address: Address, openView: OpenView
 }
 
 /**
- * A row's menu: going into a folder, showing it in the View instead; its Diff and History; then
- * copying its path, absolute or in its Checkout.
+ * A row's menu: going into a folder, showing it in the View instead, or a new Terminal there;
+ * its Diff and History; then copying its path, absolute or in its Checkout.
  */
 export function rowMenu(
   row: Shown,
   place: Place | undefined,
   openView: OpenView,
   goInto: (path: string) => void,
+  terminalHere?: (path: string) => void,
 ) {
   const into: RowAction[] = row.folder
-    ? [{ id: "into", label: "Go into folder", icon: FolderInput, onAction: () => goInto(row.path) }]
+    ? [
+        {
+          id: "into",
+          label: "Go into folder",
+          icon: FolderInput,
+          onAction: () => goInto(row.path),
+        },
+        ...(terminalHere
+          ? [
+              {
+                id: "terminal",
+                label: "Terminal here",
+                icon: SquareTerminalPlus,
+                iconClass: viewIconClass("terminal"),
+                onAction: () => terminalHere(row.path),
+              },
+            ]
+          : []),
+      ]
     : [];
   const diff = diffOf(row, place);
   const history = historyOf(row, place);

@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { cells, listRows } from "../../test/list";
@@ -28,6 +28,7 @@ function serveRepositories() {
   const old = clone("old", { active_at: secondsAgo(86_400), conflicted: 1 });
   return serve({
     "GET /api/info": () => json(info()),
+    "POST /api/terminals": () => json({ id: "T1", name: "old" }, 201),
     "GET /api/repositories": () =>
       json([
         repository("idle", [clone("idle", { present: false })]),
@@ -51,6 +52,20 @@ const names = () => listRows().map((row) => cells(row)[1]); // after the link
 const listed = () => screen.findByText("~/recent");
 
 describe("the Repositories View", () => {
+  it("opens a new Terminal at a Checkout from its menu, then its Terminal View", async () => {
+    const requests = serveRepositories();
+    const open = vi.fn<OpenView>();
+    renderWithQueries(<Repositories open={open} />);
+    await listed();
+    fireEvent.contextMenu(screen.getByText("~/old"));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Terminal here" }));
+    await waitFor(() =>
+      expect(open).toHaveBeenCalledWith({ kind: "terminal", params: { id: "T1" } }),
+    );
+    const created = requests.find((request) => request.method === "POST");
+    expect(await created?.clone().json()).toEqual({ directory: "/home/me/old" });
+  });
+
   it("lists the most recently active first, each with its Clones and their Worktrees", async () => {
     serveRepositories();
     renderWithQueries(<Repositories />);
