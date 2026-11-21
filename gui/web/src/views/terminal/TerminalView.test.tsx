@@ -53,7 +53,11 @@ vi.mock("@xterm/addon-fit", () => ({
     }
   },
 }));
-vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: class {} }));
+vi.mock("@xterm/addon-webgl", () => ({
+  WebglAddon: class {
+    onContextLoss() {}
+  },
+}));
 vi.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: class {} }));
 
 const ID = "0199e000-0000-7000-8000-00000000aaaa";

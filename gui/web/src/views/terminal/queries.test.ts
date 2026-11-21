@@ -32,7 +32,7 @@ describe("queries of programs", () => {
     expect(handled('csi {"prefix":">","final":"c"}', [])).toBe(true); // DA2
     expect(handled('csi {"final":"n"}', [6])).toBe(true); // the cursor's position
     expect(handled('csi {"final":"t"}', [14])).toBe(true); // a report of the size
-    expect(handled('csi {"final":"t"}', [22, 0])).toBe(true); // the title pushed
+    expect(handled('csi {"final":"t"}', [22, 0])).toBe(false); // the title pushed: an action
     expect(handled('csi {"final":"t"}', [8, 24, 80])).toBe(false); // not a report
     expect(handled('dcs {"intermediates":"$","final":"q"}', "m")).toBe(true); // DECRQSS
     expect(handled("osc 11", "?")).toBe(true); // the background asked for

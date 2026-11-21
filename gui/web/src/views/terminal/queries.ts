@@ -5,7 +5,7 @@
 import type { IDisposable, Terminal } from "@xterm/xterm";
 
 /** The window reports of `CSI … t` that answer; others act on the window, which xterm.js has none. */
-const REPORTS = new Set([11, 13, 14, 15, 16, 18, 19, 20, 21, 22, 23]);
+const REPORTS = new Set([11, 13, 14, 15, 16, 18, 19, 20, 21]);
 
 /** Keeps xterm.js from answering queries; returns what undoes it. */
 export function dropQueries(terminal: Terminal): IDisposable {

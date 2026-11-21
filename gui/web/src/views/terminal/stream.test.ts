@@ -143,3 +143,31 @@ describe("the stream of a Terminal", () => {
 });
 
 const LONG = 60_000;
+
+describe("connecting again after failing", () => {
+  it("backs off also once connected, until a Screen came", () => {
+    const { shown } = recording();
+    started(shown);
+    last().open();
+    last().drop(1011); // tmux cannot show it
+    vi.advanceTimersByTime(FIRST_DELAY);
+    last().open();
+    last().drop(1011);
+    vi.advanceTimersByTime(FIRST_DELAY * 2 - 1);
+    expect(FakeSocket.opened).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    expect(FakeSocket.opened).toHaveLength(3);
+  });
+
+  it("shows nothing more once stopped, and sends sizes once", async () => {
+    const { shown, seen } = recording();
+    const stream = started(shown);
+    last().open();
+    stream.resize({ columns: 80, rows: 24 }); // as given: nothing to send
+    expect(last().sent).toHaveLength(1);
+    last().bytes("late");
+    stream.stop();
+    await vi.runAllTimersAsync();
+    expect(seen).not.toContain("output late");
+  });
+});

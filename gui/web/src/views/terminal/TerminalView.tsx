@@ -67,7 +67,13 @@ export function TerminalView({ params, setTitle }: ViewProps) {
       fontFamily: themed(element, "--font-mono") || "monospace",
       fontSize: Number.parseFloat(themed(element, "--code-size")) || 13,
       scrollback: SCROLLBACK,
-      theme: { background: themed(element, "--background"), foreground: themed(element, "--text") },
+      theme: {
+        background: themed(element, "--background"),
+        foreground: themed(element, "--text"),
+        cursor: themed(element, "--text"),
+        cursorAccent: themed(element, "--background"),
+        selectionBackground: "rgba(128, 128, 128, 0.35)", // in either theme
+      },
     });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
@@ -75,18 +81,21 @@ export function TerminalView({ params, setTitle }: ViewProps) {
     terminal.unicode.activeVersion = "11";
     terminal.open(element);
     try {
-      terminal.loadAddon(new WebglAddon());
+      const webgl = new WebglAddon();
+      webgl.onContextLoss(() => webgl.dispose()); // e.g. after a suspend: the DOM renderer then
+      terminal.loadAddon(webgl);
     } catch {
       // Without WebGL, e.g. in a VM: xterm.js's own DOM renderer.
     }
     const queries = dropQueries(terminal);
-    const size = (): Size => {
+    // None while hidden, e.g. behind another tab, where FitAddon finds no size (NaN).
+    const size = (): Size | undefined => {
       const fits = fit.proposeDimensions();
-      const usable = fits && fits.cols >= 2 && fits.rows >= 2;
-      return usable ? { columns: fits.cols, rows: fits.rows } : { columns: 80, rows: 24 };
+      const usable = fits && fits.cols >= 2 && fits.rows >= 2 && fits.cols <= 1000;
+      return usable ? { columns: fits.cols, rows: Math.min(fits.rows, 1000) } : undefined;
     };
     const shown = (data: Uint8Array) => new Promise<void>((done) => terminal.write(data, done));
-    const stream = new TerminalStream(id, size(), {
+    const stream = new TerminalStream(id, size() ?? { columns: 80, rows: 24 }, {
       screen: async (screen, data) => {
         terminal.reset();
         terminal.resize(screen.columns, screen.rows);
@@ -116,7 +125,10 @@ export function TerminalView({ params, setTitle }: ViewProps) {
       stream.colours({ foreground, background });
     }
     stream.start();
-    const resizing = new ResizeObserver(() => stream.resize(size()));
+    const resizing = new ResizeObserver(() => {
+      const fits = size();
+      if (fits) stream.resize(fits);
+    });
     resizing.observe(element);
     return () => {
       resizing.disconnect();

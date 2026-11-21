@@ -2,7 +2,6 @@
 .terminal {
   flex: 1;
   min-height: 0;
-  padding: var(--space-1);
   background: var(--background);
 }
 

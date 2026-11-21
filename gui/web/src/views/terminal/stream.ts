@@ -46,6 +46,7 @@ export class TerminalStream {
   private screen: Size | null = null; // a Screen's size, while its bytes are to come
   private written: Promise<void> = Promise.resolve(); // what is shown, in order
   private finished = false; // stopped, or gone
+  private stopped = false; // nothing more is shown
   private colouring: Colours | null = null;
 
   constructor(
@@ -62,6 +63,7 @@ export class TerminalStream {
 
   stop(): void {
     this.finished = true;
+    this.stopped = true;
     clearTimeout(this.retry);
     this.drop();
     this.shown.state("stopped");
@@ -73,6 +75,7 @@ export class TerminalStream {
   }
 
   resize(size: Size): void {
+    if (size.columns === this.size.columns && size.rows === this.size.rows) return;
     this.size = size;
     if (this.open) this.socket?.send(JSON.stringify({ resize: size }));
   }
@@ -95,7 +98,6 @@ export class TerminalStream {
       this.open = true;
       socket.send(JSON.stringify({ token: sent, ...this.size }));
       if (this.colouring) socket.send(JSON.stringify({ colours: this.colouring }));
-      this.delay = FIRST_DELAY;
       this.shown.state("live");
     };
     socket.onmessage = (event: MessageEvent) => this.take(socket, event.data);
@@ -121,6 +123,7 @@ export class TerminalStream {
       const bytes = new Uint8Array(data as ArrayBuffer);
       const size = this.screen;
       this.screen = null;
+      if (size) this.delay = FIRST_DELAY; // shown: so it may fail again as soon as the first time
       this.shownThen(async () => {
         await (size ? this.shown.screen(size, bytes) : this.shown.output(bytes));
         if (socket === this.socket) socket.send(JSON.stringify({ ack: bytes.length }));
@@ -140,7 +143,8 @@ export class TerminalStream {
   }
 
   private shownThen(next: () => void | Promise<void>): void {
-    this.written = this.written.then(next, next);
+    const unlessStopped = () => (this.stopped ? undefined : next());
+    this.written = this.written.then(unlessStopped, unlessStopped);
   }
 
   /** Connects again: soon for a stream that ended while its Terminal is there, else ever later. */
