@@ -5,13 +5,14 @@ import { FakeStreamSocket } from "../../test/terminal";
 import { InPanel } from "../../test/view";
 import { forgetToken, takeTokenFromUrl } from "../../token";
 import { RestoredContext } from "../opening";
-import { TerminalView } from "./TerminalView";
+import { droppedPaths, quoted, TerminalView } from "./TerminalView";
 
 /** What the fake xterm.js was shown, and the keys it can be given. */
 const xterm = vi.hoisted(() => ({
   keys: (_event: KeyboardEvent): boolean => true,
   selection: "",
   selectedAll: false,
+  pasted: [] as string[],
   written: [] as string[],
   sizes: [] as string[],
   type: (_data: string) => {},
@@ -43,7 +44,9 @@ vi.mock("@xterm/xterm", () => ({
     selectAll() {
       xterm.selectedAll = true;
     }
-    paste() {}
+    paste(text: string) {
+      xterm.pasted.push(text);
+    }
     open() {}
     reset() {
       xterm.written.push("(reset)");
@@ -263,5 +266,35 @@ describe("the Terminal View", () => {
     ).toEqual(["Paste", "Select all"]);
     act(() => within(menu).getByRole("menuitem", { name: "Select all" }).click());
     expect(xterm.selectedAll).toBe(true);
+  });
+
+  it("pastes the paths of files dropped on it, quoted", async () => {
+    serveTerminal();
+    const { container } = renderWithQueries(
+      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />,
+    );
+    await screen.findByText("connecting…");
+    const box = container.querySelector("[class*=terminal]") as HTMLElement;
+    const data = { getData: () => "file:///home/me/a%20b.txt\r\nfile:///tmp/x", types: [] };
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: data });
+    act(() => {
+      box.dispatchEvent(drop);
+    });
+    expect(xterm.pasted.at(-1)).toBe("'/home/me/a b.txt' /tmp/x ");
+  });
+});
+
+describe("files dropped", () => {
+  it("are their paths, from file:// URIs only, decoded", () => {
+    expect(droppedPaths("# a comment\nfile:///a/%C3%A4%20b\r\nhttps://example.org/c\n")).toEqual([
+      "/a/ä b",
+    ]);
+  });
+
+  it("are quoted for a shell where they need it", () => {
+    expect(quoted("/home/me/notes.md")).toBe("/home/me/notes.md");
+    expect(quoted("/home/me/my notes")).toBe("'/home/me/my notes'");
+    expect(quoted("/tmp/it's")).toBe("'/tmp/it'\\''s'");
   });
 });

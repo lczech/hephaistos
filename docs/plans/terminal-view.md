@@ -152,7 +152,8 @@ Decided with the user then:
   Checked in headless Chromium against a scratch Daemon (`.agents/scratch/terminal-view/e2e/smoke.mjs`): keys, colours, line drawing, the size of the Panel, and after a reload the first screen from tmux, G1 line drawing and a wrapped line included.
   Left to the user: a palette of our own for the colours of programs (xterm.js's default for now).
 - [x] 7 Keys, the clipboard, the right-click menu, links and titles; Ctrl+Shift+W in every View.
-- [ ] 8 In the Desktop: the selection clipboard and middle click, dropped files, links in the browser of the user.
+- [x] 8 In the Desktop: the selection clipboard and middle click, dropped files, links in the browser of the user.
+  Links go by the guard of the Desktop as others do; the selection clipboard and middle click are xterm.js's own on Linux; files dropped paste their paths from `text/uri-list`. To try by hand in the Desktop: middle click, and dropping from Nautilus.
 - [ ] 9 "Terminal here" at Checkouts and in the Explorer.
 
 Each with tests; to test across them:

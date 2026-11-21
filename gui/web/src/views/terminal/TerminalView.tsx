@@ -80,6 +80,19 @@ function ours(event: KeyboardEvent): boolean {
   return event.ctrlKey && event.shiftKey && !event.altKey && ["w", "c", "v"].includes(key);
 }
 
+/** A path as a shell takes it as one word: as it is if plain, else in single quotes. */
+export function quoted(path: string): string {
+  return /^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`;
+}
+
+/** The paths of the files dropped, from a file manager's `text/uri-list` (`file://` only). */
+export function droppedPaths(uriList: string): string[] {
+  return uriList
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("file://"))
+    .map((line) => decodeURIComponent(new URL(line).pathname));
+}
+
 /** Opens a link in a new tab of the browser, by Ctrl+click as in other terminals. */
 function opened(event: MouseEvent | undefined, uri: string): void {
   if (event && !event.ctrlKey) return;
@@ -323,9 +336,19 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
       <div
         ref={box}
         className={styles.terminal}
+        onDragOver={(event) => {
+          if (event.dataTransfer.types.includes("text/uri-list")) event.preventDefault();
+        }}
+        onDrop={(event) => {
+          // Files dropped, e.g. from the file manager: their paths, quoted, as typed.
+          const paths = droppedPaths(event.dataTransfer.getData("text/uri-list"));
+          if (paths.length === 0) return;
+          event.preventDefault();
+          shown.current?.terminal.paste(`${paths.map(quoted).join(" ")} `);
+        }}
         onContextMenu={(event) => {
           event.preventDefault();
-          const groups = menuGroups(shown.current?.terminal, hovered.current);
+          const groups = menuGroups(shown.current?.terminal, hovered.current, setFailed);
           setMenu({ x: event.clientX, y: event.clientY, groups });
         }}
       />
@@ -352,7 +375,11 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
 }
 
 /** The right-click menu of a Terminal View: copy, paste, select all, and the link clicked on. */
-function menuGroups(terminal: Terminal | undefined, link: string | null): RowAction[][] {
+function menuGroups(
+  terminal: Terminal | undefined,
+  link: string | null,
+  failed: (why: string) => void,
+): RowAction[][] {
   if (terminal === undefined) return [];
   const editing: RowAction[] = [
     ...(terminal.hasSelection()
@@ -369,7 +396,11 @@ function menuGroups(terminal: Terminal | undefined, link: string | null): RowAct
       id: "paste",
       label: "Paste",
       icon: ClipboardPaste,
-      onAction: () => void navigator.clipboard.readText().then((text) => terminal.paste(text)),
+      onAction: () =>
+        void navigator.clipboard.readText().then(
+          (text) => terminal.paste(text),
+          () => failed("Could not read the clipboard here; Ctrl+Shift+V pastes"),
+        ),
     },
     { id: "all", label: "Select all", icon: TextSelect, onAction: () => terminal.selectAll() },
   ];
