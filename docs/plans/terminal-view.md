@@ -162,6 +162,8 @@ Each with tests; to test across them:
 - closing the Panel, the GUI or the Daemon leaves the Terminal running, and the View reconnects after the Daemon restarts;
 - a program sees one reply to each of its queries.
 
+Checked in headless Chromium against a scratch Daemon (`.agents/scratch/terminal-view/e2e/across.mjs`, 2026-11-21): Home, End and Up reach bash as `\E[H`, `\E[F`, `\E[A`; DA1 gets one reply, from tmux; the Daemon stopped and started again, the Terminal ran on and its View connected again by itself, keys reaching it. A pane sized by the CLI is covered by the tests of the stream (`Resized`) and the View (`resized`), not yet by hand.
+
 ## At the merge
 
 - `gui/package-lock.json` changes: the main checkout needs `uv run npm --prefix gui ci && uv run npm --prefix gui run fetch-electron` before a build.
