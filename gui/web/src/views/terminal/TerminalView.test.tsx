@@ -4,6 +4,7 @@ import { info, json, renderWithQueries, secondsAgo, serve } from "../../test/ser
 import { FakeStreamSocket } from "../../test/terminal";
 import { InPanel } from "../../test/view";
 import { forgetToken, takeTokenFromUrl } from "../../token";
+import { RestoredContext } from "../opening";
 import { TerminalView } from "./TerminalView";
 
 /** What the fake xterm.js was shown, and the keys it can be given. */
@@ -65,12 +66,20 @@ const ID = "0199e000-0000-7000-8000-00000000aaaa";
 const last = () => FakeStreamSocket.opened.at(-1) as FakeStreamSocket;
 
 function serveTerminal(refusing = false): Request[] {
-  const terminal = { id: ID, name: "api", status: "open", active_at: secondsAgo(1) };
+  const terminal = {
+    id: ID,
+    name: "api",
+    status: "open",
+    command: null,
+    program: "bash",
+    active_at: secondsAgo(1),
+  };
   return serve({
     "GET /api/info": () => json(info()),
     "GET /api/terminals": () => json([terminal]),
     "GET /api/config": () => json({ settings: [] }), // the theme of the system
     [`POST /api/terminals/${ID}/close`]: () => new Response(null, { status: 204 }),
+    [`POST /api/terminals/${ID}/kill`]: () => new Response(null, { status: 204 }),
     [`POST /api/terminals/${ID}/restore`]: () =>
       refusing ? json({ error: "tmux is gone" }, 400) : json(terminal),
   });
@@ -163,5 +172,39 @@ describe("the Terminal View", () => {
     });
     expect(await screen.findByText("Could not restore it: tmux is gone")).toBeInTheDocument();
     expect(FakeStreamSocket.opened).toHaveLength(1);
+  });
+
+  it("restores a lost Terminal at once if the saved Layout held its View", async () => {
+    const requests = serveTerminal();
+    renderWithQueries(
+      <RestoredContext value>
+        <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />
+      </RestoredContext>,
+    );
+    await screen.findByText("connecting…");
+    act(() => last().open());
+    act(() => {
+      last().json({ gone: "lost" });
+      last().drop(1000);
+    });
+    await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2)); // shown again
+    expect(requests.some((request) => request.url.endsWith(`/${ID}/restore`))).toBe(true);
+    expect(screen.queryByRole("button", { name: "Restore" })).toBeNull();
+  });
+
+  it("closes its Terminal from its bar, then offers to kill it once still open 5 s later", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const requests = serveTerminal(); // which goes on listing it
+    renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
+    (await screen.findByRole("button", { name: "Close terminal" })).click();
+    await waitFor(() =>
+      expect(requests.some((request) => request.url.endsWith(`/${ID}/close`))).toBe(true),
+    );
+    act(() => vi.advanceTimersByTime(6_000));
+    (await screen.findByRole("button", { name: "Kill" })).click();
+    await waitFor(() =>
+      expect(requests.some((request) => request.url.endsWith(`/${ID}/kill`))).toBe(true),
+    );
+    vi.useRealTimers();
   });
 });

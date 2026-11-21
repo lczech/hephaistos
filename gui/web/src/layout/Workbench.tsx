@@ -11,6 +11,7 @@ import { defaultLayout, keep, keyTarget, PANEL, THEME } from "./dock";
 import { GroupActions } from "./GroupActions";
 import { PanelView } from "./PanelView";
 import { Placeholder } from "./Placeholder";
+import { noteRestored } from "./restored";
 import { savedLayout, saveLayout } from "./saved";
 import { useDockRegistry } from "./ViewOpener";
 import { ViewTab } from "./ViewTab";
@@ -120,7 +121,10 @@ function restore(api: DockviewApi): void {
   const saved = savedLayout();
   try {
     if (saved === null) defaultLayout(api);
-    else api.fromJSON(saved);
+    else {
+      api.fromJSON(saved);
+      noteRestored(api);
+    }
   } catch {
     defaultLayout(api); // saved by a version that differs too much
   }

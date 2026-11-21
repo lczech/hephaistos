@@ -18,7 +18,7 @@ import type { ViewProps } from "../index";
 import { clickOpening, useOpenView } from "../opening";
 import { useTitle } from "../title";
 import { columns, whereText } from "./columns";
-import { byActivity, STATUSES, statusOf, statusText, toneOf } from "./status";
+import { byActivity, KILL_AFTER, STATUSES, statusOf, statusText, toneOf } from "./status";
 import { type Asked, TerminalDialog } from "./TerminalDialog";
 import styles from "./TerminalsView.module.css";
 
@@ -26,8 +26,6 @@ type Terminal = Schemas["TerminalJson"];
 
 const NONE: Terminal[] = [];
 const CHOICES = { status: STATUSES };
-/** How long a Terminal may take to close before its menu offers to kill it instead. */
-const KILL_AFTER = 5_000;
 
 /** What an action that failed says: `Could not rename api: …`. */
 function failedText(what: string, error: unknown): string {

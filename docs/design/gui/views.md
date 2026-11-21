@@ -67,6 +67,8 @@ It gives tmux the colours of the theme, for programs that ask, and again with xt
 It connects again at once when the page gains focus, e.g. after a suspend, and says why a Restore or close failed.
 While it connects, it says so; an ended one says how, and Ctrl+D closes it, as attached from the CLI; a lost one offers Restore, then shows it; a closed one, or one ended with its last screen gone, says so.
 Closing its Panel only detaches.
+Its bar closes its Terminal, asking first while a program runs, then offers Kill once it is still open 5 s later.
+One lost restores itself at once if the saved Layout held its View as the page opened (`layout/restored.ts`), as opening the GUI restores the lost Terminals of its Layout and only those; opened otherwise, it offers Restore.
 
 ## Events
 

@@ -77,3 +77,6 @@ export function toneOf(terminal: Terminal): Tone | undefined {
 export function byActivity(terminals: readonly Terminal[]): Terminal[] {
   return [...terminals].sort((a, b) => Date.parse(b.active_at) - Date.parse(a.active_at));
 }
+
+/** How long a Terminal may take to close before what closed it offers to kill it instead. */
+export const KILL_AFTER = 5_000;

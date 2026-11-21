@@ -3,12 +3,18 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITheme, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
+import { Skull, SquarePower } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTerminalActions, useTerminals } from "../../api/queries";
 import controls from "../../components/controls.module.css";
-import { ViewPage } from "../../components/ViewBar";
+import { IconButton } from "../../components/IconButton";
+import { BarGroup, ViewBar, ViewPage } from "../../components/ViewBar";
 import { useColorScheme } from "../../theme";
+import { useNow } from "../../useNow";
 import type { ViewProps } from "../index";
+import { useRestoredWithLayout } from "../opening";
+import { KILL_AFTER, statusOf } from "../terminals/status";
+import { type Asked, TerminalDialog } from "../terminals/TerminalDialog";
 import { useTitle } from "../title";
 import { dropQueries } from "./queries";
 import { type Ending, type Gone, type Size, type StreamState, TerminalStream } from "./stream";
@@ -77,12 +83,44 @@ export function TerminalView({ params, setTitle }: ViewProps) {
   const [failed, setFailed] = useState<string | null>(null);
   const shown = useRef<{ terminal: Terminal; stream: TerminalStream } | null>(null);
   const scheme = useColorScheme();
-  const close = useEffectEvent((terminalId: string) =>
+  const [asked, setAsked] = useState<Asked | null>(null);
+  const [closing, setClosing] = useState<number | null>(null); // when a close was asked for
+  const now = useNow(closing === null ? 60_000 : 1_000);
+  const restoredWithLayout = useRestoredWithLayout();
+  const restoredOnce = useRef(false);
+
+  function close(terminalId: string, force = false) {
+    if (!force) setClosing(Date.now());
     actions.close.mutate(
-      { id: terminalId, force: false },
-      { onError: (error) => setFailed(`Could not close it: ${error.message}`) },
-    ),
-  );
+      { id: terminalId, force },
+      {
+        onError: (error) => setFailed(`Could not ${force ? "kill" : "close"} it: ${error.message}`),
+      },
+    );
+  }
+
+  function restore(terminalId: string) {
+    actions.restore.mutate(terminalId, {
+      onSuccess: () => {
+        setGone(null);
+        setEnded(null);
+        setFailed(null);
+        setAttempt((was) => was + 1);
+      },
+      onError: (error) => setFailed(`Could not restore it: ${error.message}`),
+    });
+  }
+
+  const closeEnded = useEffectEvent((terminalId: string) => close(terminalId));
+  // Lost: restored at once if the saved Layout held this View as the GUI opened, and only then.
+  const showGone = useEffectEvent((why: Gone) => {
+    if (why === "lost" && id && restoredWithLayout && !restoredOnce.current) {
+      restoredOnce.current = true;
+      restore(id);
+      return;
+    }
+    setGone(why);
+  });
 
   // The theme switched: its colours, once the page shows them (after this effect).
   useEffect(() => {
@@ -141,12 +179,12 @@ export function TerminalView({ params, setTitle }: ViewProps) {
         shownEnded.current = true;
         setEnded(ending);
       },
-      gone: setGone,
+      gone: showGone,
       state: setState,
     });
     const encoder = new TextEncoder();
     const typed = terminal.onData((data) => {
-      if (shownEnded.current && data === "\x04") close(id);
+      if (shownEnded.current && data === "\x04") closeEnded(id);
       else stream.keys(encoder.encode(data));
     });
     const binary = terminal.onBinary((data) =>
@@ -177,33 +215,51 @@ export function TerminalView({ params, setTitle }: ViewProps) {
   }, [id, attempt]);
 
   const note = failed ?? (gone ? GONE[gone] : STATES[state]);
+  const overdue = closing !== null && now - closing >= KILL_AFTER && terminal?.status === "open";
+  const running = terminal !== undefined && statusOf(terminal) === "running";
   return (
     <ViewPage>
+      {id && terminal && terminal.status === "open" && (
+        <ViewBar>
+          <BarGroup>
+            {overdue ? (
+              <IconButton
+                icon={Skull}
+                label="Kill"
+                title="Still open after closing: kill it"
+                onClick={() => close(id, true)}
+              />
+            ) : (
+              <IconButton
+                icon={SquarePower}
+                label="Close terminal"
+                onClick={() =>
+                  running
+                    ? setAsked({
+                        kind: "close",
+                        name: terminal.name,
+                        program: terminal.program,
+                        onDone: () => close(id),
+                      })
+                    : close(id)
+                }
+              />
+            )}
+          </BarGroup>
+        </ViewBar>
+      )}
       {(note || ended) && (
         <div className={styles.note} role="status">
           {note ?? (ended && `Its program ${endingText(ended)}; Ctrl+D closes it.`)}
           {gone === "lost" && id && (
-            <button
-              type="button"
-              className={controls.action}
-              onClick={() =>
-                actions.restore.mutate(id, {
-                  onSuccess: () => {
-                    setGone(null);
-                    setEnded(null);
-                    setFailed(null);
-                    setAttempt((was) => was + 1);
-                  },
-                  onError: (error) => setFailed(`Could not restore it: ${error.message}`),
-                })
-              }
-            >
+            <button type="button" className={controls.action} onClick={() => restore(id)}>
               Restore
             </button>
           )}
         </div>
       )}
       <div ref={box} className={styles.terminal} />
+      {asked && <TerminalDialog asked={asked} onClose={() => setAsked(null)} />}
     </ViewPage>
   );
 }
