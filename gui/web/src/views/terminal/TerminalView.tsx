@@ -1,12 +1,13 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { Terminal } from "@xterm/xterm";
+import { type ITheme, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTerminalActions, useTerminals } from "../../api/queries";
 import controls from "../../components/controls.module.css";
 import { ViewPage } from "../../components/ViewBar";
+import { useColorScheme } from "../../theme";
 import type { ViewProps } from "../index";
 import { useTitle } from "../title";
 import { dropQueries } from "./queries";
@@ -35,6 +36,25 @@ function themed(element: Element, name: string): string {
   return getComputedStyle(element).getPropertyValue(name).trim();
 }
 
+/** The colours of xterm.js in the theme shown. */
+function colours(element: Element): ITheme {
+  return {
+    background: themed(element, "--background"),
+    foreground: themed(element, "--text"),
+    cursor: themed(element, "--text"),
+    cursorAccent: themed(element, "--background"),
+    selectionBackground: "rgba(128, 128, 128, 0.35)", // in either theme
+  };
+}
+
+/** Gives the stream the colours programs get when they ask: those of the theme. */
+function giveColours(stream: TerminalStream, theme: ITheme): void {
+  const { foreground, background } = theme;
+  if (foreground && background && COLOUR.test(foreground) && COLOUR.test(background)) {
+    stream.colours({ foreground, background });
+  }
+}
+
 function endingText(ending: Ending): string {
   if (ending.signal !== null) return `ended by signal ${ending.signal}`;
   return ending.status === null ? "ended" : `ended with status ${ending.status}`;
@@ -54,9 +74,28 @@ export function TerminalView({ params, setTitle }: ViewProps) {
   const [ended, setEnded] = useState<Ending | null>(null);
   const [gone, setGone] = useState<Gone | null>(null);
   const [attempt, setAttempt] = useState(0); // a new stream, e.g. once restored
+  const [failed, setFailed] = useState<string | null>(null);
+  const shown = useRef<{ terminal: Terminal; stream: TerminalStream } | null>(null);
+  const scheme = useColorScheme();
   const close = useEffectEvent((terminalId: string) =>
-    actions.close.mutate({ id: terminalId, force: false }),
+    actions.close.mutate(
+      { id: terminalId, force: false },
+      { onError: (error) => setFailed(`Could not close it: ${error.message}`) },
+    ),
   );
+
+  // The theme switched: its colours, once the page shows them (after this effect).
+  useEffect(() => {
+    if (!scheme) return;
+    const frame = requestAnimationFrame(() => {
+      const element = box.current;
+      if (element === null || shown.current === null) return;
+      const theme = colours(element);
+      shown.current.terminal.options.theme = theme;
+      giveColours(shown.current.stream, theme);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [scheme]);
 
   useEffect(() => {
     const element = box.current;
@@ -67,13 +106,7 @@ export function TerminalView({ params, setTitle }: ViewProps) {
       fontFamily: themed(element, "--font-mono") || "monospace",
       fontSize: Number.parseFloat(themed(element, "--code-size")) || 13,
       scrollback: SCROLLBACK,
-      theme: {
-        background: themed(element, "--background"),
-        foreground: themed(element, "--text"),
-        cursor: themed(element, "--text"),
-        cursorAccent: themed(element, "--background"),
-        selectionBackground: "rgba(128, 128, 128, 0.35)", // in either theme
-      },
+      theme: colours(element),
     });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
@@ -94,14 +127,14 @@ export function TerminalView({ params, setTitle }: ViewProps) {
       const usable = fits && fits.cols >= 2 && fits.rows >= 2 && fits.cols <= 1000;
       return usable ? { columns: fits.cols, rows: Math.min(fits.rows, 1000) } : undefined;
     };
-    const shown = (data: Uint8Array) => new Promise<void>((done) => terminal.write(data, done));
+    const written = (data: Uint8Array) => new Promise<void>((done) => terminal.write(data, done));
     const stream = new TerminalStream(id, size() ?? { columns: 80, rows: 24 }, {
       screen: async (screen, data) => {
         terminal.reset();
         terminal.resize(screen.columns, screen.rows);
-        await shown(data);
+        await written(data);
       },
-      output: shown,
+      output: written,
       resized: (to) => terminal.resize(to.columns, to.rows),
       dropped: () => {}, // a Screen follows
       ended: (ending) => {
@@ -119,18 +152,21 @@ export function TerminalView({ params, setTitle }: ViewProps) {
     const binary = terminal.onBinary((data) =>
       stream.keys(Uint8Array.from(data, (character) => character.charCodeAt(0) & 0xff)),
     );
-    const foreground = themed(element, "--text");
-    const background = themed(element, "--background");
-    if (COLOUR.test(foreground) && COLOUR.test(background)) {
-      stream.colours({ foreground, background });
-    }
+    giveColours(stream, colours(element));
     stream.start();
+    shown.current = { terminal, stream };
+    const again = () => document.visibilityState === "visible" && stream.reconnectNow();
+    window.addEventListener("focus", again);
+    document.addEventListener("visibilitychange", again);
     const resizing = new ResizeObserver(() => {
       const fits = size();
       if (fits) stream.resize(fits);
     });
     resizing.observe(element);
     return () => {
+      shown.current = null;
+      window.removeEventListener("focus", again);
+      document.removeEventListener("visibilitychange", again);
       resizing.disconnect();
       stream.stop();
       typed.dispose();
@@ -140,7 +176,7 @@ export function TerminalView({ params, setTitle }: ViewProps) {
     };
   }, [id, attempt]);
 
-  const note = gone ? GONE[gone] : STATES[state];
+  const note = failed ?? (gone ? GONE[gone] : STATES[state]);
   return (
     <ViewPage>
       {(note || ended) && (
@@ -155,8 +191,10 @@ export function TerminalView({ params, setTitle }: ViewProps) {
                   onSuccess: () => {
                     setGone(null);
                     setEnded(null);
+                    setFailed(null);
                     setAttempt((was) => was + 1);
                   },
+                  onError: (error) => setFailed(`Could not restore it: ${error.message}`),
                 })
               }
             >

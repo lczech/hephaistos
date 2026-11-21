@@ -63,7 +63,8 @@ The Terminal View shows a Terminal by its ID (`terminal?id=…`) in xterm.js, fr
 It sends the size of its Panel, and keeps the size of the pane, which the output was written for.
 A Screen resets it, then shows all again.
 tmux answers the queries of programs, so xterm.js answers none (`views/terminal/queries.ts`): device attributes, reports of the cursor, the size, modes and settings, colours asked for, and the clipboard, which is never read.
-It gives tmux the colours of the theme, for programs that ask.
+It gives tmux the colours of the theme, for programs that ask, and again with xterm.js's own when the theme switches.
+It connects again at once when the page gains focus, e.g. after a suspend, and says why a Restore or close failed.
 While it connects, it says so; an ended one says how, and Ctrl+D closes it, as attached from the CLI; a lost one offers Restore, then shows it; a closed one, or one ended with its last screen gone, says so.
 Closing its Panel only detaches.
 

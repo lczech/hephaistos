@@ -170,4 +170,14 @@ describe("connecting again after failing", () => {
     await vi.runAllTimersAsync();
     expect(seen).not.toContain("output late");
   });
+
+  it("connects at once when asked, e.g. as the page gains focus, if waiting to", () => {
+    const { shown } = recording();
+    const stream = started(shown);
+    stream.reconnectNow(); // connecting already
+    expect(FakeSocket.opened).toHaveLength(1);
+    last().drop();
+    stream.reconnectNow();
+    expect(FakeSocket.opened).toHaveLength(2);
+  });
 });

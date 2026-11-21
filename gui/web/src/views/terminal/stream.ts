@@ -69,6 +69,14 @@ export class TerminalStream {
     this.shown.state("stopped");
   }
 
+  /** Connects at once if waiting to, e.g. as the page gains focus after a suspend. */
+  reconnectNow(): void {
+    if (this.finished || this.socket !== null) return;
+    clearTimeout(this.retry);
+    this.delay = FIRST_DELAY;
+    this.connect();
+  }
+
   /** Keys as the terminal emulator gives them, e.g. ESC [ A for Up; none while disconnected. */
   keys(data: Uint8Array): void {
     if (this.open) this.socket?.send(data);

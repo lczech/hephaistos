@@ -17,6 +17,7 @@ const xterm = vi.hoisted(() => ({
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     unicode = { activeVersion: "6" };
+    options = {};
     parser = {
       registerCsiHandler: () => ({ dispose() {} }),
       registerDcsHandler: () => ({ dispose() {} }),
@@ -63,13 +64,15 @@ vi.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: class {} }));
 const ID = "0199e000-0000-7000-8000-00000000aaaa";
 const last = () => FakeStreamSocket.opened.at(-1) as FakeStreamSocket;
 
-function serveTerminal(): Request[] {
+function serveTerminal(refusing = false): Request[] {
   const terminal = { id: ID, name: "api", status: "open", active_at: secondsAgo(1) };
   return serve({
     "GET /api/info": () => json(info()),
     "GET /api/terminals": () => json([terminal]),
+    "GET /api/config": () => json({ settings: [] }), // the theme of the system
     [`POST /api/terminals/${ID}/close`]: () => new Response(null, { status: 204 }),
-    [`POST /api/terminals/${ID}/restore`]: () => json(terminal),
+    [`POST /api/terminals/${ID}/restore`]: () =>
+      refusing ? json({ error: "tmux is gone" }, 400) : json(terminal),
   });
 }
 
@@ -143,5 +146,22 @@ describe("the Terminal View", () => {
     act(() => screen.getByRole("button", { name: "Restore" }).click());
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2)); // shown again
     expect(requests.some((request) => request.url.endsWith(`/${ID}/restore`))).toBe(true);
+  });
+
+  it("says why a Restore failed", async () => {
+    serveTerminal(true);
+    renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
+    await screen.findByText("connecting…");
+    act(() => last().open());
+    act(() => {
+      last().json({ gone: "lost" });
+      last().drop(1000);
+    });
+    await screen.findByText(/This terminal is lost/);
+    act(() => {
+      screen.getByRole("button", { name: "Restore" }).click();
+    });
+    expect(await screen.findByText("Could not restore it: tmux is gone")).toBeInTheDocument();
+    expect(FakeStreamSocket.opened).toHaveLength(1);
   });
 });
