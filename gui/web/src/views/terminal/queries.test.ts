@@ -1,5 +1,5 @@
 import type { Terminal } from "@xterm/xterm";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { dropQueries } from "./queries";
 
 type Handler = (argument: never) => boolean;
@@ -42,5 +42,58 @@ describe("queries of programs", () => {
     expect(handled("osc 52", "c;aGk=")).toBe(false); // written, which step 7 decides
     undo.dispose();
     expect(disposed()).toBe(count());
+  });
+});
+
+describe("queries of programs, with xterm.js itself", () => {
+  /** What xterm.js answers to `written`, as typed into the program: nothing, once dropped. */
+  async function answers(written: string, dropping: boolean): Promise<string> {
+    const { Terminal } = await import("@xterm/xterm");
+    // jsdom has none; xterm.js asks it of the device's pixel ratio, once opened.
+    const media = {
+      matches: false,
+      addListener() {},
+      removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    vi.stubGlobal("matchMedia", () => media);
+    const terminal = new Terminal({ allowProposedApi: true });
+    const element = document.createElement("div");
+    document.body.append(element);
+    terminal.open(element);
+    if (dropping) dropQueries(terminal);
+    let answered = "";
+    terminal.onData((data) => {
+      answered += data;
+    });
+    await new Promise<void>((done) => terminal.write(written, done));
+    terminal.dispose();
+    element.remove();
+    return answered;
+  }
+
+  const QUERIES = [
+    "\x1b[c", // DA1
+    "\x1b[>c", // DA2
+    "\x1b[5n", // status
+    "\x1b[6n", // the cursor
+    "\x1b[?6n",
+    "\x1b[4$p", // a mode
+    "\x1b[?25$p",
+    "\x1bP$qm\x1b\\", // a setting
+    "\x1b]11;?\x1b\\", // the background
+  ];
+
+  it("are answered by xterm.js alone, so the check below checks something", async () => {
+    for (const query of QUERIES) {
+      expect(await answers(query, false), JSON.stringify(query)).not.toBe("");
+    }
+  });
+
+  it("are answered by tmux alone: xterm.js, dropping them, answers none", async () => {
+    for (const query of QUERIES) {
+      expect(await answers(query, true), JSON.stringify(query)).toBe("");
+    }
   });
 });
