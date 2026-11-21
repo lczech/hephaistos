@@ -122,8 +122,11 @@ class Stream(Protocol):
         """
         ...
 
-    def keys(self, data: bytes) -> None:
-        """Passes `data` to the program as typed, byte for byte, e.g. ESC [ H for Home."""
+    async def keys(self, data: bytes) -> None:
+        """Passes `data` to the program as typed, byte for byte, e.g. ESC [ H for Home.
+
+        Returns once the Keeper takes more, e.g. after a long paste, so that its caller waits.
+        """
         ...
 
     def resize(self, columns: int, rows: int) -> None:
@@ -140,6 +143,11 @@ class Stream(Protocol):
         A Screen holds the history too, so may be large: ask once the reader has passed on what
         it took, else on a slow connection it may never catch up.
         """
+        ...
+
+    @property
+    def detached(self) -> bool:
+        """Whether it closed, and nothing of it is left."""
         ...
 
     async def close(self) -> None:

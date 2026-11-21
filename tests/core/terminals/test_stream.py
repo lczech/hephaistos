@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from hephaistos.core.terminals import tmux_stream
@@ -168,7 +168,11 @@ def shown(keeper: TmuxKeeper, target: str) -> tuple[Cells, str]:
     """The cells of a pane, its history too, and its cursor and modes."""
     screen = tmux(keeper, "capture-pane", "-p", "-e", "-N", "-S", "-", "-t", target)
     state = tmux(keeper, "display-message", "-p", "-t", target, f"{STATE} {SAVED}")
-    return cells(screen), state.strip()
+    shown_cells = cells(screen)
+    if "saved=" in state:  # the main screen under the alternate one too
+        saved = tmux(keeper, "capture-pane", "-p", "-e", "-N", "-a", "-q", "-t", target)
+        shown_cells += [[("saved under it:", ())], *cells(saved)]
+    return shown_cells, state.strip()
 
 
 def assert_same(
@@ -315,6 +319,31 @@ WRITERS = {
         os.write(1, b"\\x1b[?1049lZ\\x1b]0;done\\x07")  # back where it was
         time.sleep(600)
     """,
+    "cleared": """
+        import os, sys, time
+        columns = os.get_terminal_size(1).columns
+        # A row cleared while the cursor waits to wrap, then written: it wrapped, not to its end.
+        os.write(1, b"first\\r\\n" + b"y" * columns + b"\\x1b[2Knext\\r\\n")
+        os.write(1, b"z" * columns + b"\\x1b[2J\\x1b[Hafter\\r\\n")
+        # Cells cleared in two backgrounds, and overline.
+        os.write(1, b"\\x1b[104m\\x1b[9X\\x1b[20C\\x1b[49m\\x1b[5X\\r\\n")
+        os.write(1, b"\\x1b[53mover\\x1b[55m lined")
+        while not os.path.exists(sys.argv[1]):
+            time.sleep(0.01)
+        os.write(1, b"\\r\\ndone\\x1b]0;done\\x07")
+        time.sleep(600)
+    """,
+    "drawn under": """
+        import os, sys, time
+        columns = os.get_terminal_size(1).columns
+        # Line drawing wrapped from one row into the next, under the alternate screen.
+        os.write(1, b"\\x1b(0" + b"q" * (columns + 3) + b"k\\x1b(B main\\r\\n")
+        os.write(1, b"y" * columns + b"\\x1b[?1049h\\x1b(0lqk\\x1b(B on the alternate screen")
+        while not os.path.exists(sys.argv[1]):
+            time.sleep(0.01)
+        os.write(1, b"\\x1b[?1049lZ\\x1b]0;done\\x07")
+        time.sleep(600)
+    """,
     "charset": """
         import os, sys, time
         # Lines drawn by G0 and by G1; left on, they would be lost, as colours are (see Screen).
@@ -364,6 +393,12 @@ def attached_midway(keeper: TmuxKeeper, session: Session, stop: Path) -> tuple[S
     return first, output(events)
 
 
+#: Writers whose screens a terminal cannot be given so that it wraps them again as tmux does: a
+#: row cleared while the cursor waited to wrap at its end, then written after, wrapped, but
+#: has fewer cells than written ones would: tmux joins it, a Screen can only break it.
+UNREFLOWED = frozenset({"cleared"})
+
+
 @pytest.mark.parametrize("kind", list(WRITERS))
 def test_the_first_screen_and_the_output_after_it_show_the_pane(
     keeper: TmuxKeeper, tmp_path: Path, kind: str
@@ -377,16 +412,19 @@ def test_the_first_screen_and_the_output_after_it_show_the_pane(
     first, after = attached_midway(keeper, session, stop)
     target = replayed(keeper, tmp_path, first.data + after, SIZE)
     assert_same(keeper, target, session.key, oldest=oldest(keeper, session.key))
-    assert_same_narrower(keeper, target, f"{session.key}:")
+    if kind not in UNREFLOWED:
+        assert_same_narrower(keeper, target, f"{session.key}:")
 
 
 def _codes(final: str, counts: st.SearchStrategy[str]) -> st.SearchStrategy[bytes]:
     return counts.map(lambda count: f"\x1b[{count}{final}".encode())
 
 
+LINK = b"\x1b]8;;https://example.org\x1b\\a link\x1b]8;;\x1b\\"  # lost where it wraps, unseen
+
 SGR_CODES = [
     "0", "1", "2", "3", "4", "4:3", "7", "9", "53", "21", "22", "24", "27", "39", "49",
-    "31", "42", "91", "104", "38;5;123", "48;2;10;20;30", "38:2::1:2:3", "58;5;9",
+    "31", "42", "91", "104", "38;5;123", "48;2;10;20;30", "38:2::1:2:3", "58;5;9", "58;2;1;2;3",
 ]  # fmt: skip
 
 
@@ -404,6 +442,7 @@ PIECES = st.one_of(
     st.sampled_from([b"\x1b[?1h", b"\x1b[?1l", b"\x1b=", b"\x1b>", b"\x1b[?25l", b"\x1b[?25h"]),
     st.sampled_from([b"\x1b[?1000h", b"\x1b[?1002h", b"\x1b[?1003h", b"\x1b[?1006h"]),
     st.sampled_from([b"\x1b[?1000l", b"\x1b[?2004h", b"\x1b[?2004l", b"\x1b[5 q", b"\x1b[2 q"]),
+    st.sampled_from([b"\x1b)0", b"\x0e", b"\x0f", b"\x1b[?1047h", b"\x1b[?1047l", LINK]),
     st.lists(
         st.sampled_from(SGR_CODES),
         min_size=1,
@@ -438,6 +477,13 @@ AFTER_NOT = frozenset((b"\x1b[2J", b"\t", b"\x1b8"))
 @settings(
     max_examples=20, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
 )
+@example(  # cells cleared in two backgrounds
+    before=b"\x1bH\x1b[19;22H\x1b[17E\x1b[104m\x1b[2 q\x1b[?7l\x1b[9X\x1b=\x1b[24d\x1b[8M\x08"
+    b"\x1b[14;45H\x1b[4`\x1b[27m\x1b[5T\x1b[?7h\x1b[?1000l\x1b[3J\x1b[23C\x1b[10;57H\x1b[7X"
+    b"\x1b[22d\x1b[5;13r",
+    after=b"\x1b[1K\x1b[12;25H\x1b(B\x1b[18E\x1b[19F",
+)
+@example(before=b"y" * SIZE[0] + b"\x1b[?1049hALT", after=b"")  # waiting to wrap, alternate
 @given(
     before=st.lists(PIECES, max_size=60).map(b"".join),
     after=st.lists(PIECES.filter(lambda piece: piece not in AFTER_NOT), max_size=30).map(b"".join),
@@ -446,11 +492,12 @@ def test_any_output_shows_the_same_after_the_first_screen(
     keeper: TmuxKeeper, tmp_path: Path, before: bytes, after: bytes
 ) -> None:
     """Attached between two parts of what a program writes; the second starts with the colours
-    and line drawing reset, which the first screen loses (see `Screen`)."""
+    and line drawing reset, which the first screen loses (see `Screen`). The examples given
+    were found so, by Hypothesis or by hand."""
     name = uuid.uuid4().hex[:8]
     stop, first, second = (tmp_path / f"{name}.{part}" for part in ("stop", "1", "2"))
     first.write_bytes(before)
-    second.write_bytes(b"\x1b[0m\x1b(B" + after)
+    second.write_bytes(b"\x1b[0m\x1b(B\x0f" + after)
     command = [*program(tmp_path / "written.py", WRITTEN), *map(str, (stop, first, second))]
     session = new(keeper, tmp_path, command, name)
     first, later = attached_midway(keeper, session, stop)
@@ -481,7 +528,7 @@ def test_the_first_screen_holds_the_history(keeper: TmuxKeeper, tmp_path: Path) 
         raise AssertionError
 
     data = run(scenario()).data
-    assert re.search(rb"line 0 *\x1b\[0m\r\n", data)  # tmux 3.2a pads it with spaces
+    assert re.search(rb"line 0 *\x1b\[0m\x0f\r\n", data)  # tmux 3.2a pads it with spaces
     assert data.count(b"\r\n") >= 499
 
 
@@ -527,7 +574,7 @@ def test_keys_reach_the_program_as_they_are(
 
     async def scenario() -> None:
         async with keeper.stream(session, SIZE) as stream:
-            stream.keys(KEYS)
+            await stream.keys(KEYS)
             await asyncio.to_thread(eventually, lambda: received(log) == KEYS)
 
     run(scenario())
@@ -542,7 +589,7 @@ def test_a_long_paste_reaches_the_program_whole(
 
     async def scenario() -> None:
         async with keeper.stream(session, SIZE) as stream:
-            stream.keys(paste)
+            await stream.keys(paste)
             await asyncio.to_thread(eventually, lambda: len(received(log)) >= len(paste))
 
     run(scenario())
@@ -561,7 +608,7 @@ def test_any_bytes_reach_the_program_as_they_are(
 
     async def scenario() -> None:
         async with keeper.stream(session, SIZE) as stream:
-            stream.keys(keys)
+            await stream.keys(keys)
             await asyncio.to_thread(
                 eventually, lambda: len(received(log)) >= len(before) + len(keys)
             )
@@ -679,7 +726,7 @@ def test_the_events_end_once_the_shell_exits(keeper: TmuxKeeper, tmp_path: Path)
 
     async def scenario() -> list[Event]:
         async with keeper.stream(session, SIZE) as stream:
-            stream.keys(b"exit\r")
+            await stream.keys(b"exit\r")
             return [event async for event in stream.events()]
 
     events = run(scenario())
@@ -751,7 +798,7 @@ def test_the_events_end_once_the_pane_shown_is_killed(keeper: TmuxKeeper, tmp_pa
             tmux(keeper, "split-window", "-d", "-t", session.key, "sleep 600")
             tmux(keeper, "kill-pane", "-t", pane)
             events = [event async for event in stream.events()]
-            stream.keys(b"x")
+            await stream.keys(b"x")
             stream.repaint()
         return events, detached(stream)
 
@@ -794,18 +841,18 @@ def test_a_stream_takes_calls_once_ended_and_while_closing(
 ) -> None:
     session = new(keeper, tmp_path, None)
 
-    def calls(stream: Stream) -> None:
-        stream.keys(b"x")
+    async def calls(stream: Stream) -> None:
+        await stream.keys(b"x")
         stream.resize(90, 20)
         stream.colours("#d0d0d0", "#1e2024")
         stream.repaint()
 
     async def scenario() -> bool:
         async with keeper.stream(session, SIZE) as stream:
-            stream.keys(b"exit\r")
+            await stream.keys(b"exit\r")
             assert [event async for event in stream.events()]
-            calls(stream)
-        calls(stream)
+            await calls(stream)
+        await calls(stream)
         await stream.close()
         return detached(stream)
 
@@ -817,7 +864,7 @@ def test_a_stream_takes_calls_once_ended_and_while_closing(
         async with keeper.stream(other, SIZE) as stream:
             task = asyncio.create_task(stream.close())
             await asyncio.sleep(0)
-            calls(stream)
+            await calls(stream)
             await task
         return detached(stream)
 
@@ -901,10 +948,10 @@ def test_two_streams_show_one_terminal(keeper: TmuxKeeper, tmp_path: Path) -> No
 
         async with keeper.stream(session, SIZE) as first:
             async with keeper.stream(session, SIZE) as second:
-                first.keys(b"echo o''ne\r")
+                await first.keys(b"echo o''ne\r")
                 both = await collect(first, said(b"one")), await collect(second, said(b"one"))
             second_gone = [event async for event in second.events()]
-            first.keys(b"echo t''wo\r")
+            await first.keys(b"echo t''wo\r")
             return both[0] + both[1], second_gone, await collect(first, said(b"two"))
 
     both, second_gone, after = run(scenario())
@@ -967,7 +1014,7 @@ def test_keys_reach_the_pane_shown_also_once_another_is_active(
     async def scenario() -> None:
         async with keeper.stream(session, SIZE) as stream:
             tmux(keeper, "split-window", "-t", session.key, "sleep", "600")
-            stream.keys(b"still here")
+            await stream.keys(b"still here")
             await asyncio.to_thread(eventually, lambda: received(log) == b"still here")
 
     run(scenario())
@@ -1027,7 +1074,7 @@ def test_programs_get_the_colours_given(keeper: TmuxKeeper, tmp_path: Path) -> N
         async with keeper.stream(session, SIZE) as stream:
             stream.colours("#d0d0d0", "#1e2024")
             await asyncio.sleep(0.3)
-            stream.keys(b"\r")
+            await stream.keys(b"\r")
             await asyncio.to_thread(eventually, answer.exists)
             return tmux(keeper, "show-options", "-p", "-v", "-t", session.key, "window-style")
 

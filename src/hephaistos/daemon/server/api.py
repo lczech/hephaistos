@@ -291,7 +291,7 @@ def terminal_show(paths: PathsOf, terminal_id: uuid.UUID) -> TerminalJson:
 
 
 #: The size of a terminal emulator, in columns and rows.
-Cells = Annotated[int, Field(ge=2, le=10000)]
+Cells = Annotated[int, Field(ge=2, le=1000)]
 
 
 class TerminalCreateJson(TypedDict, total=False):
@@ -327,15 +327,6 @@ def _size(body: TerminalCreateJson | TerminalSizeJson | None) -> tuple[int, int]
     return None
 
 
-def _terminal_name(paths: Paths, terminal_id: uuid.UUID) -> str:
-    """The name of a Terminal, which the actions take; 404 if there is none."""
-    with read_session(paths) as session:
-        found = terminals.by_id(session, terminal_id)
-    if found is None:
-        raise _not_found("terminal", terminal_id)
-    return found.name
-
-
 def _terminal_json(paths: Paths, found: TerminalState) -> TerminalJson:
     with read_session(paths) as session:
         return serialize.terminal_json(session, found)
@@ -354,6 +345,8 @@ def terminal_create(paths: PathsOf, body: TerminalCreateJson | None = None) -> T
     command = body.get("command")
     if command is not None and not command:
         raise HTTPException(400, "command is empty")
+    if "\0" in str(directory) or any("\0" in part for part in command or ()):
+        raise HTTPException(400, "a directory or command cannot hold NUL")
     created = terminal_actions.create(
         paths, directory, name=body.get("name"), command=command, size=_size(body)
     )
@@ -365,9 +358,8 @@ def terminal_rename(
     paths: PathsOf, terminal_id: uuid.UUID, body: TerminalRenameJson
 ) -> TerminalJson:
     """Renames a Terminal, as `terminal rename` does; refused if the name is taken."""
-    name = _terminal_name(paths, terminal_id)
     try:
-        return _terminal_json(paths, terminal_actions.rename(paths, name, body["name"]))
+        return _terminal_json(paths, terminal_actions.rename(paths, terminal_id, body["name"]))
     except terminals.NoSuchTerminalError:
         raise _not_found("terminal", terminal_id) from None
 
@@ -385,9 +377,8 @@ def terminal_kill(paths: PathsOf, terminal_id: uuid.UUID) -> None:
 
 
 def _closed(paths: Paths, terminal_id: uuid.UUID, *, force: bool) -> None:
-    name = _terminal_name(paths, terminal_id)
     try:
-        terminal_actions.close(paths, name, force=force)
+        terminal_actions.close(paths, terminal_id, force=force)
     except terminals.NoSuchTerminalError:
         raise _not_found("terminal", terminal_id) from None
 
@@ -400,9 +391,8 @@ def terminal_restore(
 
     At the size of the View about to show it. Refused for one ended whose screen went.
     """
-    name = _terminal_name(paths, terminal_id)
     try:
-        restored = terminal_actions.restore(paths, name, size=_size(body))
+        restored = terminal_actions.restore(paths, terminal_id, size=_size(body))
     except terminals.NoSuchTerminalError:
         raise _not_found("terminal", terminal_id) from None
     return _terminal_json(paths, restored)

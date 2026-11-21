@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from hephaistos.core import config
-from hephaistos.core.db.sessions import read_session, write_session
+from hephaistos.core.db.sessions import ReadSession, read_session, write_session
 from hephaistos.core.observers import terminals as observer
 from hephaistos.core.state import terminals as state
 from hephaistos.core.state.terminals import NAMES, TerminalState, TerminalStatus
@@ -143,16 +143,27 @@ def create(  # noqa: PLR0913 - all but the first two keyword-only
     )
 
 
+def _looked_up(session: ReadSession, terminal: str | uuid.UUID) -> TerminalState:
+    """A Terminal by its name, or by its ID, e.g. for the Server, as names change."""
+    if isinstance(terminal, str):
+        return state.by_name(session, terminal)
+    found = state.by_id(session, terminal)
+    if found is None:
+        raise state.NoSuchTerminalError(str(terminal))
+    return found
+
+
 def rename(
-    paths: Paths, name: str, new_name: str, *, keeper: Keeper | None = None
+    paths: Paths, terminal: str | uuid.UUID, new_name: str, *, keeper: Keeper | None = None
 ) -> TerminalState:
-    """Renames a Terminal; raises HephaistosError if `new_name` is invalid or taken."""
+    """Renames a Terminal, by name or ID; refused if `new_name` is invalid or taken."""
     NAMES.check(new_name)
     keeper = keeper or TmuxKeeper.from_settings(paths)
     _observed(paths, keeper)
     with read_session(paths) as session:
-        found = state.by_name(session, name)
-        others = {terminal.name: terminal for terminal in state.on_this_machine(session)}
+        found = _looked_up(session, terminal)
+        others = {other.name: other for other in state.on_this_machine(session)}
+    name = found.name
     if new_name == name:
         return found
     if taken := others.get(new_name):
@@ -188,12 +199,14 @@ def _enterable(directory: Path) -> bool:
 def restored_in(lost: TerminalState) -> tuple[Path, str]:
     """Where a lost Terminal starts again, and what its hint says of it, if anything.
 
-    In its last current directory, else where it started; where that is gone, in the nearest of
-    its parents that exists, but the root, else in the home directory.
+    In its last current directory, else where it started; where both are gone, in the nearest
+    parent of the last that exists, but the root, else in the home directory.
     """
     wanted = lost.current_directory or lost.directory
     if _enterable(wanted):
         return wanted, ""
+    if _enterable(lost.directory):
+        return lost.directory, f"; {short_path(wanted)} is gone, so it starts where it started"
     parent = next((p for p in wanted.parents if p.parent != p and _enterable(p)), None)
     if parent is None:
         return Path.home(), f"; {short_path(wanted)} is gone, so it starts in the home directory"
@@ -287,13 +300,13 @@ def attach(  # noqa: PLR0913 - all but the first two keyword-only
 
 def restore(
     paths: Paths,
-    name: str,
+    terminal: str | uuid.UUID,
     *,
     keeper: Keeper | None = None,
     environment: Mapping[str, str] = os.environ,
     size: tuple[int, int] | None = None,
 ) -> TerminalState:
-    """The Terminal named `name`, started again first if lost (`restored_in`), as observed then.
+    """A Terminal by name or ID, started again first if lost (`restored_in`), as observed then.
 
     Refused for one ended whose session is gone too, e.g. after a reboot, as nothing of it is
     left to show. `environment` and `size` are those of the process about to show it, as for
@@ -302,7 +315,7 @@ def restore(
     keeper = keeper or TmuxKeeper.from_settings(paths)
     _observed(paths, keeper)
     with read_session(paths) as session:
-        found = state.by_name(session, name)
+        found = _looked_up(session, terminal)
     if found.status is TerminalStatus.ENDED and found.lost_because is not None:
         what = "shell" if found.command is None else "command"
         close = shlex.join(["hephaistos", "terminal", "close", found.name])
@@ -342,9 +355,9 @@ def attach_created(
 
 
 def close(
-    paths: Paths, name: str, *, force: bool = False, keeper: Keeper | None = None
+    paths: Paths, terminal: str | uuid.UUID, *, force: bool = False, keeper: Keeper | None = None
 ) -> TerminalState:
-    """Closes a Terminal, its processes getting SIGHUP, or with `force` kills it: SIGKILL first.
+    """Closes a Terminal, by name or ID: SIGHUP, or with `force` SIGKILL first.
 
     Returns it as last known. One ended closes, its last screen with it. The row of one whose
     session is gone is removed, also of one whose session went meanwhile with its server; one
@@ -353,10 +366,10 @@ def close(
     keeper = keeper or TmuxKeeper.from_settings(paths)
     _observed(paths, keeper)
     with read_session(paths) as session:
-        found = state.by_name(session, name)
+        found = _looked_up(session, terminal)
     if not found.session_gone:
         with contextlib.suppress(NoSuchSessionError):  # closed meanwhile
-            keeper.kill(name, force=force)
+            keeper.kill(found.name, force=force)
         _observed(paths, keeper)
         with read_session(paths) as session:
             found_now = state.by_id(session, found.id)

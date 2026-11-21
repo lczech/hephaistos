@@ -16,6 +16,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from hephaistos.core.observers import terminals as observer
 from hephaistos.core.registry import machines
+from hephaistos.core.terminals import tmux_stream
 from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon.server import streams, token
@@ -117,6 +118,25 @@ def test_close_or_kill_a_terminal(client: TestClient, tmp_path: Path, how: str) 
     assert client.post(f"{path}/{how}").status_code == 404
 
 
+def test_actions_go_by_id_also_once_renamed_by_hand(
+    client: TestClient, keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    first = created(client, tmp_path, name="a", command=["sleep", "600"])
+    created(client, tmp_path, name="b", command=["sleep", "600"])
+    tmux(keeper, "rename-session", "-t", "=a", "x")
+    tmux(keeper, "rename-session", "-t", "=b", "a")  # the name the first had
+    assert client.post(f"/api/terminals/{first['id']}/kill").status_code == 204
+    assert [session.name for session in keeper.sessions()] == ["a"]
+    assert keeper.session("a").terminal_id != uuid.UUID(first["id"])
+
+
+def test_create_refuses_nul(client: TestClient, tmp_path: Path) -> None:
+    for body in ({"directory": f"{tmp_path}/\0x"}, {"command": ["echo", "a\0b"]}):
+        answer = client.post("/api/terminals", json={"directory": str(tmp_path), **body})
+        assert answer.status_code == 400, answer.text
+        assert "NUL" in answer.json()["error"]
+
+
 def test_restore_a_lost_terminal(
     client: TestClient, paths: Paths, keeper: TmuxKeeper, tmp_path: Path
 ) -> None:
@@ -196,12 +216,17 @@ def test_a_stream_is_refused_without_the_token_or_a_size(
     client: TestClient, paths: Paths, tmp_path: Path
 ) -> None:
     terminal = created(client, tmp_path, command=["sleep", "600"])
-    for first in ({"token": "wrong", "columns": 80, "rows": 24}, {"token": token.token(paths)}):
+    refusals = (
+        ({"token": "wrong", "columns": 80, "rows": 24}, streams.REFUSED),
+        ({"token": token.token(paths)}, streams.POLICY),
+        ({"token": token.token(paths), "columns": 1001, "rows": 24}, streams.POLICY),
+    )
+    for first, code in refusals:
         with connect(client, terminal["id"]) as socket:
             socket.send_json(first)
             with pytest.raises(WebSocketDisconnect) as refused:
                 received(socket)
-            assert refused.value.code == streams.REFUSED
+            assert refused.value.code == code
 
 
 def test_a_stream_says_why_nothing_shows(
@@ -266,16 +291,51 @@ def test_a_stream_passes_over_messages_it_cannot_read(
     with connect(client, terminal["id"]) as socket, caplog.at_level(logging.INFO):
         opened(socket, paths)
         until(socket, "screen")
-        for message in ("not json", "[1]", '{"ack": -1}', '{"resize": {"columns": 1}}', "{}"):
+        for message in (
+            "not json",
+            "[1]",
+            '{"ack": -1}',
+            '{"resize": {"columns": 1}}',
+            "{}",
+            '{"colours": 5}',
+            '{"colours": {"foreground": 1, "background": 2}}',
+            "[" * 100000,
+        ):
             socket.send_text(message)
         socket.send_json({"colours": {"foreground": "red", "background": "#000000"}})
         socket.send_bytes(b"echo st''ill\r")
         until(socket, b"still")
     passed = [r for r in caplog.messages if r.startswith("passed over a message")]
-    assert len(passed) == 6
+    assert len(passed) == 9
 
 
 # Flow control.
+
+
+def test_a_view_that_lags_gets_a_drop_then_a_screen_once_it_caught_up(
+    client: TestClient, paths: Paths, keeper: TmuxKeeper, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """The Server takes no events past HIGH bytes not acknowledged, so the stream drops."""
+    monkeypatch.setattr(streams, "HIGH", 16 * 1024)
+    monkeypatch.setattr(streams, "LOW", 4 * 1024)
+    monkeypatch.setattr(tmux_stream, "HELD", 64 * 1024)
+    go = tmp_path / "go"
+    script = f"while [ ! -e {go} ]; do sleep 0.05; done; seq 1 200000; exec sleep 600"
+    terminal = created(client, tmp_path, name="seq", command=["sh", "-c", script])
+    with connect(client, terminal["id"]) as socket:
+        opened(socket, paths)
+        sent = 0
+        go.touch()
+        while sent <= streams.HIGH:  # it sends no more until acknowledged
+            if isinstance(message := received(socket), bytes):
+                sent += len(message)
+        eventually(lambda: "200000" in tmux(keeper, "capture-pane", "-p", "-t", "=seq:"))
+        socket.send_json({"ack": sent})  # caught up, all shown
+        messages = until(socket, "screen")
+        assert '{"dropped": true}' in messages
+        assert json.loads(messages[-1]) == {"screen": {"columns": 80, "rows": 24}}
+        until(socket, b"200000")  # the output after the Screen, to its end
 
 
 class FakeStream:
@@ -287,8 +347,12 @@ class FakeStream:
     def events(self) -> Any:  # noqa: ANN401
         raise NotImplementedError
 
-    def keys(self, data: bytes) -> None:
+    async def keys(self, data: bytes) -> None:
         raise NotImplementedError
+
+    @property
+    def detached(self) -> bool:
+        return False
 
     def resize(self, columns: int, rows: int) -> None:
         raise NotImplementedError
@@ -323,12 +387,14 @@ def test_the_server_takes_no_events_while_too_much_is_not_acknowledged() -> None
 def test_a_screen_is_asked_for_once_the_client_caught_up_after_a_drop() -> None:
     stream = FakeStream()
     flow = streams.Flow(stream)
-    flow.sent(1000)
+    flow.sent(streams.HIGH)
     flow.dropped()
     assert stream.repaints == 0
-    flow.acknowledged(999)
+    flow.acknowledged(streams.HIGH - streams.LOW - 1)
     assert stream.repaints == 0
-    flow.acknowledged(5)  # more than sent: as caught up
+    flow.acknowledged(1)  # down to LOW: caught up
+    assert stream.repaints == 1
+    flow.acknowledged(streams.HIGH)  # more than sent: as all
     assert (stream.repaints, flow.pending) == (1, 0)
     flow.dropped()  # caught up already
     assert stream.repaints == 2

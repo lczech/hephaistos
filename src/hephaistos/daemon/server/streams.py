@@ -18,6 +18,7 @@ import logging
 import time
 import uuid
 from collections.abc import Coroutine
+from functools import partial
 from typing import Any, Literal, TypedDict, cast
 
 import anyio
@@ -49,12 +50,13 @@ from hephaistos.daemon.server.live import FAILED, REFUSED, TOKEN_TIME
 HIGH = 512 * 1024
 LOW = 128 * 1024
 #: The size of a terminal emulator the Server takes, in columns and rows.
-CELLS = range(2, 10001)
+CELLS = range(2, 1001)
 TOKEN_CHECK = 5.0  # seconds between checks that the token was not renewed
 
 #: Close codes, beside those of live connections: the Terminal is still there, so the client
 #: connects again, e.g. once its pane was killed by hand beside another, or the Daemon stops.
 AGAIN = 4000
+POLICY = 1008  # WebSocket's "policy violation": a first message without a size
 
 log = logging.getLogger(__name__)
 
@@ -194,7 +196,7 @@ class Streams:
             await websocket.close(REFUSED, reason)
             return
         if size is None:
-            await websocket.close(REFUSED, "the first message must give columns and rows")
+            await websocket.close(POLICY, "the first message must give columns and rows")
             return
         self._guard.admitted()
         started = time.monotonic()
@@ -215,16 +217,21 @@ class Streams:
         keeper = TmuxKeeper.from_settings(self._paths)
         found = await asyncio.to_thread(_find, self._paths, keeper, terminal_id)
         if isinstance(found, Session):
+            shown = False
             try:
                 async with keeper.stream(found, size) as stream:
+                    shown = True
+                    self._open = {each for each in self._open if not each.detached}
                     self._open.add(stream)
-                    await self._pump(websocket, stream, token)
+                    left = await self._pump(websocket, stream, token)
                 self._open.discard(stream)  # closed: not when cancelled, so `stop` waits for it
+                if left:
+                    return
             except NoSuchSessionError:
                 pass  # gone meanwhile: found so below
-            except WebSocketDisconnect:
-                return
             found = await asyncio.to_thread(_find, self._paths, keeper, terminal_id)
+            if isinstance(found, Session) and not shown:  # there, but it cannot be shown
+                raise HephaistosError("tmux could not show the terminal; see the log")
         with contextlib.suppress(WebSocketDisconnect, RuntimeError):  # the client left first
             if isinstance(found, Session):
                 await websocket.close(AGAIN, "the stream ended; connect again")
@@ -232,18 +239,28 @@ class Streams:
                 await _send(websocket, StreamGoneJson(gone=found))
                 await websocket.close()
 
-    async def _pump(self, websocket: WebSocket, stream: Stream, token: str) -> None:
-        """Passes events to the client and what it sends to the stream, until either ends."""
+    async def _pump(self, websocket: WebSocket, stream: Stream, token: str) -> bool:
+        """Passes events to the client and what it sends to the stream, until either ends.
+
+        Whether the client left, or was closed, rather than the events ended.
+        """
         flow = Flow(stream)
+        left = True
         async with anyio.create_task_group() as group:
 
-            async def until_done(work: Coroutine[Any, Any, None]) -> None:
-                await work
+            async def until_done(work: Coroutine[Any, Any, None], *, events: bool) -> None:
+                nonlocal left
+                # A client gone: WebSocketDisconnect, or RuntimeError while sending as it closes.
+                with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+                    await work
+                    left = left and not events
                 group.cancel_scope.cancel()
 
-            group.start_soon(until_done, _send_events(websocket, stream, flow))
-            group.start_soon(until_done, _receive(websocket, stream, flow))
-            group.start_soon(until_done, self._while_token(websocket, token))
+            events = _send_events(websocket, stream, flow)
+            group.start_soon(partial(until_done, events=True), events)
+            group.start_soon(partial(until_done, events=False), _receive(websocket, stream, flow))
+            group.start_soon(partial(until_done, events=False), self._while_token(websocket, token))
+        return left
 
     async def _while_token(self, websocket: WebSocket, token: str) -> None:
         """Returns once the token was renewed, after closing the connection, as live ones are."""
@@ -301,7 +318,7 @@ class Flow:
         self._caught_up()
 
     def _caught_up(self) -> None:
-        if self._repaint and self.pending == 0:
+        if self._repaint and self.pending <= LOW:
             self._repaint = False
             self._stream.repaint()
 
@@ -352,7 +369,7 @@ async def _receive(websocket: WebSocket, stream: Stream, flow: Flow) -> None:
         if message["type"] == "websocket.disconnect":
             return
         if (data := message.get("bytes")) is not None:
-            stream.keys(data)
+            await stream.keys(data)  # waits while tmux is behind, so the client does too
         elif (text := message.get("text")) is not None:
             _take(text, stream, flow)
 
@@ -361,8 +378,8 @@ def _take(text: str, stream: Stream, flow: Flow) -> None:
     """Acts on a JSON message of the client; one it cannot read is logged and passed over."""
     try:
         problem = _act(cast("dict[str, Any]", json.loads(text)), stream, flow)
-    except (ValueError, TypeError, KeyError, AttributeError) as error:
-        problem = str(error)
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError) as error:
+        problem = str(error) or type(error).__name__
     if problem:
         log.info("passed over a message of a terminal stream: %s: %r", problem, text[:200])
 

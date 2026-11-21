@@ -125,10 +125,10 @@ def test_ending_of_a_pane() -> None:
 def test_rows_start_with_the_colours_carried_from_the_row_before() -> None:
     rows = rows_of([b"\x1b[1m\x1b[42mgreen", b"still", b"\x1b[22m\x1b[49mplain", b"end"])
     assert rows == [
-        b"\x1b[1m\x1b[42mgreen\x1b[0m",
-        b"\x1b[0;1;42mstill\x1b[0m",
-        b"\x1b[0;1;42m\x1b[22m\x1b[49mplain\x1b[0m",
-        b"end\x1b[0m",
+        b"\x1b[1m\x1b[42mgreen\x1b[0m\x0f",
+        b"\x1b[0;1;42mstill\x1b[0m\x0f",
+        b"\x1b[0;1;42m\x1b[22m\x1b[49mplain\x1b[0m\x0f",
+        b"end\x1b[0m\x0f",
     ]
 
 
@@ -146,7 +146,7 @@ def test_rows_start_with_the_colours_carried_from_the_row_before() -> None:
 )
 def test_the_colours_carried_are_those_the_codes_leave(codes: bytes, carried: bytes) -> None:
     second = rows_of([codes, b"x"])[1]
-    assert second == (b"\x1b[0;" + carried + b"mx\x1b[0m" if carried else b"x\x1b[0m")
+    assert second == (b"\x1b[0;" + carried + b"mx\x1b[0m\x0f" if carried else b"x\x1b[0m\x0f")
 
 
 @pytest.mark.parametrize(
@@ -183,25 +183,38 @@ def test_the_text_of_a_row_ends_before_the_cells_cleared() -> None:
 def test_a_row_ends_after_its_text_cleared_on_in_its_background() -> None:
     lines = [b"ab  ", b"\x1b[44mcd  ", b"ef  ", b"\x1b[0m\x1b[7mgh  ", b"\x1b[0mij\x1b[42m  "]
     assert rows_of(lines, [2, 2, 4, 2, 2]) == [
-        b"ab\x1b[0m",
-        b"\x1b[44mcd\x1b[K\x1b[0m",
-        b"\x1b[0;44mef  \x1b[0m",
-        b"\x1b[0;44m\x1b[0m\x1b[7mgh  \x1b[0m",  # spaces in reverse show, so are written
-        b"\x1b[0;7m\x1b[0mij\x1b[42m\x1b[K\x1b[0m",
+        b"ab\x1b[0m\x0f",
+        b"\x1b[44mcd\x1b[2X\x1b[2C\x1b[0m\x0f",
+        b"\x1b[0;44mef  \x1b[0m\x0f",
+        b"\x1b[0;44m\x1b[0m\x1b[7mgh\x1b[0m\x0f",  # cells cleared take no reverse
+        b"\x1b[0;7m\x1b[0mij\x1b[42m\x1b[2X\x1b[2C\x1b[0m\x0f",
     ]
 
 
-def test_cells_cleared_in_more_than_one_background_are_written() -> None:
+def test_cells_cleared_are_cleared_again_run_by_run_in_their_backgrounds() -> None:
     lines = [b"\x1b[42m \x1b[49m   ", b"ab\x1b[44m  \x1b[42m  "]
     assert rows_of(lines, [0, 2]) == [
-        b"\x1b[42m \x1b[49m\x1b[0m",
-        b"ab\x1b[44m  \x1b[42m  \x1b[0m",
+        b"\x1b[42m\x1b[1X\x1b[1C\x1b[49m\x1b[0m\x0f",  # those blank at the end are so already
+        b"ab\x1b[44m\x1b[2X\x1b[2C\x1b[42m\x1b[2X\x1b[2C\x1b[0m\x0f",
+    ]
+
+
+def test_line_drawing_and_overline_carry_from_row_to_row() -> None:
+    rows = rows_of([b"\x0elqq", b"qk\x0f \x1b[5:3mtop", b"line"])
+    assert rows == [
+        b"\x0elqq\x1b[0m\x0f",
+        b"\x0eqk\x0f \x1b[53mtop\x1b[0m\x0f",
+        b"\x1b[0;53mline\x1b[0m\x0f",
     ]
 
 
 def test_without_text_kept_a_row_ends_where_its_spaces_look_as_none() -> None:
     lines = [b"ab  ", b"\x1b[44mcd  ", b"\x1b[0mef  "]
-    assert rows_of(lines) == [b"ab\x1b[0m", b"\x1b[44mcd  \x1b[0m", b"\x1b[0;44m\x1b[0mef\x1b[0m"]
+    assert rows_of(lines) == [
+        b"ab\x1b[0m\x0f",
+        b"\x1b[44mcd  \x1b[0m\x0f",
+        b"\x1b[0;44m\x1b[0mef\x1b[0m\x0f",
+    ]
 
 
 def test_the_text_of_a_row_is_without_its_codes() -> None:
@@ -227,11 +240,23 @@ def test_a_layout_change_resizes_once() -> None:
 
 def test_a_layout_without_the_pane_says_it_is_gone() -> None:
     state = known(b"%0")
-    split = b"%layout-change @0 1d2c,80x24,0,0{40x24,0,0,0,39x24,41,0,1} x *"
+    layout = b"1d2c,80x24,0,0{40x24,0,0,0,39x24,41,0,1}"
+    split = b"%layout-change @0 " + layout + b" " + layout + b" *"
     assert state.notice(split) == [Resized(40, 24)]
     assert not state.gone
-    assert state.notice(b"%layout-change @0 a87d,80x24,0,0,1 x *") == []  # only the other
+    assert state.notice(b"%layout-change @0 a87d,80x24,0,0,1 a87d,80x24,0,0,1 *") == []
     assert state.gone
+
+
+def test_a_zoomed_pane_takes_the_size_shown_and_another_zoomed_hides_it() -> None:
+    state = known(b"%0")
+    state.size = (40, 24)  # split beside another
+    layout = b"1d2c,80x24,0,0{40x24,0,0,0,39x24,41,0,1}"
+    zoomed = b"%layout-change @0 " + layout + b" a87d,80x24,0,0,0 *Z"
+    assert state.notice(zoomed) == [Resized(80, 24)]
+    other = b"%layout-change @0 " + layout + b" b87d,80x24,0,0,1 *Z"
+    assert state.notice(other) == []
+    assert not state.gone
 
 
 def test_output_of_other_panes_and_during_a_capture_is_dropped() -> None:

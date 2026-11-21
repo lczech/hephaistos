@@ -586,11 +586,20 @@ def test_restoring_starts_at_home_where_no_parent_but_the_root_is_left(
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
     gone = Path("/nonexistent-hephaistos-test/deeper")
-    assert actions.restored_in(lost_in(tmp_path, gone)) == (
+    assert actions.restored_in(lost_in(gone.parent / "start", gone)) == (
         tmp_path,
         f"; {gone} is gone, so it starts in the home directory",
     )
     assert actions.restored_in(lost_in(tmp_path)) == (tmp_path, "")
+
+
+def test_restoring_starts_where_it_started_if_its_last_directory_is_gone(tmp_path: Path) -> None:
+    start, gone = tmp_path / "start", tmp_path / "build" / "gone"
+    start.mkdir()
+    assert actions.restored_in(lost_in(start, gone)) == (
+        start,
+        f"; {gone} is gone, so it starts where it started",
+    )
 
 
 def noticed_days_ago(paths: Paths, name: str, days: float) -> None:

@@ -120,16 +120,19 @@ It knows nothing of tmux, so that another Keeper gives the same.
 With tmux, each stream is a client in control mode (`tmux -C attach`), a child of the process that opens it (`core/terminals/tmux_stream.py`).
 Control mode passes the bytes a program writes as they are, before tmux parses them, so the terminal emulator keeps its own scrollback.
 
-The Screen comes from one line of commands, so that no output falls between them: the state of the pane (size, cursor and from tmux 3.8 its shape, scroll region, modes such as application keys and the mouse), the rows of the history up to `terminals.history` and of the screen, each to its last cell (`-N`), the same joined where they wrapped (`-J`), the main screen saved under the alternate one with the cursor saved there, and the input tmux holds of a sequence not yet complete.
-tmux gives no format for which rows wrapped, so the stream finds them by laying the joined lines over the rows; a row that wrapped is written to its end, so that the terminal emulator wraps it itself, and again at another width, as tmux does.
-Each row ends after its text, as the joined lines have it: the cells tmux cleared after it, e.g. by erasing to the end of the line in a background, would count as text when the terminal emulator wraps its lines anew; cleared in one background, the row is cleared so again, else written up to the last space that shows.
+The Screen comes from one line of commands, so that no output falls between them: the state of the pane (size, cursor and from tmux 3.8 its shape, scroll region, modes such as application keys and the mouse), the rows of the history up to `terminals.history` and of the screen, each to its last cell (`-N`), the same joined where they wrapped (`-J`), the main screen saved under the alternate one, also joined, with the cursor saved there, and the input tmux holds of a sequence not yet complete.
+tmux gives no format for which rows wrapped before 3.7, so the stream finds them by laying the joined lines over the rows; a row that wrapped is written to its end, so that the terminal emulator wraps it itself, and again at another width, as tmux does.
+One that wrapped with fewer cells, e.g. cleared while the cursor waited to wrap at its end, is broken instead: it shows the same, but tmux would join it to the next at another width.
+Each row ends after its text, as the joined lines have it: the cells tmux cleared after it, e.g. by erasing in a background, would count as text when the terminal emulator wraps its lines anew, so they are cleared again, each run in its background (`ECH`), the cursor moved past them.
+A capture writes overline as `5:3`, which terminals read as blinking, so the Screen writes it as 53.
 tmux 3.2a pads joined lines with spaces, so there a row ends where only spaces that look as none are left, and one that wrapped with spaces only, e.g. a line ending in a space just past a row, counts as wrapped only after a row full of text.
-A capture carries colours from one row to the next, so the stream starts each row with those it carries, and ends it with none, as a line feed that scrolls fills the new row with the background set.
+A capture carries colours and line drawing from one row to the next, so the stream starts each row with those it carries, and ends it with none, as a line feed that scrolls fills the new row with the background set.
 tmux marks line drawing in a capture by shifting to G1, so the Screen makes G1 draw lines.
 A cursor past the last cell, waiting to wrap, is so again by its row written once more; with origin mode, its row counts from the scroll region.
 tmux answers each command of a line in a block of its own; the output before the last of those blocks is in the capture, that after it is not, so the stream cuts there, by the position in what it reads.
 The colours the program set last, at the cursor, are not in it, as tmux gives no format for them: the text the program writes next in them shows without them, mostly a line, until it sets colours again.
-Nor are, for the same reason, line drawing left on, the cursor a program saved (`ESC 7`, but for the one the alternate screen saves), tab stops it set, and before tmux 3.8 bracketed paste and the shape of the cursor: programs mostly set them again before they use them, e.g. a shell at each prompt.
+Nor are, for the same reason, line drawing left on, the cursor a program saved (`ESC 7`, but for the one the alternate screen saves), tab stops it set, modes such as focus events, and before tmux 3.8 bracketed paste and the shape of the cursor: programs mostly set them again before they use them, e.g. a shell at each prompt.
+A link that goes on into the next row keeps its link only in its first, as tmux writes it once; a cursor that origin mode would keep in the scroll region but that was restored outside it (`ESC 8`) is placed at its top.
 The stream ends a block of reply only with the `%end` or `%error` of the time and number of its `%begin`, as a program can print a line like those, which a capture then holds.
 
 Keys go by `send-keys -H`, at most 256 bytes a command: it passes every byte as it is, with each version and keyboard mode.
@@ -216,7 +219,7 @@ Attaching to an ended Terminal is plain tmux too: its last screen shows, with th
 One whose screen went too is refused, saying how it ended and why its screen went; nothing starts in it again, as its command may have been anything.
 Attaching to a lost Terminal first starts it again, with its ID and name, as the login shell, in its last current directory, else where it started.
 A short `sh` prints a dim line first: that it is a new shell, why it was lost, when that was noticed and when it was last active, and what a command Terminal ran, which does not start again, as it may have been anything, e.g. a deployment: "hephaistos restored this terminal as a new shell, as the machine restarted (noticed 2026-11-16 09:12; last active 2026-11-15 18:03); earlier output is gone; it ran make deploy, which does not start again".
-Where that directory is gone, it starts in the nearest of its parents that exists, but the root, else in the home directory, and the line says so: "~/repos/api is gone, so it starts in ~/repos".
+Where the last is gone, it starts where it started; where both are, in the nearest parent of the last that exists, but the root, else in the home directory; the line says so: "~/repos/api is gone, so it starts in ~/repos".
 Its row then holds no command, as it runs a shell.
 Two attaching to the same lost Terminal at once both attach to it: the second finds it restored by the first.
 

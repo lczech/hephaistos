@@ -11,10 +11,12 @@ last of those blocks is in the capture, that after it is not.
 
 import asyncio
 import collections
+import contextlib
 import dataclasses
 import logging
 import os
 import re
+import unicodedata
 from collections.abc import AsyncIterator, Callable, Sequence
 from datetime import UTC, datetime
 from typing import Self
@@ -233,6 +235,24 @@ def layout_size(layout: bytes, pane: bytes) -> tuple[int, int] | None:
 
 
 _SGR = re.compile(rb"\x1b\[([0-9;:]*)m")
+_PEN = re.compile(rb"\x1b\[([0-9;:]*)m|[\x0e\x0f]")  # what `Pen` takes
+#: Overline (53), as tmux writes codes of two figures in a capture, which terminals read as
+#: blinking: the Screen writes it as 53 again.
+_OVERLINE = b"5:3"
+
+
+def _overlined(line: bytes) -> bytes:
+    """A row of a capture with overline as terminals read it."""
+    if _OVERLINE not in line:
+        return line
+    return _SGR.sub(
+        lambda match: (
+            b"\x1b[%sm" % b";".join(b"53" if p == _OVERLINE else p for p in match[1].split(b";"))
+        ),
+        line,
+    )
+
+
 _COLOURS = {38: "foreground", 48: "background", 58: "underline"}
 #: SGR codes that unset something, and what, as `Pen` keys it: neither bold nor dim, not
 #: italic, ..., the default colours.
@@ -243,7 +263,7 @@ _OFF = {
 
 
 class Pen:
-    """The colours and attributes of the cells of a capture, as its SGR codes set them.
+    """The colours, attributes and line drawing of the cells of a capture, as its codes set them.
 
     `capture-pane -e` carries them from cell to cell, also from row to row: a row that goes on
     in the colours of the one before it has no code. The codes a row starts with are `codes`.
@@ -252,6 +272,7 @@ class Pen:
     def __init__(self) -> None:
         """As a fresh terminal: none set."""
         self._set: dict[str, bytes] = {}  # by what each sets, e.g. "foreground" or "1" (bold)
+        self.drawing = False  # shifted to G1 (SO), which draws lines in a Screen
 
     @property
     def background(self) -> bool:
@@ -263,18 +284,24 @@ class Pen:
         return not self._set.keys() & {"background", "4", "7", "9", "53"}
 
     def codes(self) -> bytes:
-        """The SGR sequence that sets them, after a reset; empty if none is."""
-        return b"\x1b[0;%sm" % b";".join(self._set.values()) if self._set else b""
+        """The codes that set them, after a reset and SI; empty if none is."""
+        sgr = b"\x1b[0;%sm" % b";".join(self._set.values()) if self._set else b""
+        return sgr + (b"\x0e" if self.drawing else b"")
 
     def write(self, data: bytes) -> None:
-        """Takes the SGR codes in `data`, in order."""
-        for match in _SGR.finditer(data):
-            self._apply(match[1].split(b";"))
+        """Takes the codes in `data`, in order."""
+        for match in _PEN.finditer(data):
+            if match[1] is not None:
+                self._apply(match[1].split(b";"))
+            else:
+                self.drawing = match[0] == b"\x0e"
 
     def _apply(self, params: list[bytes]) -> None:
         i = 0
         while i < len(params):
             param = params[i]
+            if param == _OVERLINE:  # as tmux writes 53
+                param = b"53"
             code = int(param.split(b":")[0] or 0)
             i += 1
             if code in _COLOURS:  # by number or RGB, as `38:5:n` or `38;5;n`
@@ -305,24 +332,46 @@ def rows_of(lines: list[bytes], kept: list[int | None] | None = None) -> list[by
 
     The reset keeps a background from filling a row a line feed scrolls in, as it does. Each
     row ends after the characters of its text `kept`: the cells tmux cleared after them, written,
-    would count as text once the terminal wraps its lines anew. Those cleared in one background
-    to the end are so again; others, and a row without `kept`, end where only spaces that look
-    as none are left.
+    would count as text once the terminal wraps its lines anew, so they are cleared again, each
+    run in its background (`ECH`), the cursor moved past them. A row without `kept` ends where
+    only spaces that look as none are left.
     """
     pen, rows = Pen(), list[bytes]()
-    for i, line in enumerate(lines):
+    for i, raw in enumerate(lines):
+        line = _overlined(raw)
         start, characters = pen.codes(), kept[i] if kept else None
         row, rest = _cut(line, characters) if characters is not None else (b"", line)
         pen.write(row)
-        if characters is not None and rest and pen.background and not _CODES.search(rest):
-            row += b"\x1b[K"  # cleared in the background of the text before
+        if characters is not None and not plain(rest).strip(" "):
+            row += _cleared(rest, pen)
         else:
             trimmed = rest.rstrip(b" ")
             pen.write(trimmed)
             row += trimmed if pen.blank() else rest
-        pen.write(rest)  # as tmux carries them on
-        rows.append(start + row + b"\x1b[0m")
+            pen.write(rest[len(trimmed) :])
+        rows.append(start + row + b"\x1b[0m\x0f")
     return rows
+
+
+def _cleared(rest: bytes, pen: Pen) -> bytes:
+    """Cells tmux cleared, spaces and codes in a capture, as cleared again after `pen`."""
+    data = bytearray()
+    runs = list(_TOKENS.finditer(rest))
+    i = 0
+    while i < len(runs):
+        if runs[i][1] is not None:  # a code
+            data += runs[i][0]
+            pen.write(runs[i][0])
+            i += 1
+            continue
+        count = 0
+        while i < len(runs) and runs[i][1] is None:
+            count, i = count + 1, i + 1
+        if pen.background:
+            data += b"\x1b[%dX" % count
+        if i < len(runs) or pen.background:  # those at the end, blank, are so already
+            data += b"\x1b[%dC" % count
+    return bytes(data)
 
 
 #: A code of a capture with `-e`, or a character, as UTF-8 or a byte that is none.
@@ -397,6 +446,7 @@ class Capture:
     joined: list[bytes]
     saved: list[bytes]
     pending: bytes
+    saved_joined: list[bytes] = dataclasses.field(default_factory=list[bytes])  # -J of `saved`
     padded: bool = False  # joined lines padded with spaces, as before tmux 3.3
 
 
@@ -412,27 +462,70 @@ def screen_of(capture: Capture) -> Screen:
     state, rows = capture.state, capture.rows
     columns, height = int(state["pane_width"]), int(state["pane_height"])
     history = max(0, len(rows) - height)
-    texts = [plain(row) for row in rows]
-    joined = [line.decode(errors="replace") for line in capture.joined]
-    wraps, kept = wrapped(joined, texts, padded=capture.padded)
-    if int(state["cursor_x"]) >= columns and rows:  # waiting to wrap: written again in full
-        at = min(history + int(state["cursor_y"]), len(rows) - 1)
-        kept[at] = len(texts[at])
-    written = rows_of(rows, kept)
+    cursor = int(state["cursor_y"]) + history if int(state["cursor_x"]) >= columns else None
+    written, wraps = _rows_wrapped(rows, capture.joined, columns, cursor, padded=capture.padded)
     alternate = state["alternate_on"] == "1"
     # tmux marks cells of line drawing by SO and SI (`\x0e`, `\x0f`): so G1 draws lines.
     data = bytearray(b"\x1b)0")
     if alternate:  # which saves the cursor, as the program left it there
         data += _lines(written[:history], wraps[:history]) + (b"\r\n" if history else b"")
-        saved_at = int(state["alternate_saved_y"]) + 1, int(state["alternate_saved_x"]) + 1
-        data += b"\r\n".join(rows_of(capture.saved)) + b"\x1b[%d;%dH" % saved_at
-        data += b"\x1b[?1049h\x1b[H"
+        saved_y, saved_x = int(state["alternate_saved_y"]), int(state["alternate_saved_x"])
+        waiting = saved_y if saved_x >= columns else None
+        saved, saved_wraps = _rows_wrapped(
+            capture.saved, capture.saved_joined, columns, waiting, padded=capture.padded
+        )
+        data += _lines(saved, saved_wraps)
+        if saved_x >= columns and saved_y < len(saved):  # waiting to wrap, as the cursor below
+            data += b"\x1b[%d;1H" % (saved_y + 1) + saved[saved_y]
+        elif saved_y < height:
+            data += b"\x1b[%d;%dH" % (saved_y + 1, saved_x + 1)
+        # Which saves the cursor; none was, after `?1047h` or `?47h`, which save none.
+        data += b"\x1b[?1049h\x1b[H" if saved_y < height else b"\x1b[?1047h\x1b[H"
         data += _lines(written[history:], wraps[history:])
     else:
         data += _lines(written, wraps)
     data += _modes(state, written[history:], columns, height)
     data += b"\x0f\x1b)B"  # G0 again, and G1 as a fresh terminal has it
     return Screen(bytes(data + capture.pending), columns, height)
+
+
+def _rows_wrapped(
+    rows: list[bytes], joined: list[bytes], columns: int, full: int | None, *, padded: bool
+) -> tuple[list[bytes], list[bool]]:
+    """Rows of a capture as a Screen writes them, and which wrap on into the next.
+
+    By the same capture joined (`wrapped`); the row `full` written to its end, as the cursor
+    waits there to wrap.
+    """
+    texts = [plain(row) for row in rows]
+    wraps, kept = wrapped([plain(line) for line in joined], texts, padded=padded)
+    if full is not None and rows:
+        at = min(full, len(rows) - 1)
+        kept[at] = len(texts[at])
+    for i, wraps_on in enumerate(wraps[:-1]):  # only once written to its end, e.g. not cleared
+        if wraps_on and not _to_its_end(texts[i], kept[i], texts[i + 1], columns):
+            wraps[i] = False
+    return rows_of(rows, kept), wraps
+
+
+def _to_its_end(text: str, kept: int | None, after: str, columns: int) -> bool:
+    """Whether a row written so far goes on into the next by the terminal wrapping it.
+
+    So it does written to its last cell, or to the one before, which a wide character after it
+    found too small, so that it wraps. Rows tmux cleared have fewer cells (`-N` gives those it
+    has), e.g. one cleared while the cursor waited to wrap at its end.
+    """
+    width = _width(text if kept is None else text[:kept])
+    wide = bool(after) and _width(after[0]) == 2  # noqa: PLR2004
+    return width >= columns or (width == columns - 1 and wide)
+
+
+def _width(text: str) -> int:
+    """The cells text takes, as tmux counts them but for characters whose width it changed."""
+    return sum(
+        0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in "WF" else 1
+        for c in text
+    )
 
 
 def _lines(rows: list[bytes], wraps: list[bool]) -> bytes:
@@ -455,7 +548,8 @@ def _modes(state: dict[str, str], shown: list[bytes], columns: int, rows: int) -
     if origin:  # which moves it home too, and makes its rows count from the scroll region
         data += MODES["origin_flag"]
     x, y = int(state["cursor_x"]), int(state["cursor_y"])
-    row = y - upper + 1 if origin else y + 1
+    # Origin mode keeps the cursor in the scroll region, but for one restored there (`ESC 8`).
+    row = max(1, y - upper + 1) if origin else y + 1
     if x >= columns:  # past the last cell, waiting to wrap: as after writing its row again
         data += f"\x1b[{row};1H".encode() + (shown[y] if y < len(shown) else b"")
     else:
@@ -507,15 +601,16 @@ class PaneState:
 
     def _resized(self, line: bytes) -> list[Event]:
         # `%layout-change @1 <layout> <visible layout> <flags>`
-        match line.split(b" ", 3):
-            case [_, window, layout, *_] if self.pane and window == self.window:
-                size = layout_size(layout, self.pane)
+        match line.split(b" ", 4):
+            case [_, window, layout, *visible] if self.pane and window == self.window:
+                # The pane gone from the layout; its size as shown, e.g. zoomed.
+                if layout_size(layout, self.pane) is None:
+                    self.gone = True
+                    return []
+                size = layout_size(visible[0] if visible else layout, self.pane)
             case _:
                 return []
-        if size is None:
-            self.gone = True
-            return []
-        if size == self.size:
+        if size is None or size == self.size:  # None: another pane zoomed, which hides it
             return []
         self.size = size
         return [Resized(*size)]
@@ -748,8 +843,9 @@ class TmuxStream:
         commands = [
             f"display-message -p -t {target} '{state}'",
             f"capture-pane -p -e -N -t {target} -S -",
-            f"capture-pane -p -J -t {target} -S -",
+            f"capture-pane -p -e -J -t {target} -S -",  # -e: line drawing as in the rows
             f"capture-pane -p -e -N -a -q -t {target}",
+            f"capture-pane -p -e -J -a -q -t {target}",
             f"capture-pane -p -P -C -t {target}",
         ]
 
@@ -771,7 +867,7 @@ class TmuxStream:
             self._fail_first(f"cannot attach to terminal {self.session.name}")
 
     def _captured(self, replies: list[Reply], *, first: bool) -> list[Event]:
-        state_reply, rows, joined, saved, pending = replies
+        state_reply, rows, joined, saved, saved_joined, pending = replies
         fields = b"".join(state_reply.lines[:1]).decode(errors="replace").split(" ")
         state = dict(zip(_STATE, fields, strict=False))
         if len(fields) != len(_STATE) + len(_ENDING):
@@ -790,6 +886,7 @@ class TmuxStream:
                 joined.lines,
                 saved.lines,
                 unescape(b"".join(pending.lines)),
+                saved_joined=saved_joined.lines,
                 padded=self.version is not None and self.version < PADDED_BEFORE,
             )
         )
@@ -853,11 +950,14 @@ class TmuxStream:
         while (event := await self.backlog.take()) is not None:
             yield event
 
-    def keys(self, data: bytes) -> None:
+    async def keys(self, data: bytes) -> None:
         """See `Stream.keys`: by `send-keys -H`, which passes each byte as it is, unlike `-l`."""
         for start in range(0, len(data), KEYS_PER_COMMAND):
             chunk = data[start : start + KEYS_PER_COMMAND]
             self._send(f"send-keys -t {self._target} -H {chunk.hex(' ')}")
+        stdin, _ = self._pipes()
+        with contextlib.suppress(ConnectionError):  # the client ended: the keys go nowhere
+            await stdin.drain()
 
     def resize(self, columns: int, rows: int) -> None:
         """See `Stream.resize`."""
