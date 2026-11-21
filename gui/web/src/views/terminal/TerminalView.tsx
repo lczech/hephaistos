@@ -7,12 +7,14 @@ import { type ITheme, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { ClipboardPaste, Copy, ExternalLink, Skull, SquarePower, TextSelect } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { letterOf } from "../../../../desktop/src/letters";
 import { useTerminalActions, useTerminals } from "../../api/queries";
 import controls from "../../components/controls.module.css";
 import { cssVars } from "../../components/cssVars";
 import { IconButton } from "../../components/IconButton";
 import { type RowAction, RowMenu } from "../../components/list/RowMenu";
 import { BarGroup, ViewBar, ViewPage } from "../../components/ViewBar";
+import { notify } from "../../notice";
 import { useColorScheme } from "../../theme";
 import { useNow } from "../../useNow";
 import type { ViewProps } from "../index";
@@ -40,6 +42,9 @@ const GONE: Record<Gone, string> = {
   lost: "This terminal is lost: its session went, e.g. with a restart.",
   screen: "Its program ended, and its last screen went with tmux.",
 };
+
+/** The Terminals restored as the page opened, once each: one lost again offers Restore. */
+const AUTO_RESTORED = new Set<string>();
 
 /** A theme's value of a variable of `theme.css`, e.g. `--background`. */
 function themed(element: Element, name: string): string {
@@ -76,8 +81,8 @@ function endingText(ending: Ending): string {
  */
 /** Whether a key is one the View takes rather than the program: Ctrl+Shift+W, C or V. */
 function ours(event: KeyboardEvent): boolean {
-  const key = event.key.toLowerCase();
-  return event.ctrlKey && event.shiftKey && !event.altKey && ["w", "c", "v"].includes(key);
+  const letter = letterOf(event); // by its place where the layout's letter is not Latin
+  return event.ctrlKey && event.shiftKey && !event.altKey && ["w", "c", "v"].includes(letter ?? "");
 }
 
 /** A path as a shell takes it as one word: as it is if plain, else in single quotes. */
@@ -90,8 +95,14 @@ export function droppedPaths(uriList: string): string[] {
   return uriList
     .split(/\r?\n/)
     .filter((line) => line.startsWith("file://"))
-    .map((line) => decodeURIComponent(new URL(line).pathname));
+    .map((line) => decodeURIComponent(new URL(line).pathname))
+    .filter((path) => !CONTROL.test(path));
 }
+
+/** Control characters, which a file's name may hold: pasted, they could end the paste and run
+ * what follows, e.g. ESC [ 2 0 1 ~ then a CR, so such paths are not pasted. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: what it finds
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
 /** Opens a link in a new tab of the browser, by Ctrl+click as in other terminals. */
 function opened(event: MouseEvent | undefined, uri: string): void {
@@ -109,14 +120,12 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
   const [ended, setEnded] = useState<Ending | null>(null);
   const [gone, setGone] = useState<Gone | null>(null);
   const [attempt, setAttempt] = useState(0); // a new stream, e.g. once restored
-  const [failed, setFailed] = useState<string | null>(null);
   const shown = useRef<{ terminal: Terminal; stream: TerminalStream } | null>(null);
   const scheme = useColorScheme();
   const [asked, setAsked] = useState<Asked | null>(null);
   const [closing, setClosing] = useState<number | null>(null); // when a close was asked for
   const now = useNow(closing === null ? 60_000 : 1_000);
   const restoredWithLayout = useRestoredWithLayout();
-  const restoredOnce = useRef(false);
   const [menu, setMenu] = useState<{ x: number; y: number; groups: RowAction[][] } | null>(null);
   const anchor = useRef<HTMLSpanElement>(null);
   const hovered = useRef<string | null>(null); // the link under the mouse, for the menu
@@ -127,7 +136,10 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
     actions.close.mutate(
       { id: terminalId, force },
       {
-        onError: (error) => setFailed(`Could not ${force ? "kill" : "close"} it: ${error.message}`),
+        onError: (error) => {
+          setClosing(null); // nothing to kill after a close that failed
+          notify(`Could not ${force ? "kill" : "close"} it: ${error.message}`);
+        },
       },
     );
   }
@@ -137,18 +149,20 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
       onSuccess: () => {
         setGone(null);
         setEnded(null);
-        setFailed(null);
         setAttempt((was) => was + 1);
       },
-      onError: (error) => setFailed(`Could not restore it: ${error.message}`),
+      onError: (error) => {
+        setGone("lost"); // Restore offered again
+        notify(`Could not restore it: ${error.message}`);
+      },
     });
   }
 
   const closeEnded = useEffectEvent((terminalId: string) => close(terminalId));
   // Lost: restored at once if the saved Layout held this View as the GUI opened, and only then.
   const showGone = useEffectEvent((why: Gone) => {
-    if (why === "lost" && id && restoredWithLayout && !restoredOnce.current) {
-      restoredOnce.current = true;
+    if (why === "lost" && id && restoredWithLayout && !AUTO_RESTORED.has(id)) {
+      AUTO_RESTORED.add(id);
       restore(id);
       return;
     }
@@ -183,9 +197,11 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
         activate: (event, uri) => opened(event, uri),
         hover: (_, uri) => {
           hovered.current = uri;
+          element.title = uri; // where it leads, which its text may not say
         },
         leave: () => {
           hovered.current = null;
+          element.title = "";
         },
       },
     });
@@ -206,7 +222,8 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
     terminal.loadAddon(
       new ClipboardAddon(undefined, {
         readText: () => "",
-        writeText: (_, text) => navigator.clipboard.writeText(text),
+        writeText: (selection, text) =>
+          selection === "c" ? navigator.clipboard.writeText(text).catch(() => {}) : undefined,
       }),
     );
     terminal.loadAddon(
@@ -224,7 +241,7 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
     // own paste, which xterm.js takes; all other keys go to the program.
     terminal.attachCustomKeyEventHandler((event) => {
       if (!ours(event)) return true;
-      if (event.type === "keydown" && event.key.toLowerCase() === "c") {
+      if (event.type === "keydown" && letterOf(event) === "c") {
         event.preventDefault(); // else Chrome's inspector
         const selected = terminal.getSelection();
         if (selected) void navigator.clipboard.writeText(selected);
@@ -276,6 +293,7 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
     resizing.observe(element);
     return () => {
       titled.dispose();
+      showTitle("");
       shown.current = null;
       window.removeEventListener("focus", again);
       document.removeEventListener("visibilitychange", again);
@@ -288,7 +306,7 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
     };
   }, [id, attempt]);
 
-  const note = failed ?? (gone ? GONE[gone] : STATES[state]);
+  const note = gone ? GONE[gone] : STATES[state];
   const overdue = closing !== null && now - closing >= KILL_AFTER && terminal?.status === "open";
   const running = terminal !== undefined && statusOf(terminal) === "running";
   return (
@@ -337,18 +355,21 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
         ref={box}
         className={styles.terminal}
         onDragOver={(event) => {
-          if (event.dataTransfer.types.includes("text/uri-list")) event.preventDefault();
+          const types = event.dataTransfer.types;
+          if (types.includes("text/uri-list") || types.includes("Files")) event.preventDefault();
         }}
         onDrop={(event) => {
           // Files dropped, e.g. from the file manager: their paths, quoted, as typed.
-          const paths = droppedPaths(event.dataTransfer.getData("text/uri-list"));
-          if (paths.length === 0) return;
+          const types = event.dataTransfer.types;
+          if (!types.includes("text/uri-list") && !types.includes("Files")) return;
           event.preventDefault();
-          shown.current?.terminal.paste(`${paths.map(quoted).join(" ")} `);
+          const paths = droppedPaths(event.dataTransfer.getData("text/uri-list"));
+          if (paths.length > 0) shown.current?.terminal.paste(`${paths.map(quoted).join(" ")} `);
+          else notify("The paths of files dropped are not known here, or hold control characters");
         }}
         onContextMenu={(event) => {
           event.preventDefault();
-          const groups = menuGroups(shown.current?.terminal, hovered.current, setFailed);
+          const groups = menuGroups(shown.current?.terminal, hovered.current, notify);
           setMenu({ x: event.clientX, y: event.clientY, groups });
         }}
       />

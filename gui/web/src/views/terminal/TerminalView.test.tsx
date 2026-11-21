@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { noticeAtom } from "../../notice";
 import { info, json, renderWithQueries, secondsAgo, serve } from "../../test/server";
 import { FakeStreamSocket } from "../../test/terminal";
 import { InPanel } from "../../test/view";
@@ -195,7 +196,8 @@ describe("the Terminal View", () => {
     act(() => {
       screen.getByRole("button", { name: "Restore" }).click();
     });
-    expect(await screen.findByText("Could not restore it: tmux is gone")).toBeInTheDocument();
+    await waitFor(() => expect(noticeAtom.get()).toBe("Could not restore it: tmux is gone"));
+    expect(await screen.findByRole("button", { name: "Restore" })).toBeInTheDocument(); // again
     expect(FakeStreamSocket.opened).toHaveLength(1);
   });
 
@@ -244,6 +246,13 @@ describe("the Terminal View", () => {
     expect([key("w"), key("f"), key("c")]).toEqual([true, true, true]); // to the program
     xterm.selection = "copied text";
     expect([key("W", true), key("V", true), key("C", true)]).toEqual([false, false, false]);
+    const cyrillic = new KeyboardEvent("keydown", {
+      key: "Ц",
+      code: "KeyW",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    expect(xterm.keys(cyrillic)).toBe(false); // by its place, where the letter is not Latin
     expect(writeText).toHaveBeenCalledWith("copied text");
   });
 
@@ -275,7 +284,10 @@ describe("the Terminal View", () => {
     );
     await screen.findByText("connecting…");
     const box = container.querySelector("[class*=terminal]") as HTMLElement;
-    const data = { getData: () => "file:///home/me/a%20b.txt\r\nfile:///tmp/x", types: [] };
+    const data = {
+      getData: () => "file:///home/me/a%20b.txt\r\nfile:///tmp/x",
+      types: ["text/uri-list"],
+    };
     const drop = new Event("drop", { bubbles: true, cancelable: true });
     Object.defineProperty(drop, "dataTransfer", { value: data });
     act(() => {
@@ -286,6 +298,12 @@ describe("the Terminal View", () => {
 });
 
 describe("files dropped", () => {
+  it("are not pasted where their names hold control characters", () => {
+    expect(droppedPaths("file:///tmp/a%1B%5B201~%15touch%20x%0Db\nfile:///tmp/ok")).toEqual([
+      "/tmp/ok",
+    ]);
+  });
+
   it("are their paths, from file:// URIs only, decoded", () => {
     expect(droppedPaths("# a comment\nfile:///a/%C3%A4%20b\r\nhttps://example.org/c\n")).toEqual([
       "/a/ä b",

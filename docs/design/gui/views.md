@@ -75,7 +75,9 @@ The right-click menu copies, pastes, selects all, and opens the link clicked on.
 Ctrl+click opens links in a new tab: plain URLs, and those programs mark (OSC 8), http and https only.
 Programs may write to the clipboard (OSC 52), e.g. vim over SSH, but never read it: anything printed in a Terminal could read it otherwise.
 The title a program sets (OSC 0 and 2) shows in the tooltip of its tab, below the name of the Terminal, which the tab keeps.
-Files dropped onto it, e.g. from the file manager, paste their paths, quoted where a shell needs it, from the `file://` URIs a drag carries, as the page has no paths of files otherwise.
+Files dropped onto it, e.g. from the file manager, paste their paths, quoted where a shell needs it, from the `file://` URIs a drag carries, as the page has no paths of files otherwise; never a path with control characters, which pasted could end the paste and run what follows.
+Programs write only to the clipboard (OSC 52 `c`), not to the selection clipboard; the target of a link they mark shows while pointed at.
+An action that fails says so a while, as the page's notices do; a lost Terminal restores itself at most once a page.
 In the Desktop, links open in the browser of the user, as other links of the page do; on Linux, a selection goes to the selection clipboard and a middle click pastes it, as xterm.js does there with Chromium.
 The menu's Paste reads the clipboard, which browsers ask the user for once; the Desktop refuses it, and there the menu says to use Ctrl+Shift+V.
 One lost restores itself at once if the saved Layout held its View as the page opened (`layout/restored.ts`), as opening the GUI restores the lost Terminals of its Layout and only those; opened otherwise, it offers Restore.

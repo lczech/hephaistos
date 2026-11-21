@@ -71,7 +71,8 @@ export function RepositoriesView({ fragment, setFragment }: ViewProps) {
         detailsLabel="Details"
         details={(entry) => <RepositoryDetails entry={entry} now={now} home={home} />}
         menu={(entry) => {
-          const path = checkout(entry)?.path;
+          const state = checkout(entry);
+          const path = state?.present ? state.path : undefined;
           if (!path) return undefined; // a Repository, or a Checkout missing
           const action = {
             id: "terminal",
