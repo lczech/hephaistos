@@ -754,6 +754,25 @@
         "title": "CodeJson",
         "type": "object"
       },
+      "ColoursJson": {
+        "description": "The colours of a terminal emulator, as `#rrggbb`, which programs may ask for.",
+        "properties": {
+          "background": {
+            "title": "Background",
+            "type": "string"
+          },
+          "foreground": {
+            "title": "Foreground",
+            "type": "string"
+          }
+        },
+        "required": [
+          "foreground",
+          "background"
+        ],
+        "title": "ColoursJson",
+        "type": "object"
+      },
       "ColumnJson": {
         "description": "A table's column, and what its values are: `clock` values are `\u2026 #3`, `id`s text.",
         "properties": {
@@ -1079,6 +1098,51 @@
           "next"
         ],
         "title": "DiffsJson",
+        "type": "object"
+      },
+      "EndingJson": {
+        "description": "How the program of a Terminal ended: its status, or the signal, if tmux says, and when.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "signal": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signal"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "status",
+          "signal",
+          "at"
+        ],
+        "title": "EndingJson",
         "type": "object"
       },
       "ErrorCheckoutJson": {
@@ -2714,6 +2778,25 @@
         "title": "ShownCommitJson",
         "type": "object"
       },
+      "SizeJson": {
+        "description": "The size of a terminal emulator, in columns and rows.",
+        "properties": {
+          "columns": {
+            "title": "Columns",
+            "type": "integer"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "columns",
+          "rows"
+        ],
+        "title": "SizeJson",
+        "type": "object"
+      },
       "SourceJson": {
         "description": "A config file or variable, in the order they apply.",
         "properties": {
@@ -2798,6 +2881,143 @@
           "time"
         ],
         "type": "string"
+      },
+      "StreamAckJson": {
+        "description": "From the client: so many more bytes of the binary messages are shown.",
+        "properties": {
+          "ack": {
+            "title": "Ack",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ack"
+        ],
+        "title": "StreamAckJson",
+        "type": "object"
+      },
+      "StreamColoursJson": {
+        "description": "From the client: its colours, at the start and once its theme changes.",
+        "properties": {
+          "colours": {
+            "$ref": "#/components/schemas/ColoursJson"
+          }
+        },
+        "required": [
+          "colours"
+        ],
+        "title": "StreamColoursJson",
+        "type": "object"
+      },
+      "StreamDroppedJson": {
+        "description": "Output was dropped while the client lagged; a Screen follows once it caught up.",
+        "properties": {
+          "dropped": {
+            "const": true,
+            "title": "Dropped",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dropped"
+        ],
+        "title": "StreamDroppedJson",
+        "type": "object"
+      },
+      "StreamEndedJson": {
+        "description": "The program of the Terminal ended; it stays, showing its last screen, until closed.",
+        "properties": {
+          "ended": {
+            "$ref": "#/components/schemas/EndingJson"
+          }
+        },
+        "required": [
+          "ended"
+        ],
+        "title": "StreamEndedJson",
+        "type": "object"
+      },
+      "StreamGoneJson": {
+        "description": "The Terminal shows nothing, and why; the connection closes.",
+        "properties": {
+          "gone": {
+            "enum": [
+              "closed",
+              "lost",
+              "screen"
+            ],
+            "title": "Gone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gone"
+        ],
+        "title": "StreamGoneJson",
+        "type": "object"
+      },
+      "StreamOpenJson": {
+        "description": "The first message, from the client: this Machine's token, and its size.",
+        "properties": {
+          "columns": {
+            "title": "Columns",
+            "type": "integer"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "columns",
+          "rows"
+        ],
+        "title": "StreamOpenJson",
+        "type": "object"
+      },
+      "StreamResizeJson": {
+        "description": "From the client: its new size.",
+        "properties": {
+          "resize": {
+            "$ref": "#/components/schemas/SizeJson"
+          }
+        },
+        "required": [
+          "resize"
+        ],
+        "title": "StreamResizeJson",
+        "type": "object"
+      },
+      "StreamResizedJson": {
+        "description": "The pane took this size, e.g. of a CLI attached beside: the output after it is for it.",
+        "properties": {
+          "resized": {
+            "$ref": "#/components/schemas/SizeJson"
+          }
+        },
+        "required": [
+          "resized"
+        ],
+        "title": "StreamResizedJson",
+        "type": "object"
+      },
+      "StreamScreenJson": {
+        "description": "All the Terminal shows, for a fresh terminal emulator of this size.\n\nThe next message, binary, holds its bytes; the output after it follows.",
+        "properties": {
+          "screen": {
+            "$ref": "#/components/schemas/SizeJson"
+          }
+        },
+        "required": [
+          "screen"
+        ],
+        "title": "StreamScreenJson",
+        "type": "object"
       },
       "SubjectRef": {
         "description": "What an Event is about: its ID, type (`clone`), and its name or its path, if known.",
@@ -2927,6 +3147,40 @@
           "warnings"
         ],
         "title": "TablesJson",
+        "type": "object"
+      },
+      "TerminalCreateJson": {
+        "description": "A Terminal to create, as `terminal create` does.\n\nIn `directory`, absolute, else the home directory; named `name`, else by it; running\n`command`, else the login shell; at the size of the View about to show it, else that of tmux.",
+        "properties": {
+          "columns": {
+            "maximum": 10000.0,
+            "minimum": 2.0,
+            "title": "Columns",
+            "type": "integer"
+          },
+          "command": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Command",
+            "type": "array"
+          },
+          "directory": {
+            "title": "Directory",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rows": {
+            "maximum": 10000.0,
+            "minimum": 2.0,
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "title": "TerminalCreateJson",
         "type": "object"
       },
       "TerminalJson": {
@@ -3088,6 +3342,39 @@
           "checkout"
         ],
         "title": "TerminalJson",
+        "type": "object"
+      },
+      "TerminalRenameJson": {
+        "description": "The new name of a Terminal.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "TerminalRenameJson",
+        "type": "object"
+      },
+      "TerminalSizeJson": {
+        "description": "The size of the View about to show a Terminal, else that of tmux.",
+        "properties": {
+          "columns": {
+            "maximum": 10000.0,
+            "minimum": 2.0,
+            "title": "Columns",
+            "type": "integer"
+          },
+          "rows": {
+            "maximum": 10000.0,
+            "minimum": 2.0,
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "title": "TerminalSizeJson",
         "type": "object"
       },
       "TipsLineJson": {
@@ -3462,7 +3749,7 @@
   "info": {
     "summary": "This machine's server: what the CLI's `--json` shows, for GUIs.",
     "title": "hephaistos",
-    "version": "0.37"
+    "version": "0.38"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -5496,6 +5783,50 @@
           }
         },
         "summary": "Terminal List"
+      },
+      "post": {
+        "description": "Creates a Terminal, as `terminal create` does, with the environment of the Daemon.\n\nThe Terminal as observed right after: open, or ended if its command ended already.",
+        "operationId": "terminal_create_api_terminals_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TerminalCreateJson"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalJson"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            },
+            "description": "Not a success: the error"
+          }
+        },
+        "summary": "Terminal Create"
       }
     },
     "/api/terminals/{terminal_id}": {
@@ -5537,6 +5868,181 @@
           }
         },
         "summary": "Terminal Show"
+      },
+      "patch": {
+        "description": "Renames a Terminal, as `terminal rename` does; refused if the name is taken.",
+        "operationId": "terminal_rename_api_terminals__terminal_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "terminal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Terminal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TerminalRenameJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalJson"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            },
+            "description": "Not a success: the error"
+          }
+        },
+        "summary": "Terminal Rename"
+      }
+    },
+    "/api/terminals/{terminal_id}/close": {
+      "post": {
+        "description": "Closes a Terminal, as `terminal close` does: its processes get SIGHUP.",
+        "operationId": "terminal_close_api_terminals__terminal_id__close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "terminal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Terminal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            },
+            "description": "Not a success: the error"
+          }
+        },
+        "summary": "Terminal Close"
+      }
+    },
+    "/api/terminals/{terminal_id}/kill": {
+      "post": {
+        "description": "Kills a Terminal, as `terminal kill` does: SIGKILL first.",
+        "operationId": "terminal_kill_api_terminals__terminal_id__kill_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "terminal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Terminal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            },
+            "description": "Not a success: the error"
+          }
+        },
+        "summary": "Terminal Kill"
+      }
+    },
+    "/api/terminals/{terminal_id}/restore": {
+      "post": {
+        "description": "Starts a lost Terminal again, as attaching from the CLI does; one open or ended stays.\n\nAt the size of the View about to show it. Refused for one ended whose screen went.",
+        "operationId": "terminal_restore_api_terminals__terminal_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "terminal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Terminal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TerminalSizeJson"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalJson"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorJson"
+                }
+              }
+            },
+            "description": "Not a success: the error"
+          }
+        },
+        "summary": "Terminal Restore"
       }
     },
     "/api/worktrees": {

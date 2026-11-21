@@ -183,6 +183,7 @@ class Server:
         finally:
             reporting.cancel()
             sock.close()
+            await app.state.streams.stop()
 
     def kill(self) -> None:
         """Nothing to kill: the Server runs no processes of its own."""

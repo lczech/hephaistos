@@ -122,6 +122,20 @@ One that fails to read otherwise, as a network filesystem may, gives 500 with wh
 Hidden ones come unless `hidden=false`; what git ignores only with `ignored=true`.
 `stopped` says whether it stopped at `files.max_paths` or after `files.search_seconds`, and `limit` at how many.
 
+## Terminals
+
+`POST /api/terminals` creates a Terminal, `PATCH /api/terminals/{id}` renames it, and `close`, `kill` and `restore` below it do as their commands do ([actions](../core/terminals.md#actions)), by the same Core functions.
+A new Terminal starts in an absolute `directory`, else the home directory, with the environment of the Daemon, and at the size of the View about to show it, if given.
+`restore` starts a lost Terminal again, as attaching from the CLI does; one open or ended stays as it is.
+
+`/api/terminals/{id}/stream` is a WebSocket per Terminal View, which shows the Terminal until either side closes ([streaming](../core/terminals.md#streaming)).
+It is admitted as a live connection is, its first message giving the size of the View besides the token; a renewed token closes it within 5 s.
+The View sends keys as binary messages, and its size, its colours and acknowledgements as JSON; the Server sends output as binary messages, a Screen as JSON with its size followed by its bytes in one binary message, and new sizes, output dropped and the end of the program as JSON.
+A Terminal with nothing to show says why, then closes: `closed`, `lost` (to restore first), or `screen`, ended with its last screen gone.
+A stream that ends while its Terminal is still there, e.g. as its pane was killed by hand beside another, closes with 4000, and the View connects again.
+Flow control follows the [guide of xterm.js](https://xtermjs.org/docs/guides/flowcontrol/): the View acknowledges the bytes of binary messages it has shown; past 512 KiB not acknowledged, the Server takes no events from the stream until they fall to 128 KiB, so the stream holds what comes, then drops it; once the View has acknowledged all, the Server asks the stream for a Screen.
+The Server closes the streams still open as it stops, so that their clients detach.
+
 ## Errors
 
 Errors are `{"error": "<the CLI's message>", "checkout": …}` with 400, 401, 403, 404 or 410.

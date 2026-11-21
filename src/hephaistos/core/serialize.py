@@ -48,7 +48,7 @@ class ApiVersion(NamedTuple):
     minor: int
 
 
-API_VERSION = ApiVersion(0, 37)
+API_VERSION = ApiVersion(0, 38)
 
 
 class Ref(TypedDict):

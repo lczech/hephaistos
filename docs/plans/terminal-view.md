@@ -146,7 +146,7 @@ Decided with the user then:
 - [x] 1 Lucide updated to 1.77.
 - [x] 2 The stream in the Core: the stream of the Keeper, control mode for tmux, with tests against every tmux version, as the Keeper has.
 - [x] 3 The actions of the Core: restoring in the last current directory or its nearest parent; forgetting lost Terminals when the Daemon starts (`terminals.forget_after_days`).
-- [ ] 4 The Server: endpoints for creating, renaming, closing, killing and restoring Terminals, and the stream (API minor bump).
+- [x] 4 The Server: endpoints for creating, renaming, closing, killing and restoring Terminals, and the stream (API minor bump).
 - [ ] 5 The Terminals View, its family and its icons.
 - [ ] 6 The Terminal View: xterm.js, the stream client, ended, lost and gone, reconnecting, closing then killing, restoring with the Layout, queries dropped.
 - [ ] 7 Keys, the clipboard, the right-click menu, links and titles; Ctrl+Shift+W in every View.

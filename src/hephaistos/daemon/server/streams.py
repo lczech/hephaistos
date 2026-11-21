@@ -1,0 +1,423 @@
+"""The streams of Terminals: a WebSocket per Terminal View (`/api/terminals/{id}/stream`).
+
+Between its terminal emulator and the Keeper.
+The client sends the token and its size first, as a live connection sends the token; then keys
+as binary messages, and sizes, acknowledgements and colours as JSON. The Server sends output as
+binary messages; a Screen as JSON with its size, then its bytes in one binary message; and new
+sizes, output dropped, the end of the program, and why nothing shows, as JSON.
+
+Flow control, as the guide of xterm.js has it: the Server takes events from the stream only
+while the client has acknowledged enough of the bytes sent. Meanwhile the stream holds what
+comes, then drops it and says so; once the client has caught up, the Server asks for a Screen.
+"""
+
+import asyncio
+import contextlib
+import json
+import logging
+import time
+import uuid
+from collections.abc import Coroutine
+from typing import Any, Literal, TypedDict, cast
+
+import anyio
+from fastapi import WebSocket, WebSocketDisconnect
+
+from hephaistos.core.db.sessions import read_session
+from hephaistos.core.observers import terminals as observer
+from hephaistos.core.state import terminals
+from hephaistos.core.state.terminals import TerminalStatus
+from hephaistos.core.terminals.keeper import (
+    Dropped,
+    Ended,
+    Event,
+    NoSuchSessionError,
+    Output,
+    Resized,
+    Screen,
+    Session,
+    Stream,
+)
+from hephaistos.core.terminals.tmux import TmuxKeeper
+from hephaistos.core.utils.errors import HephaistosError
+from hephaistos.core.utils.paths import Paths
+from hephaistos.daemon.server.guard import Guard
+from hephaistos.daemon.server.live import FAILED, REFUSED, TOKEN_TIME
+
+#: Bytes sent and not acknowledged past which the Server takes no events, and to which they must
+#: fall before it takes them again.
+HIGH = 512 * 1024
+LOW = 128 * 1024
+#: The size of a terminal emulator the Server takes, in columns and rows.
+CELLS = range(2, 10001)
+TOKEN_CHECK = 5.0  # seconds between checks that the token was not renewed
+
+#: Close codes, beside those of live connections: the Terminal is still there, so the client
+#: connects again, e.g. once its pane was killed by hand beside another, or the Daemon stops.
+AGAIN = 4000
+
+log = logging.getLogger(__name__)
+
+
+class SizeJson(TypedDict):
+    """The size of a terminal emulator, in columns and rows."""
+
+    columns: int
+    rows: int
+
+
+class StreamOpenJson(TypedDict):
+    """The first message, from the client: this Machine's token, and its size."""
+
+    token: str
+    columns: int
+    rows: int
+
+
+class StreamResizeJson(TypedDict):
+    """From the client: its new size."""
+
+    resize: SizeJson
+
+
+class StreamAckJson(TypedDict):
+    """From the client: so many more bytes of the binary messages are shown."""
+
+    ack: int
+
+
+class ColoursJson(TypedDict):
+    """The colours of a terminal emulator, as `#rrggbb`, which programs may ask for."""
+
+    foreground: str
+    background: str
+
+
+class StreamColoursJson(TypedDict):
+    """From the client: its colours, at the start and once its theme changes."""
+
+    colours: ColoursJson
+
+
+class StreamScreenJson(TypedDict):
+    """All the Terminal shows, for a fresh terminal emulator of this size.
+
+    The next message, binary, holds its bytes; the output after it follows.
+    """
+
+    screen: SizeJson
+
+
+class StreamResizedJson(TypedDict):
+    """The pane took this size, e.g. of a CLI attached beside: the output after it is for it."""
+
+    resized: SizeJson
+
+
+class StreamDroppedJson(TypedDict):
+    """Output was dropped while the client lagged; a Screen follows once it caught up."""
+
+    dropped: Literal[True]
+
+
+class EndingJson(TypedDict):
+    """How the program of a Terminal ended: its status, or the signal, if tmux says, and when."""
+
+    status: int | None
+    signal: int | None
+    at: str | None
+
+
+class StreamEndedJson(TypedDict):
+    """The program of the Terminal ended; it stays, showing its last screen, until closed."""
+
+    ended: EndingJson
+
+
+#: Why a Terminal shows nothing: closed, or never there; lost, until restored; ended with its
+#: last screen gone.
+Gone = Literal["closed", "lost", "screen"]
+
+
+class StreamGoneJson(TypedDict):
+    """The Terminal shows nothing, and why; the connection closes."""
+
+    gone: Gone
+
+
+type Message = (
+    StreamScreenJson | StreamResizedJson | StreamDroppedJson | StreamEndedJson | StreamGoneJson
+)
+
+#: The messages, for the API's schema, which describes only what HTTP endpoints use.
+MESSAGES = (
+    StreamOpenJson,
+    StreamResizeJson,
+    StreamAckJson,
+    StreamColoursJson,
+    StreamScreenJson,
+    StreamResizedJson,
+    StreamDroppedJson,
+    StreamEndedJson,
+    StreamGoneJson,
+)
+
+
+class Streams:
+    """The streams of Terminals, each admitted as a live connection is."""
+
+    def __init__(self, paths: Paths, guard: Guard) -> None:
+        """Streams the Terminals in `paths`, admitted by `guard`."""
+        self._paths = paths
+        self._guard = guard
+        self._open: set[Stream] = set()  # until closed, also once their connection was cancelled
+
+    async def stop(self) -> None:
+        """Closes the streams still open, as the Server stops: their clients detach."""
+        await asyncio.gather(*(stream.close() for stream in self._open), return_exceptions=True)
+        self._open.clear()
+
+    async def serve(self, websocket: WebSocket, terminal_id: uuid.UUID) -> None:
+        """A stream: refused, or a Terminal shown until either side closes."""
+        where = websocket.client.host if websocket.client else "?"
+        if (reason := self._guard.socket_refusal(websocket)) is not None:
+            self._guard.refused("terminal stream", where, reason)
+            await websocket.close(REFUSED, reason)  # before accepting: the handshake fails
+            return
+        await websocket.accept()
+        opened = await _opening(websocket)
+        if opened is None:
+            return  # gone
+        given, size = opened
+        if (reason := self._guard.token_refusal(given)) is not None:
+            self._guard.refused("terminal stream", where, reason)
+            await websocket.close(REFUSED, reason)
+            return
+        if size is None:
+            await websocket.close(REFUSED, "the first message must give columns and rows")
+            return
+        self._guard.admitted()
+        started = time.monotonic()
+        log.debug("terminal stream of %s from %s", terminal_id, where)
+        try:
+            await self._show(websocket, terminal_id, size, given)
+        except HephaistosError as error:
+            log.warning("terminal stream of %s failed: %s", terminal_id, error)
+            with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+                await websocket.close(FAILED, str(error)[:120])
+        finally:
+            duration = round(time.monotonic() - started, 3)
+            log.debug("terminal stream of %s closed", terminal_id, extra={"duration": duration})
+
+    async def _show(
+        self, websocket: WebSocket, terminal_id: uuid.UUID, size: tuple[int, int], token: str
+    ) -> None:
+        keeper = TmuxKeeper.from_settings(self._paths)
+        found = await asyncio.to_thread(_find, self._paths, keeper, terminal_id)
+        if isinstance(found, Session):
+            try:
+                async with keeper.stream(found, size) as stream:
+                    self._open.add(stream)
+                    await self._pump(websocket, stream, token)
+                self._open.discard(stream)  # closed: not when cancelled, so `stop` waits for it
+            except NoSuchSessionError:
+                pass  # gone meanwhile: found so below
+            except WebSocketDisconnect:
+                return
+            found = await asyncio.to_thread(_find, self._paths, keeper, terminal_id)
+        with contextlib.suppress(WebSocketDisconnect, RuntimeError):  # the client left first
+            if isinstance(found, Session):
+                await websocket.close(AGAIN, "the stream ended; connect again")
+            else:
+                await _send(websocket, StreamGoneJson(gone=found))
+                await websocket.close()
+
+    async def _pump(self, websocket: WebSocket, stream: Stream, token: str) -> None:
+        """Passes events to the client and what it sends to the stream, until either ends."""
+        flow = Flow(stream)
+        async with anyio.create_task_group() as group:
+
+            async def until_done(work: Coroutine[Any, Any, None]) -> None:
+                await work
+                group.cancel_scope.cancel()
+
+            group.start_soon(until_done, _send_events(websocket, stream, flow))
+            group.start_soon(until_done, _receive(websocket, stream, flow))
+            group.start_soon(until_done, self._while_token(websocket, token))
+
+    async def _while_token(self, websocket: WebSocket, token: str) -> None:
+        """Returns once the token was renewed, after closing the connection, as live ones are."""
+        while True:
+            await asyncio.sleep(TOKEN_CHECK)
+            if self._guard.token() != token:
+                with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+                    reason = "the token was renewed; see `hephaistos daemon token`"
+                    await websocket.close(REFUSED, reason)
+                return
+
+
+def _find(paths: Paths, keeper: TmuxKeeper, terminal_id: uuid.UUID) -> Session | Gone:
+    """The session of a Terminal, as observed now, or why it has none to show."""
+    observer.observe(paths, keeper)
+    with read_session(paths) as session:
+        found = terminals.by_id(session, terminal_id)
+    if found is None:
+        return "closed"
+    if found.status is TerminalStatus.LOST:
+        return "lost"
+    if found.session_gone:
+        return "screen"
+    listed = [item for item in keeper.sessions() if item.terminal_id == terminal_id]
+    return listed[0] if listed else "closed"  # closed since it was observed
+
+
+class Flow:
+    """The bytes sent to a client and not acknowledged yet, and a Screen due once it caught up."""
+
+    def __init__(self, stream: Stream) -> None:
+        """Nothing sent yet to the client of `stream`."""
+        self._stream = stream
+        self.pending = 0
+        self._repaint = False
+        self._room = asyncio.Event()
+        self._room.set()
+
+    def sent(self, count: int) -> None:
+        """So many more bytes were sent."""
+        self.pending += count
+        if self.pending > HIGH:
+            self._room.clear()
+
+    def acknowledged(self, count: int) -> None:
+        """The client showed so many more bytes; more than sent count as all."""
+        self.pending = max(0, self.pending - count)
+        if self.pending <= LOW:
+            self._room.set()
+        self._caught_up()
+
+    def dropped(self) -> None:
+        """The stream dropped output: a Screen is due once the client caught up."""
+        self._repaint = True
+        self._caught_up()
+
+    def _caught_up(self) -> None:
+        if self._repaint and self.pending == 0:
+            self._repaint = False
+            self._stream.repaint()
+
+    async def room(self) -> None:
+        """Returns once the client has acknowledged enough."""
+        await self._room.wait()
+
+
+async def _send(websocket: WebSocket, message: Message) -> None:
+    await websocket.send_text(json.dumps(message))
+
+
+async def _send_events(websocket: WebSocket, stream: Stream, flow: Flow) -> None:
+    """Sends the events of the stream, while the client acknowledges them, until they end."""
+    events = stream.events()
+    while True:
+        await flow.room()
+        event: Event | None = await anext(events, None)
+        if event is None:
+            return
+        match event:
+            case Screen(data=data, columns=columns, rows=rows):
+                await _send(
+                    websocket, StreamScreenJson(screen=SizeJson(columns=columns, rows=rows))
+                )
+                await websocket.send_bytes(data)
+                flow.sent(len(data))
+            case Output(data=data):
+                await websocket.send_bytes(data)
+                flow.sent(len(data))
+            case Resized(columns=columns, rows=rows):
+                await _send(
+                    websocket, StreamResizedJson(resized=SizeJson(columns=columns, rows=rows))
+                )
+            case Dropped():
+                await _send(websocket, StreamDroppedJson(dropped=True))
+                flow.dropped()
+            case Ended(ending=ending):
+                at = None if ending.at is None else ending.at.isoformat()
+                ended = EndingJson(status=ending.status, signal=ending.signal, at=at)
+                await _send(websocket, StreamEndedJson(ended=ended))
+
+
+async def _receive(websocket: WebSocket, stream: Stream, flow: Flow) -> None:
+    """Passes what the client sends to the stream, until it leaves."""
+    while True:
+        message = await websocket.receive()
+        if message["type"] == "websocket.disconnect":
+            return
+        if (data := message.get("bytes")) is not None:
+            stream.keys(data)
+        elif (text := message.get("text")) is not None:
+            _take(text, stream, flow)
+
+
+def _take(text: str, stream: Stream, flow: Flow) -> None:
+    """Acts on a JSON message of the client; one it cannot read is logged and passed over."""
+    try:
+        problem = _act(cast("dict[str, Any]", json.loads(text)), stream, flow)
+    except (ValueError, TypeError, KeyError, AttributeError) as error:
+        problem = str(error)
+    if problem:
+        log.info("passed over a message of a terminal stream: %s: %r", problem, text[:200])
+
+
+def _act(message: dict[str, Any], stream: Stream, flow: Flow) -> str | None:
+    """Acts on a message of the client; what is wrong with it, if anything."""
+    if "ack" in message:
+        count = message["ack"]
+        if not isinstance(count, int) or count < 0:
+            return "not a count of bytes"
+        flow.acknowledged(count)
+    elif "resize" in message:
+        size = _cells(message["resize"])
+        if size is None:
+            return "not a size"
+        stream.resize(*size)
+    elif "colours" in message:
+        colours = message["colours"]
+        stream.colours(colours["foreground"], colours["background"])
+    else:
+        return "unknown"
+    return None
+
+
+def _cells(value: object) -> tuple[int, int] | None:
+    """The columns and rows in a JSON object, if both are sizes the Server takes."""
+    if not isinstance(value, dict):
+        return None
+    found = cast("dict[str, object]", value)
+    columns, rows = found.get("columns"), found.get("rows")
+    if isinstance(columns, int) and isinstance(rows, int) and columns in CELLS and rows in CELLS:
+        return columns, rows
+    return None
+
+
+async def _opening(websocket: WebSocket) -> tuple[str, tuple[int, int] | None] | None:
+    """The token and size the first message gives; None if the client left.
+
+    "" and None for what it does not give in time.
+    """
+    try:
+        async with asyncio.timeout(TOKEN_TIME):
+            text = await websocket.receive_text()
+    except TimeoutError:
+        return "", None
+    except WebSocketDisconnect:
+        return None
+    except (KeyError, RuntimeError):  # binary, not text
+        return "", None
+    try:
+        message = json.loads(text)
+    except ValueError:
+        return "", None
+    if not isinstance(message, dict):
+        return "", None
+    found = cast("dict[str, Any]", message)
+    given = found.get("token")
+    return (given if isinstance(given, str) else ""), _cells(found)

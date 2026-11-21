@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Annotated, Literal, TypedDict, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import Field
 
 from hephaistos.core import config, serialize
 from hephaistos.core.db import raw
@@ -49,6 +50,8 @@ from hephaistos.core.serialize import (
     WorktreeJson,
 )
 from hephaistos.core.state import terminals, worktrees
+from hephaistos.core.state.terminals import TerminalState
+from hephaistos.core.terminals import actions as terminal_actions
 from hephaistos.core.utils import (
     changes,
     commit_graph,
@@ -285,6 +288,124 @@ def terminal_show(paths: PathsOf, terminal_id: uuid.UUID) -> TerminalJson:
         if state is None:
             raise _not_found("terminal", terminal_id)
         return serialize.terminal_json(session, state)
+
+
+#: The size of a terminal emulator, in columns and rows.
+Cells = Annotated[int, Field(ge=2, le=10000)]
+
+
+class TerminalCreateJson(TypedDict, total=False):
+    """A Terminal to create, as `terminal create` does.
+
+    In `directory`, absolute, else the home directory; named `name`, else by it; running
+    `command`, else the login shell; at the size of the View about to show it, else that of tmux.
+    """
+
+    directory: str
+    name: str
+    command: list[str]
+    columns: Cells
+    rows: Cells
+
+
+class TerminalRenameJson(TypedDict):
+    """The new name of a Terminal."""
+
+    name: str
+
+
+class TerminalSizeJson(TypedDict, total=False):
+    """The size of the View about to show a Terminal, else that of tmux."""
+
+    columns: Cells
+    rows: Cells
+
+
+def _size(body: TerminalCreateJson | TerminalSizeJson | None) -> tuple[int, int] | None:
+    if body and "columns" in body and "rows" in body:
+        return body["columns"], body["rows"]
+    return None
+
+
+def _terminal_name(paths: Paths, terminal_id: uuid.UUID) -> str:
+    """The name of a Terminal, which the actions take; 404 if there is none."""
+    with read_session(paths) as session:
+        found = terminals.by_id(session, terminal_id)
+    if found is None:
+        raise _not_found("terminal", terminal_id)
+    return found.name
+
+
+def _terminal_json(paths: Paths, found: TerminalState) -> TerminalJson:
+    with read_session(paths) as session:
+        return serialize.terminal_json(session, found)
+
+
+@router.post("/terminals", status_code=201)
+def terminal_create(paths: PathsOf, body: TerminalCreateJson | None = None) -> TerminalJson:
+    """Creates a Terminal, as `terminal create` does, with the environment of the Daemon.
+
+    The Terminal as observed right after: open, or ended if its command ended already.
+    """
+    body = body or {}
+    directory = Path(body.get("directory") or Path.home())
+    if not directory.is_absolute():
+        raise HTTPException(400, f"directory {directory} is not absolute")
+    command = body.get("command")
+    if command is not None and not command:
+        raise HTTPException(400, "command is empty")
+    created = terminal_actions.create(
+        paths, directory, name=body.get("name"), command=command, size=_size(body)
+    )
+    return _terminal_json(paths, created)
+
+
+@router.patch("/terminals/{terminal_id}")
+def terminal_rename(
+    paths: PathsOf, terminal_id: uuid.UUID, body: TerminalRenameJson
+) -> TerminalJson:
+    """Renames a Terminal, as `terminal rename` does; refused if the name is taken."""
+    name = _terminal_name(paths, terminal_id)
+    try:
+        return _terminal_json(paths, terminal_actions.rename(paths, name, body["name"]))
+    except terminals.NoSuchTerminalError:
+        raise _not_found("terminal", terminal_id) from None
+
+
+@router.post("/terminals/{terminal_id}/close", status_code=204)
+def terminal_close(paths: PathsOf, terminal_id: uuid.UUID) -> None:
+    """Closes a Terminal, as `terminal close` does: its processes get SIGHUP."""
+    _closed(paths, terminal_id, force=False)
+
+
+@router.post("/terminals/{terminal_id}/kill", status_code=204)
+def terminal_kill(paths: PathsOf, terminal_id: uuid.UUID) -> None:
+    """Kills a Terminal, as `terminal kill` does: SIGKILL first."""
+    _closed(paths, terminal_id, force=True)
+
+
+def _closed(paths: Paths, terminal_id: uuid.UUID, *, force: bool) -> None:
+    name = _terminal_name(paths, terminal_id)
+    try:
+        terminal_actions.close(paths, name, force=force)
+    except terminals.NoSuchTerminalError:
+        raise _not_found("terminal", terminal_id) from None
+
+
+@router.post("/terminals/{terminal_id}/restore")
+def terminal_restore(
+    paths: PathsOf, terminal_id: uuid.UUID, body: TerminalSizeJson | None = None
+) -> TerminalJson:
+    """Starts a lost Terminal again, as attaching from the CLI does; one open or ended stays.
+
+    At the size of the View about to show it. Refused for one ended whose screen went.
+    """
+    name = _terminal_name(paths, terminal_id)
+    try:
+        restored = terminal_actions.restore(paths, name, size=_size(body))
+    except terminals.NoSuchTerminalError:
+        raise _not_found("terminal", terminal_id) from None
+    return _terminal_json(paths, restored)
 
 
 def _working_tree(

@@ -281,6 +281,25 @@ def attach(  # noqa: PLR0913 - all but the first two keyword-only
     may have spread beyond it, e.g. into a tmux of the user whose server started inside it.
     """
     keeper = keeper or TmuxKeeper.from_settings(paths)
+    found = restore(paths, name, keeper=keeper, environment=environment, size=size)
+    return found, _attach_command(keeper, found, tty)
+
+
+def restore(
+    paths: Paths,
+    name: str,
+    *,
+    keeper: Keeper | None = None,
+    environment: Mapping[str, str] = os.environ,
+    size: tuple[int, int] | None = None,
+) -> TerminalState:
+    """The Terminal named `name`, started again first if lost (`restored_in`), as observed then.
+
+    Refused for one ended whose session is gone too, e.g. after a reboot, as nothing of it is
+    left to show. `environment` and `size` are those of the process about to show it, as for
+    `create`; one open or ended stays as it is.
+    """
+    keeper = keeper or TmuxKeeper.from_settings(paths)
     _observed(paths, keeper)
     with read_session(paths) as session:
         found = state.by_name(session, name)
@@ -297,7 +316,7 @@ def attach(  # noqa: PLR0913 - all but the first two keyword-only
         _observed(paths, keeper)
         with read_session(paths) as session:
             found = state.by_id(session, found.id) or found
-    return found, _attach_command(keeper, found, tty)
+    return found
 
 
 def attach_created(

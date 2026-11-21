@@ -12,7 +12,7 @@ from starlette.exceptions import HTTPException
 from hephaistos.core.serialize import API_VERSION
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
-from hephaistos.daemon.server import api, live, web
+from hephaistos.daemon.server import api, live, streams, web
 from hephaistos.daemon.server.api import Observe, RecordChecks
 from hephaistos.daemon.server.errors import CheckoutError, error_response
 from hephaistos.daemon.server.guard import Counts, Guard
@@ -70,24 +70,26 @@ def create_app(  # noqa: PLR0913 - what the Daemon gives its Server
     app.state.gui = gui
     guard = Guard(paths, counts)
     app.state.live = live.Live(paths, counts, guard)
+    app.state.streams = streams.Streams(paths, guard)
     app.middleware("http")(guard)
     app.add_exception_handler(HTTPException, _http_error)
     app.add_exception_handler(RequestValidationError, _invalid_request)
     app.add_exception_handler(HephaistosError, _refused_by_core)
     app.include_router(api.router)
     app.add_api_websocket_route("/api/live", app.state.live.serve)
+    app.add_api_websocket_route("/api/terminals/{terminal_id}/stream", app.state.streams.serve)
     app.include_router(web.router)
     app.openapi = _with_messages(app.openapi)
     return app
 
 
 def _with_messages(openapi: Callable[[], dict[str, Any]]) -> Callable[[], dict[str, Any]]:
-    """The API's schema with the live connections' messages, which no HTTP endpoint names."""
+    """The API's schema with the messages of its WebSockets, which no HTTP endpoint names."""
 
     def described() -> dict[str, Any]:
         schema = openapi()
         schemas = schema.setdefault("components", {}).setdefault("schemas", {})
-        for message in live.MESSAGES:
+        for message in (*live.MESSAGES, *streams.MESSAGES):
             found = TypeAdapter(message).json_schema(
                 mode="serialization", ref_template="#/components/schemas/{model}"
             )
