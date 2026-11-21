@@ -1,13 +1,17 @@
+import { ClipboardAddon } from "@xterm/addon-clipboard";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITheme, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { Skull, SquarePower } from "lucide-react";
+import { ClipboardPaste, Copy, ExternalLink, Skull, SquarePower, TextSelect } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTerminalActions, useTerminals } from "../../api/queries";
 import controls from "../../components/controls.module.css";
+import { cssVars } from "../../components/cssVars";
 import { IconButton } from "../../components/IconButton";
+import { type RowAction, RowMenu } from "../../components/list/RowMenu";
 import { BarGroup, ViewBar, ViewPage } from "../../components/ViewBar";
 import { useColorScheme } from "../../theme";
 import { useNow } from "../../useNow";
@@ -70,7 +74,19 @@ function endingText(ending: Ending): string {
  * A Terminal in a Panel, by its ID (`terminal?id=…`): xterm.js shows its stream, which takes its
  * keys. Closing the Panel only detaches; Ctrl+D in an ended one closes it, as attached from the CLI.
  */
-export function TerminalView({ params, setTitle }: ViewProps) {
+/** Whether a key is one the View takes rather than the program: Ctrl+Shift+W, C or V. */
+function ours(event: KeyboardEvent): boolean {
+  const key = event.key.toLowerCase();
+  return event.ctrlKey && event.shiftKey && !event.altKey && ["w", "c", "v"].includes(key);
+}
+
+/** Opens a link in a new tab of the browser, by Ctrl+click as in other terminals. */
+function opened(event: MouseEvent | undefined, uri: string): void {
+  if (event && !event.ctrlKey) return;
+  window.open(uri, "_blank", "noopener,noreferrer");
+}
+
+export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
   const id = typeof params.id === "string" ? params.id : undefined;
   const terminal = useTerminals().data?.find((each) => each.id === id);
   const actions = useTerminalActions();
@@ -88,6 +104,10 @@ export function TerminalView({ params, setTitle }: ViewProps) {
   const now = useNow(closing === null ? 60_000 : 1_000);
   const restoredWithLayout = useRestoredWithLayout();
   const restoredOnce = useRef(false);
+  const [menu, setMenu] = useState<{ x: number; y: number; groups: RowAction[][] } | null>(null);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const hovered = useRef<string | null>(null); // the link under the mouse, for the menu
+  const showTitle = useEffectEvent((title: string) => setTooltip?.(title || undefined));
 
   function close(terminalId: string, force = false) {
     if (!force) setClosing(Date.now());
@@ -145,6 +165,16 @@ export function TerminalView({ params, setTitle }: ViewProps) {
       fontSize: Number.parseFloat(themed(element, "--code-size")) || 13,
       scrollback: SCROLLBACK,
       theme: colours(element),
+      // Links programs mark (OSC 8), http and https only, as plain ones.
+      linkHandler: {
+        activate: (event, uri) => opened(event, uri),
+        hover: (_, uri) => {
+          hovered.current = uri;
+        },
+        leave: () => {
+          hovered.current = null;
+        },
+      },
     });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
@@ -158,7 +188,37 @@ export function TerminalView({ params, setTitle }: ViewProps) {
     } catch {
       // Without WebGL, e.g. in a VM: xterm.js's own DOM renderer.
     }
+    // Programs may write to the clipboard (OSC 52), never read it: before dropQueries, whose
+    // handler, registered last, takes the queries first.
+    terminal.loadAddon(
+      new ClipboardAddon(undefined, {
+        readText: () => "",
+        writeText: (_, text) => navigator.clipboard.writeText(text),
+      }),
+    );
+    terminal.loadAddon(
+      new WebLinksAddon((event, uri) => opened(event, uri), {
+        hover: (_, uri) => {
+          hovered.current = uri;
+        },
+        leave: () => {
+          hovered.current = null;
+        },
+      }),
+    );
     const queries = dropQueries(terminal);
+    // Ctrl+Shift+W closes the Panel, Ctrl+Shift+C copies, Ctrl+Shift+V pastes, by the browser's
+    // own paste, which xterm.js takes; all other keys go to the program.
+    terminal.attachCustomKeyEventHandler((event) => {
+      if (!ours(event)) return true;
+      if (event.type === "keydown" && event.key.toLowerCase() === "c") {
+        event.preventDefault(); // else Chrome's inspector
+        const selected = terminal.getSelection();
+        if (selected) void navigator.clipboard.writeText(selected);
+      }
+      return false;
+    });
+    const titled = terminal.onTitleChange(showTitle);
     // None while hidden, e.g. behind another tab, where FitAddon finds no size (NaN).
     const size = (): Size | undefined => {
       const fits = fit.proposeDimensions();
@@ -202,6 +262,7 @@ export function TerminalView({ params, setTitle }: ViewProps) {
     });
     resizing.observe(element);
     return () => {
+      titled.dispose();
       shown.current = null;
       window.removeEventListener("focus", again);
       document.removeEventListener("visibilitychange", again);
@@ -258,8 +319,69 @@ export function TerminalView({ params, setTitle }: ViewProps) {
           )}
         </div>
       )}
-      <div ref={box} className={styles.terminal} />
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the right-click menu, as in other terminals; its actions are keys too */}
+      <div
+        ref={box}
+        className={styles.terminal}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          const groups = menuGroups(shown.current?.terminal, hovered.current);
+          setMenu({ x: event.clientX, y: event.clientY, groups });
+        }}
+      />
+      {menu && (
+        <>
+          <span
+            ref={anchor}
+            className={styles.anchor}
+            style={cssVars({ "--x": `${menu.x}px`, "--y": `${menu.y}px` })}
+          />
+          <RowMenu
+            key={`${menu.x} ${menu.y}`}
+            label="Terminal"
+            anchor={anchor}
+            keyboard={false}
+            onClose={() => setMenu(null)}
+            groups={menu.groups}
+          />
+        </>
+      )}
       {asked && <TerminalDialog asked={asked} onClose={() => setAsked(null)} />}
     </ViewPage>
   );
+}
+
+/** The right-click menu of a Terminal View: copy, paste, select all, and the link clicked on. */
+function menuGroups(terminal: Terminal | undefined, link: string | null): RowAction[][] {
+  if (terminal === undefined) return [];
+  const editing: RowAction[] = [
+    ...(terminal.hasSelection()
+      ? [
+          {
+            id: "copy",
+            label: "Copy",
+            icon: Copy,
+            onAction: () => void navigator.clipboard.writeText(terminal.getSelection()),
+          },
+        ]
+      : []),
+    {
+      id: "paste",
+      label: "Paste",
+      icon: ClipboardPaste,
+      onAction: () => void navigator.clipboard.readText().then((text) => terminal.paste(text)),
+    },
+    { id: "all", label: "Select all", icon: TextSelect, onAction: () => terminal.selectAll() },
+  ];
+  const linking: RowAction[] = link
+    ? [
+        {
+          id: "link",
+          label: "Open link",
+          icon: ExternalLink,
+          onAction: () => opened(undefined, link),
+        },
+      ]
+    : [];
+  return [editing, linking];
 }

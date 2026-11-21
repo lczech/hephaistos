@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { info, json, renderWithQueries, secondsAgo, serve } from "../../test/server";
 import { FakeStreamSocket } from "../../test/terminal";
@@ -9,6 +9,9 @@ import { TerminalView } from "./TerminalView";
 
 /** What the fake xterm.js was shown, and the keys it can be given. */
 const xterm = vi.hoisted(() => ({
+  keys: (_event: KeyboardEvent): boolean => true,
+  selection: "",
+  selectedAll: false,
   written: [] as string[],
   sizes: [] as string[],
   type: (_data: string) => {},
@@ -25,6 +28,22 @@ vi.mock("@xterm/xterm", () => ({
       registerOscHandler: () => ({ dispose() {} }),
     };
     loadAddon() {}
+    attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean) {
+      xterm.keys = handler;
+    }
+    onTitleChange() {
+      return { dispose() {} };
+    }
+    hasSelection() {
+      return xterm.selection !== "";
+    }
+    getSelection() {
+      return xterm.selection;
+    }
+    selectAll() {
+      xterm.selectedAll = true;
+    }
+    paste() {}
     open() {}
     reset() {
       xterm.written.push("(reset)");
@@ -61,6 +80,8 @@ vi.mock("@xterm/addon-webgl", () => ({
   },
 }));
 vi.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: class {} }));
+vi.mock("@xterm/addon-clipboard", () => ({ ClipboardAddon: class {} }));
+vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
 
 const ID = "0199e000-0000-7000-8000-00000000aaaa";
 const last = () => FakeStreamSocket.opened.at(-1) as FakeStreamSocket;
@@ -95,6 +116,7 @@ beforeEach(() => {
     "ResizeObserver",
     class {
       observe() {}
+      unobserve() {}
       disconnect() {}
     },
   );
@@ -206,5 +228,40 @@ describe("the Terminal View", () => {
       expect(requests.some((request) => request.url.endsWith(`/${ID}/kill`))).toBe(true),
     );
     vi.useRealTimers();
+  });
+
+  it("gives every key to the program but Ctrl+Shift+W, C and V; Ctrl+Shift+C copies", async () => {
+    serveTerminal();
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
+    await screen.findByText("connecting…");
+    const key = (key: string, shiftKey = false) =>
+      xterm.keys(new KeyboardEvent("keydown", { key, ctrlKey: true, shiftKey }));
+    expect([key("w"), key("f"), key("c")]).toEqual([true, true, true]); // to the program
+    xterm.selection = "copied text";
+    expect([key("W", true), key("V", true), key("C", true)]).toEqual([false, false, false]);
+    expect(writeText).toHaveBeenCalledWith("copied text");
+  });
+
+  it("offers copy, paste and select all on a right click", async () => {
+    serveTerminal();
+    xterm.selection = "";
+    const { container } = renderWithQueries(
+      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />,
+    );
+    await screen.findByText("connecting…");
+    const box = container.querySelector("[class*=terminal]") as HTMLElement;
+    act(() => {
+      box.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 5, clientY: 5 }));
+    });
+    const menu = await screen.findByRole("menu", { name: "Terminal" });
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Paste", "Select all"]);
+    act(() => within(menu).getByRole("menuitem", { name: "Select all" }).click());
+    expect(xterm.selectedAll).toBe(true);
   });
 });

@@ -8,6 +8,7 @@ import { type Opening, OpenViewContext, RestoredContext } from "../views/opening
 import { noteKeyTarget, noteTyped, openView, PREVIEW, shownCount } from "./dock";
 import styles from "./layout.module.css";
 import { restoredWithLayout } from "./restored";
+import { setTooltip } from "./tooltips";
 import { useSideButtons } from "./visits";
 
 /**
@@ -43,6 +44,8 @@ export function PanelView({ api, containerApi, params }: IDockviewPanelProps) {
   };
   const endTyping = () => noteTyped({ api }, false);
   const setTitle = (title: string) => api.setTitle(title);
+  const setTabTooltip = (text: string | undefined) => setTooltip(api.id, text);
+  useEffect(() => () => setTooltip(api.id, undefined), [api.id]);
   const open = (other: Address, opening?: Opening) =>
     openView(containerApi, other, opening, api.group);
   const noteTarget: NoteKeyTarget = (target, element) => noteKeyTarget(api.id, target, element);
@@ -64,6 +67,7 @@ export function PanelView({ api, containerApi, params }: IDockviewPanelProps) {
                   setFragment={setFragment}
                   endTyping={endTyping}
                   setTitle={setTitle}
+                  setTooltip={setTabTooltip}
                 />
               </KeyTargetContext>
             </RestoredContext>

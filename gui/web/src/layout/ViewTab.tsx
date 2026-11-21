@@ -6,6 +6,7 @@ import { viewIconClass } from "../views/families";
 import { viewIcon, viewKind } from "../views/kinds";
 import { isPreview, keep, noteTab } from "./dock";
 import styles from "./layout.module.css";
+import { useTooltip } from "./tooltips";
 import { useSideButtons } from "./visits";
 
 /**
@@ -27,6 +28,7 @@ export function ViewTab(props: IDockviewPanelHeaderProps) {
     },
     () => api.title,
   );
+  const tooltip = useTooltip(api.id);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a shortcut for the mouse; changing the View keeps it too
     <div
@@ -36,7 +38,7 @@ export function ViewTab(props: IDockviewPanelHeaderProps) {
       }}
       className={preview ? `${styles.tab} ${styles.preview}` : styles.tab}
       onDoubleClick={() => keep(props.containerApi.getPanel(props.api.id))}
-      title={title}
+      title={tooltip ? `${title}\n${tooltip}` : title}
       onMouseUp={sideButtons}
     >
       {TabIcon ? (

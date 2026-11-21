@@ -45,11 +45,12 @@ function keepSaved(api: DockviewApi): { dispose: () => void } {
 
 /**
  * Ctrl+W closes the active Panel, or the active Group once empty, unless it is the last; only
- * the Desktop passes it on, as browsers close their tab.
+ * the Desktop passes it on, as browsers close their tab. So does Ctrl+Shift+W, which a Terminal
+ * View passes on too, where Ctrl+W goes to the program, as xterm.js stops the keys it takes.
  */
 function closeByKey(api: DockviewApi): { dispose: () => void } {
   const onKey = (event: KeyboardEvent) => {
-    const plain = !event.altKey && !event.metaKey && !event.shiftKey;
+    const plain = !event.altKey && !event.metaKey;
     if (letterOf(event) !== "w" || !event.ctrlKey || !plain) return;
     event.preventDefault();
     const group = api.activeGroup;

@@ -68,6 +68,12 @@ It connects again at once when the page gains focus, e.g. after a suspend, and s
 While it connects, it says so; an ended one says how, and Ctrl+D closes it, as attached from the CLI; a lost one offers Restore, then shows it; a closed one, or one ended with its last screen gone, says so.
 Closing its Panel only detaches.
 Its bar closes its Terminal, asking first while a program runs, then offers Kill once it is still open 5 s later.
+Every key goes to the program, Ctrl+W, Ctrl+F and Alt+← and Alt+→ included, but Ctrl+Shift+W, which closes the Panel, Ctrl+Shift+C, which copies the selection, and Ctrl+Shift+V, which pastes, by the browser's own paste.
+A double click selects a word, a triple click a line, and Shift selects also where a program takes the mouse, e.g. htop, as xterm.js does.
+The right-click menu copies, pastes, selects all, and opens the link clicked on.
+Ctrl+click opens links in a new tab: plain URLs, and those programs mark (OSC 8), http and https only.
+Programs may write to the clipboard (OSC 52), e.g. vim over SSH, but never read it: anything printed in a Terminal could read it otherwise.
+The title a program sets (OSC 0 and 2) shows in the tooltip of its tab, below the name of the Terminal, which the tab keeps.
 One lost restores itself at once if the saved Layout held its View as the page opened (`layout/restored.ts`), as opening the GUI restores the lost Terminals of its Layout and only those; opened otherwise, it offers Restore.
 
 ## Events

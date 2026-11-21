@@ -30,6 +30,7 @@ export interface ViewProps {
   // Typing is done, e.g. on Enter or leaving the field: the next key is another step back.
   endTyping: () => void;
   setTitle: (title: string) => void; // if not just the kind's name
+  setTooltip?: (text: string | undefined) => void; // below the title in its tab's tooltip
 }
 
 type View = ComponentType<ViewProps>;

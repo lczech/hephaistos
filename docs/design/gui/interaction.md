@@ -89,7 +89,7 @@ A tab's tooltip is its whole title.
 
 ## Keys
 
-- Ctrl+W closes the active Panel, or the active empty Group; only the Desktop passes it to the page ([layout](layout.md#empty-groups)).
+- Ctrl+W closes the active Panel, or the active empty Group, and so does Ctrl+Shift+W, also in a Terminal View, where Ctrl+W goes to the program; only the Desktop passes either to the page ([layout](layout.md#empty-groups)).
 - Ctrl+F goes to the active Panel's search field, the one its View names (`views/keys.ts`), or presses the button opening it, e.g. the Diff's find bar; else the browser finds in the page.
 - Alt+← and Alt+→ go back and forward in the active Group ([layout](layout.md#going-back-and-forward)).
 

@@ -13,3 +13,12 @@
   border-bottom: 1px solid var(--border);
   color: var(--text-muted);
 }
+
+/* Where the right-click menu opens: the point clicked, set by the View. */
+.anchor {
+  position: fixed;
+  top: var(--y);
+  left: var(--x);
+  width: 0;
+  height: 0;
+}

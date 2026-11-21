@@ -174,9 +174,11 @@ describe("the Workbench", () => {
     expect(await screen.findByText("No events yet.")).toBeInTheDocument();
     await userEvent.keyboard("{Control>}w{/Control}");
     expect(groups()).toEqual([["Repositories"], []]);
-    // With Caps Lock on, as the key then reads.
+    // With Shift, as in a Terminal View, where Ctrl+W goes to the program.
     act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "W", ctrlKey: true }));
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "W", ctrlKey: true, shiftKey: true }),
+      );
     });
     expect(groups()).toEqual([["Repositories"]]);
     await userEvent.keyboard("{Control>}w{/Control}");

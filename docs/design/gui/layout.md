@@ -97,8 +97,8 @@ A Group closes when its last Panel closes or moves away, unless it is the last G
 With the setting `gui.keep_empty_groups`, it stays, so a Layout keeps its shape (dockview's `closeEmptyGroups: false`).
 An empty Group offers the Views at hand.
 An empty Group other than the last offers to close; so does Ctrl+W.
-Ctrl+W closes the active Panel, or the active empty Group.
-Only the Desktop passes Ctrl+W to the page; browsers close their tab.
+Ctrl+W closes the active Panel, or the active empty Group, and so does Ctrl+Shift+W, also in a Terminal View, where Ctrl+W goes to the program.
+Only the Desktop passes them to the page; browsers close their tab.
 
 ## Building and keeping Views
 
