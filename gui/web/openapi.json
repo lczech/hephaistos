@@ -3153,7 +3153,7 @@
         "description": "A Terminal to create, as `terminal create` does.\n\nIn `directory`, absolute, else the home directory; named `name`, else by it; running\n`command`, else the login shell; at the size of the View about to show it, else that of tmux.",
         "properties": {
           "columns": {
-            "maximum": 10000.0,
+            "maximum": 1000.0,
             "minimum": 2.0,
             "title": "Columns",
             "type": "integer"
@@ -3174,7 +3174,7 @@
             "type": "string"
           },
           "rows": {
-            "maximum": 10000.0,
+            "maximum": 1000.0,
             "minimum": 2.0,
             "title": "Rows",
             "type": "integer"
@@ -3362,13 +3362,13 @@
         "description": "The size of the View about to show a Terminal, else that of tmux.",
         "properties": {
           "columns": {
-            "maximum": 10000.0,
+            "maximum": 1000.0,
             "minimum": 2.0,
             "title": "Columns",
             "type": "integer"
           },
           "rows": {
-            "maximum": 10000.0,
+            "maximum": 1000.0,
             "minimum": 2.0,
             "title": "Rows",
             "type": "integer"
