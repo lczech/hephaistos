@@ -13,6 +13,7 @@ export type Hint = Schemas["LiveHintsJson"]["hints"][number];
 export const HINTED: Record<Hint, KeyName[]> = {
   data: [
     "repositories",
+    "terminals",
     "machines",
     "events",
     "db",

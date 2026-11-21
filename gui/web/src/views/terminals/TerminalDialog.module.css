@@ -1,0 +1,41 @@
+/* A dialog over the Terminals View: centred over a scrim, in the look of popovers. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--scrim);
+  z-index: 100;
+}
+
+.modal {
+  composes: popover from "../../components/popover.module.css";
+  min-width: var(--field-width);
+  max-width: var(--reading-width);
+}
+
+.dialog {
+  padding: var(--space-4);
+  outline: none;
+}
+
+.title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-normal);
+}
+
+.field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.refused {
+  color: var(--danger);
+}
+
+.buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}

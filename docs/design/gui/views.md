@@ -46,6 +46,16 @@ A Diff's file header names the file and its lines, not the comparison again.
 The Repositories View lists the Repositories, their Clones and Worktrees as a tree, each with its state and activity.
 The row of a Checkout links to its Events and its files in the Explorer, then to what git has of it: its History, Graph, Changes and Diff; that of a Worktree to the Graph of its Clone, at its HEAD (`at`).
 
+## Terminals
+
+The Terminals View lists the Terminals of this Machine, the most recently active first: name, status, where they are (the last current directory, else where they started) and when they were last active; ended and lost ones dimmed.
+A family of its own, in green, beside the Views of this Machine.
+Its status filter is its `status` parameter: at its prompt, a program runs, ended, ended with another status, ended by a signal, lost.
+An open shell counts as at its prompt while the program shown is a shell, by a list of shells (bash, zsh, fish and the like), as the State does not hold the shell it started; any other program, or the command of a command Terminal, runs.
+Its bar makes a new Terminal, in the home directory.
+A row's menu renames it, in a dialog that stays with why a name is refused; restores a lost one; and closes it, asking first while a program runs; one still open 5 s after closing is marked, and its menu kills it instead.
+An action that fails says so in the bar, naming it and the Terminal, until the next one is done.
+
 ## Events
 
 The Events View lists Events, newest first, filtered by priority, time, kind, Repository, Machine and subject: the parameters of `/api/events`, by the same names.

@@ -122,6 +122,7 @@ describe("the live connection", () => {
     expect(invalidated.mock.calls).toEqual(
       keysOf([
         "repositories",
+        "terminals",
         "machines",
         "events",
         "db",

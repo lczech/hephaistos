@@ -12,6 +12,7 @@ import type { KindName } from "./kinds";
 import { LogView } from "./log/LogView";
 import { RepositoriesView } from "./repositories/RepositoriesView";
 import { StatusView } from "./status/StatusView";
+import { TerminalsView } from "./terminals/TerminalsView";
 
 /**
  * What a View gets: its address's parameters, what it shows, and its fragment, how it is looked at
@@ -42,6 +43,7 @@ export const VIEWS: Record<string, View> = {
   history: HistoryView,
   graph: GraphView,
   explorer: ExplorerView,
+  terminals: TerminalsView,
   log: LogView,
   config: ConfigView,
   db: DbView,

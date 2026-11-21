@@ -102,7 +102,7 @@ describe("stylesheets", () => {
     const found = sheets.filter(
       (path) =>
         path !== "./views/families.module.css" &&
-        /var\(--view-(git|overview|machine)\b/.test(
+        /var\(--view-(git|overview|files|machine|terminals)\b/.test(
           readFileSync(new URL(path, import.meta.url), "utf8"),
         ),
     );

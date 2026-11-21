@@ -36,6 +36,7 @@
   --radius: 6px;
   --mark-line: 2px; /* a line marking what has the focus: the focused Group's tab */
   --shadow: 0 4px 16px rgb(0 0 0 / 0.2); /* for a popover, over what it covers */
+  --scrim: rgb(0 0 0 / 0.3); /* over what a dialog covers */
   /* Of the title bar, without its line: that of the Desktop window buttons (a test keeps it so with
      gui/desktop/src/titleBar.ts), which say it there; the same in a browser. */
   --title-bar-height: 31px;
@@ -89,11 +90,13 @@
   --warning: #a16207;
   --danger: #b91c1c;
   /* Icons of Views by family, in tabs and links to them (`views/families.module.css`), full in
-     both themes: git's own orange; violet for overviews; blue for files; teal for this Machine. */
+     both themes: git's own orange; violet for overviews; blue for files; teal for this Machine;
+     green for Terminals. */
   --view-git: #f05032;
   --view-overview: #8b5cf6;
   --view-files: #3b82f6;
   --view-machine: #14b8a6;
+  --view-terminals: #22c55e;
   /* Matches found, e.g. in a diff, and the current one, as browsers mark them: opaque, their
    * text dark, so that they stand out over code's colours and diffs' red and green, in either
    * theme. The icon's yellow, lighter; the current one in the accent. */

@@ -16,6 +16,10 @@
   --view: var(--view-machine);
 }
 
+.terminals {
+  --view: var(--view-terminals);
+}
+
 /* An icon of a View, in its family's colour; unless what holds it mutes it (--view-icon), e.g. a
    list's row until hovered. */
 .icon {

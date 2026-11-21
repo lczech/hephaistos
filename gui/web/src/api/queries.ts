@@ -36,6 +36,7 @@ export const KEYS = {
   status: ["status"],
   machines: ["machines"],
   repositories: ["repositories"],
+  terminals: ["terminals"],
   changes: ["changes"],
   diff: ["diff"],
   history: ["history"],
@@ -588,4 +589,45 @@ export async function observe(): Promise<void> {
 /** Asks for a pass; what it changed, the live connection's hints bring. */
 export function useObserve() {
   return useMutation({ mutationFn: observe });
+}
+
+/** The Terminals of this Machine, as last observed. */
+export function useTerminals() {
+  return useQuery({
+    queryKey: KEYS.terminals,
+    queryFn: async () => unwrap(await api.GET("/api/terminals")),
+  });
+}
+
+/** What can be done with Terminals; each asks for them again once done, as hints do too. */
+export function useTerminalActions() {
+  const client = useQueryClient();
+  const done = () => client.invalidateQueries({ queryKey: KEYS.terminals });
+  const path = (id: string) => ({ params: { path: { terminal_id: id } } });
+  return {
+    create: useMutation({
+      mutationFn: async (body: Schemas["TerminalCreateJson"]) =>
+        unwrap(await api.POST("/api/terminals", { body })),
+      onSettled: done,
+    }),
+    rename: useMutation({
+      mutationFn: async ({ id, name }: { id: string; name: string }) =>
+        unwrap(await api.PATCH("/api/terminals/{terminal_id}", { ...path(id), body: { name } })),
+      onSettled: done,
+    }),
+    close: useMutation({
+      mutationFn: async ({ id, force }: { id: string; force: boolean }) => {
+        const answer = force
+          ? await api.POST("/api/terminals/{terminal_id}/kill", path(id))
+          : await api.POST("/api/terminals/{terminal_id}/close", path(id));
+        if (!answer.response.ok) unwrap(answer);
+      },
+      onSettled: done,
+    }),
+    restore: useMutation({
+      mutationFn: async (id: string) =>
+        unwrap(await api.POST("/api/terminals/{terminal_id}/restore", path(id))),
+      onSettled: done,
+    }),
+  };
 }

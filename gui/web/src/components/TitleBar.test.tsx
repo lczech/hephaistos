@@ -50,9 +50,10 @@ describe("the title bar", () => {
     expect(families).toEqual([
       ["overviews", ["Repositories", "Events"]],
       ["files", ["Explorer"]],
+      ["terminals", ["Terminals"]],
       ["this machine", ["Status", "Log", "Config", "Database"]],
     ]);
-    expect(within(menu).getAllByRole("separator")).toHaveLength(2);
+    expect(within(menu).getAllByRole("separator")).toHaveLength(3);
     await userEvent.click(screen.getByRole("menuitem", { name: "Config" }));
     expect(opened).toEqual([{ kind: "config", params: {} }]);
     expect(screen.queryByRole("menu")).toBeNull();

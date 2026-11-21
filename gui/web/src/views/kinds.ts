@@ -11,13 +11,13 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import type { ComponentType } from "react";
-import { FileDiffs, GitCommits, GitTipsJoining } from "../drawnIcons";
+import { FileDiffs, GitCommits, GitTipsJoining, SquareTerminals } from "../drawnIcons";
 import type { Address, Params } from "./address";
 import { checkoutOf } from "./checkout";
 import { StatusIcon } from "./status/StatusIcon";
 
 /** A family of Views, whose icons share a colour (`families.module.css`). */
-export type ViewFamily = "overview" | "git" | "files" | "machine";
+export type ViewFamily = "overview" | "git" | "files" | "machine" | "terminals";
 
 /** What a family's Views are about, as a menu names them. */
 export const FAMILY_NAMES: Record<ViewFamily, string> = {
@@ -25,6 +25,7 @@ export const FAMILY_NAMES: Record<ViewFamily, string> = {
   git: "git",
   files: "files",
   machine: "this machine",
+  terminals: "terminals",
 };
 
 /**
@@ -58,6 +59,7 @@ const kinds = {
   history: { name: "History", icon: GitCommits, family: "git" },
   graph: { name: "Graph", icon: GitTipsJoining, family: "git" },
   explorer: { name: "Explorer", icon: Files, family: "files", offered: "menu" },
+  terminals: { name: "Terminals", icon: SquareTerminals, family: "terminals", offered: "atHand" },
   // A plain circle until known; its tabs show that of the health (`status/health.ts`).
   status: { name: "Status", icon: Circle, family: "machine", offered: "menu", TabIcon: StatusIcon },
   log: { name: "Log", icon: ScrollText, family: "machine", offered: "menu" },

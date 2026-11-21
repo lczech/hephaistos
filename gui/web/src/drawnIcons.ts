@@ -163,3 +163,37 @@ export const GitTipsJoining = createLucideIcon({
     ["path", { d: "M17 8c0 6-4 10-10 10", key: "joining" }],
   ],
 });
+
+/** Terminals: Lucide's `square-terminal`, smaller, with another behind it toward the bottom left,
+ * as Lucide's `files` stacks its pages. */
+export const SquareTerminals = createLucideIcon({
+  name: "square-terminals",
+  node: [
+    ["rect", { x: "8", y: "2", width: "14", height: "14", rx: "2", key: "front" }],
+    ["path", { d: "M16 18v2a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2h2", key: "behind" }],
+    ["path", { d: "m12 7 2 2-2 2", key: "prompt" }],
+    ["path", { d: "M16 12h2", key: "cursor" }],
+  ],
+});
+
+/** A new Terminal: Lucide's `square-terminal` open at its corner, with a plus there. */
+export const SquareTerminalPlus = createLucideIcon({
+  name: "square-terminal-plus",
+  node: [
+    ["path", { d: "M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7", key: "square" }],
+    ["path", { d: "m7 11 2-2-2-2", key: "prompt" }],
+    ["path", { d: "M11 13h4", key: "cursor" }],
+    ["path", { d: "M16 5h6", key: "plus" }],
+    ["path", { d: "M19 2v6", key: "plus-stem" }],
+  ],
+});
+
+/** Restoring a Terminal: an arrow turning back, as Lucide's `rotate-ccw`, in a square. */
+export const SquareRestore = createLucideIcon({
+  name: "square-restore",
+  node: [
+    ["rect", { x: "3", y: "3", width: "18", height: "18", rx: "2", key: "square" }],
+    ["path", { d: "M7.5 12a4.5 4.5 0 1 0 1.3-3.2L7.5 10", key: "arrow" }],
+    ["path", { d: "M7.5 7v3h3", key: "head" }],
+  ],
+});

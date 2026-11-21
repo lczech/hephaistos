@@ -261,7 +261,7 @@ describe("the Workbench", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Open a view" }));
     const choices = screen.getAllByRole("menuitem").map((choice) => choice.textContent);
-    expect(choices).toEqual(["Repositories", "Events"]);
+    expect(choices).toEqual(["Repositories", "Events", "Terminals"]);
     await userEvent.click(screen.getByRole("menuitem", { name: "Repositories" }));
     expect(screen.queryByRole("menu")).toBeNull();
     expect(groups()).toEqual([["Events", "Repositories"]]);
@@ -863,7 +863,11 @@ describe("the Workbench", () => {
     expect(tabs()).toEqual([]);
     expect(screen.getByText("Open a view:")).toBeInTheDocument();
     const suggested = within(screen.getByRole("list")).getAllByRole("button");
-    expect(suggested.map((choice) => choice.textContent)).toEqual(["Repositories", "Events"]);
+    expect(suggested.map((choice) => choice.textContent)).toEqual([
+      "Repositories",
+      "Events",
+      "Terminals",
+    ]);
     await userEvent.click(suggested[0] as HTMLElement);
     expect(tabs()).toEqual(["Repositories"]);
   });

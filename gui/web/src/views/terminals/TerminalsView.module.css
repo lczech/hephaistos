@@ -1,0 +1,20 @@
+/* The Terminals list: the status's icon before its text. */
+.icon {
+  margin-inline-end: var(--space-1);
+}
+
+.failed {
+  color: var(--danger);
+  margin-inline-start: var(--space-2);
+}
+
+.details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-half) var(--space-4);
+  margin: 0;
+}
+
+.details dd {
+  margin: 0;
+}
