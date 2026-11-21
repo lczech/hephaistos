@@ -18,9 +18,11 @@ from typing import Protocol
 from hephaistos.core import config, serialize
 from hephaistos.core.db.sessions import read_session
 from hephaistos.core.registry import machines
+from hephaistos.core.terminals import actions as terminals
 from hephaistos.core.utils import git
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
+from hephaistos.core.utils.text import number_text
 from hephaistos.daemon import checks, status
 from hephaistos.daemon.about import running_version
 from hephaistos.daemon.errors import NotStartedError, PartError
@@ -190,6 +192,23 @@ class Daemon:
         return self._reason
 
 
+def forget_terminals(paths: Paths) -> None:
+    """Forgets the Terminals gone for `terminals.forget_after_days`, and logs which."""
+    try:
+        forgotten = terminals.forget_gone(paths)
+    except HephaistosError as error:
+        log.warning("cannot forget terminals gone long ago: %s", error)
+        return
+    if forgotten:
+        days = config.settings().terminals.forget_after_days
+        log.info(
+            "forgot %s gone for over %d days: %s",
+            number_text(len(forgotten), "terminal"),
+            days,
+            ", ".join(found.name for found in forgotten),
+        )
+
+
 def run(paths: Paths, announce: Callable[[str], None]) -> None:
     """Runs the Daemon with the active settings until stopped; `announce` tells what runs.
 
@@ -204,6 +223,7 @@ def run(paths: Paths, announce: Callable[[str], None]) -> None:
             machines.update(paths)
         except HephaistosError as error:
             log.warning("cannot update this machine: %s", error)
+        forget_terminals(paths)
         version = running_version()
         found_checks = checks.run()
         daemon = Daemon(paths, names, version, found_checks)

@@ -11,9 +11,10 @@ import os
 import shlex
 import uuid
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from hephaistos.core import config
 from hephaistos.core.db.sessions import read_session, write_session
 from hephaistos.core.observers import terminals as observer
 from hephaistos.core.state import terminals as state
@@ -180,6 +181,25 @@ def _time_text(value: datetime) -> str:
     return value.astimezone().strftime("%Y-%m-%d %H:%M")
 
 
+def _enterable(directory: Path) -> bool:
+    return directory.is_dir() and os.access(directory, os.X_OK)
+
+
+def restored_in(lost: TerminalState) -> tuple[Path, str]:
+    """Where a lost Terminal starts again, and what its hint says of it, if anything.
+
+    In its last current directory, else where it started; where that is gone, in the nearest of
+    its parents that exists, but the root, else in the home directory.
+    """
+    wanted = lost.current_directory or lost.directory
+    if _enterable(wanted):
+        return wanted, ""
+    parent = next((p for p in wanted.parents if p.parent != p and _enterable(p)), None)
+    if parent is None:
+        return Path.home(), f"; {short_path(wanted)} is gone, so it starts in the home directory"
+    return parent, f"; {short_path(wanted)} is gone, so it starts in {short_path(parent)}"
+
+
 #: What a restored Terminal runs first: the dim line of its hint, then the login shell.
 _RESTORING = 'printf "\\033[2m%s\\033[0m\\n" "$1"; exec "$2" -l'
 
@@ -191,13 +211,13 @@ def _restore(
     environment: Mapping[str, str],
     size: tuple[int, int] | None,
 ) -> None:
-    """Starts a lost Terminal again, with its ID, name and directory, as a shell.
+    """Starts a lost Terminal again, with its ID and name, as a shell, where `restored_in` says.
 
     A dim line in it says so: that it is a new shell, why it was lost, when that was noticed and
     when it was last active, and what it ran, which does not start again: it may have been
-    anything, e.g. a deployment. Where its directory is gone, it starts in the home directory.
+    anything, e.g. a deployment; and where its directory is gone, where it starts instead.
     """
-    directory = lost.directory
+    directory, moved = restored_in(lost)
     why = "its session went" if lost.lost_because is None else state.LOST_TEXTS[lost.lost_because]
     noticed = "" if lost.noticed_at is None else f"noticed {_time_text(lost.noticed_at)}; "
     hint = (
@@ -206,9 +226,7 @@ def _restore(
     )
     if lost.command is not None:
         hint += f"; it ran {escaped(shlex.join(lost.command))}, which does not start again"
-    if not directory.is_dir() or not os.access(directory, os.X_OK):
-        hint += f"; {short_path(directory)} is gone, so it starts in the home directory"
-        directory = Path.home()
+    hint += moved
     shell = login_shell(environment)
     command = ["sh", "-c", _RESTORING, "sh", hint, shell]
     try:
@@ -330,3 +348,17 @@ def close(
         state.forget(session, found)
     _observed(paths, keeper)
     return found
+
+
+def forget_gone(paths: Paths, *, now: datetime | None = None) -> list[TerminalState]:
+    """Forgets the Terminals whose session went `terminals.forget_after_days` ago or longer.
+
+    Lost ones, and ended ones whose last screen went, by when they were found so; returns them.
+    For the Daemon, once as it starts: sessions go so only with a reboot or the end of the tmux
+    server, so those forgotten later wait at most until it starts again.
+    """
+    days = config.settings().terminals.forget_after_days
+    if not days:
+        return []
+    with write_session(paths) as session:
+        return state.forget_gone(session, (now or datetime.now(UTC)) - timedelta(days=days))

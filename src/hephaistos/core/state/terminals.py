@@ -336,6 +336,21 @@ def forget(session: WriteSession, state: TerminalState) -> None:
     _delete(session, state.id)
 
 
+def forget_gone(session: WriteSession, before: datetime) -> list[TerminalState]:
+    """Deletes the rows of the Terminals of this Machine whose session went before `before`.
+
+    Lost ones, and ended ones whose last screen went, by when they were found so. Returns them.
+    """
+    gone = [
+        found
+        for found in on_this_machine(session)
+        if found.noticed_at is not None and found.noticed_at < before
+    ]
+    for found in gone:
+        _delete(session, found.id)
+    return gone
+
+
 @dataclass(frozen=True)
 class Changes:
     """What one observation changed."""

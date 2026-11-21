@@ -22,8 +22,12 @@ from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import ClientConnection, connect
 
 from hephaistos.core import config
-from hephaistos.core.db.sessions import read_session
+from hephaistos.core.db.sessions import read_session, write_session
 from hephaistos.core.events import events
+from hephaistos.core.registry import machines
+from hephaistos.core.state import terminals as terminal_state
+from hephaistos.core.terminals import actions as terminal_actions
+from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon import main, status
 from hephaistos.daemon.checks import check_json
@@ -635,3 +639,21 @@ def test_open_requests_finish_when_stopping(paths: Paths, slow_git: SlowGit) -> 
     ]
     errors = [record for record in logged(paths) if record["level"] in {"ERROR", "CRITICAL"}]
     assert errors == []
+
+
+@pytest.mark.tmux
+def test_terminals_gone_long_ago_are_forgotten_at_the_start(
+    paths: Paths, keeper: TmuxKeeper, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    machines.set_up(paths, "laptop")
+    for name in ("old", "recent"):
+        terminal_actions.create(paths, tmp_path, name=name)
+    subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
+    terminal_actions.observer.observe(paths, keeper)
+    with write_session(paths) as session:
+        session.conn.execute("UPDATE state_terminals SET noticed_at = 0 WHERE name = 'old'")
+    with caplog.at_level(logging.INFO, logger="hephaistos.daemon.main"):
+        main.forget_terminals(paths)
+    assert "forgot 1 terminal gone for over 30 days: old" in caplog.messages
+    with read_session(paths) as session:
+        assert [found.name for found in terminal_state.on_this_machine(session)] == ["recent"]

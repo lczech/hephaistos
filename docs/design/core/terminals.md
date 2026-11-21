@@ -180,6 +180,7 @@ An ended one keeps its exit status, or the signal that ended it, if tmux says wh
 Lost ones keep their row and name, to be restored with both, or removed by closing them.
 So do ended ones whose session went with the server: they stay ended, with how, their last screen gone.
 Both keep when their session was found gone, and why: `reboot` or `server`.
+Both are forgotten, their rows removed, `terminals.forget_after_days` (30, 0 for never) after their session was found gone, as the Daemon starts ([daemon](../daemon/daemon.md#running)): sessions go so only with a reboot or the end of the tmux server, so those due later wait at most until the Daemon starts again.
 A session found again, e.g. one ended and respawned by hand, is open, without what it was.
 Terminals record no Events ([ADR 001](../../decisions/001-data-ownership.md)).
 
@@ -213,9 +214,9 @@ One whose shell exited already, e.g. by its profile, is refused, as nothing is l
 Attaching gives the command that attaches a terminal emulator: for tmux, `tmux attach-session` with our socket and config, targeting the session by its ID.
 Attaching to an ended Terminal is plain tmux too: its last screen shows, with the line on how it ended; Ctrl+D closes it ([ends](#ends)), other keys do nothing, and the prefix with `d` leaves.
 One whose screen went too is refused, saying how it ended and why its screen went; nothing starts in it again, as its command may have been anything.
-Attaching to a lost Terminal first starts it again, with its ID, name and directory, as the login shell.
+Attaching to a lost Terminal first starts it again, with its ID and name, as the login shell, in its last current directory, else where it started.
 A short `sh` prints a dim line first: that it is a new shell, why it was lost, when that was noticed and when it was last active, and what a command Terminal ran, which does not start again, as it may have been anything, e.g. a deployment: "hephaistos restored this terminal as a new shell, as the machine restarted (noticed 2026-11-16 09:12; last active 2026-11-15 18:03); earlier output is gone; it ran make deploy, which does not start again".
-Where its directory is gone, it starts in the home directory, and the line says so.
+Where that directory is gone, it starts in the nearest of its parents that exists, but the root, else in the home directory, and the line says so: "~/repos/api is gone, so it starts in ~/repos".
 Its row then holds no command, as it runs a shell.
 Two attaching to the same lost Terminal at once both attach to it: the second finds it restored by the first.
 

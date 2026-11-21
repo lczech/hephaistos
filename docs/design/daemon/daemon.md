@@ -10,6 +10,7 @@ The checks of the setup on this Machine: [Status](status.md).
 The Watcher's timer runs unless `watcher.interval` is 0; the Server runs if `server.enabled`.
 systemd runs the Daemon this way.
 One Daemon runs per Machine: it holds an exclusive `flock` on `daemon.lock` in the state directory, which the kernel releases however it ends.
+As it starts, it forgets the Terminals gone for `terminals.forget_after_days`, logging which ([terminals](../core/terminals.md#observing)).
 A crashed part restarts after 1 s, doubling up to 60 s, and back to 1 s once it ran for 10 minutes.
 A Daemon that cannot start exits with 78 (`EX_CONFIG`), which its systemd unit does not restart.
 That is the case with a broken config, nothing to do, no setup, no git, or a Daemon already running.

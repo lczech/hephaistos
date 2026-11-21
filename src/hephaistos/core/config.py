@@ -174,6 +174,7 @@ class Terminals:
     """The section [terminals]."""
 
     history: Annotated[int, AtLeast(0)]
+    forget_after_days: Annotated[int, AtLeast(0)]
     tmux: Tmux
 
 

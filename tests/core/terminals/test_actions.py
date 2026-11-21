@@ -1,3 +1,4 @@
+import dataclasses
 import logging
 import os
 import signal
@@ -6,11 +7,13 @@ import sys
 import uuid
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from hephaistos.core import config
 from hephaistos.core.db.sessions import read_session, write_session
 from hephaistos.core.registry import machines
 from hephaistos.core.state import terminals
@@ -19,6 +22,7 @@ from hephaistos.core.terminals import actions
 from hephaistos.core.terminals.keeper import Session
 from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils.errors import HephaistosError
+from hephaistos.core.utils.ids import Timestamp
 from hephaistos.core.utils.paths import Paths
 from support import eventually, slow_scopes
 
@@ -535,21 +539,99 @@ def test_a_restored_one_says_the_machine_restarted(
     assert screen(keeper, "api").startswith(said)
 
 
-def test_a_restored_one_whose_directory_is_gone_starts_at_home(
-    set_up: Paths, keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_restored_one_starts_in_its_last_directory(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path
 ) -> None:
-    gone = tmp_path / "gone"
-    gone.mkdir()
+    (proj / "sub").mkdir()
+    actions.create(set_up, proj, name="api", environment={"SHELL": "/bin/sh"})
+    prompted(keeper, "api")
+    tmux(keeper, "send-keys", "-t", "=api:", "cd sub", "Enter")
+    eventually(lambda: keeper.session("api").current_directory == proj / "sub")
+    actions.observer.observe(set_up, keeper)
+    lose_all(keeper, set_up)
+    actions.attach(set_up, "api", environment={"SHELL": "/bin/sh"})
+    assert keeper.session("api").current_directory == proj / "sub"
+    assert "so it starts in" not in screen(keeper, "api")
+    assert stored(set_up)["api"].directory == proj  # where it started, as before
+
+
+def test_a_restored_one_whose_directory_is_gone_starts_in_its_nearest_parent(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path
+) -> None:
+    gone = proj / "gone" / "deeper"
+    gone.mkdir(parents=True)
     actions.create(set_up, gone, name="api")
     lose_all(keeper, set_up)
     gone.rmdir()
-    home = tmp_path / "home-of-user"
-    home.mkdir()
-    monkeypatch.setenv("HOME", str(home))
+    gone.parent.rmdir()
     actions.attach(set_up, "api", environment={"SHELL": "/bin/sh"})
-    assert f"{gone} is gone, so it starts in the home directory" in screen(keeper, "api")
-    assert keeper.session("api").current_directory == home
+    assert f"{gone} is gone, so it starts in {proj}" in screen(keeper, "api")
+    assert keeper.session("api").current_directory == proj
     assert stored(set_up)["api"].directory == gone  # where it started, as before
+
+
+def lost_in(directory: Path, current: Path | None = None) -> terminals.TerminalState:
+    """A lost Terminal that started in `directory`, last seen in `current`."""
+    now = datetime.now(UTC)
+    return terminals.TerminalState(
+        id=uuid.uuid4(), name="api", directory=directory, command=None,
+        status=TerminalStatus.LOST, boot_id="boot", started_at=now, active_at=now,
+        current_directory=current, program="sh", attached=0, panes=1,
+        observed_at=Timestamp(0), observed_by=uuid.uuid4(), noticed_at=now,
+    )  # fmt: skip
+
+
+def test_restoring_starts_at_home_where_no_parent_but_the_root_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    gone = Path("/nonexistent-hephaistos-test/deeper")
+    assert actions.restored_in(lost_in(tmp_path, gone)) == (
+        tmp_path,
+        f"; {gone} is gone, so it starts in the home directory",
+    )
+    assert actions.restored_in(lost_in(tmp_path)) == (tmp_path, "")
+
+
+def noticed_days_ago(paths: Paths, name: str, days: float) -> None:
+    """Moves back when the session of a Terminal was found gone."""
+    moment = datetime.now(UTC) - timedelta(days=days)
+    with write_session(paths) as session:
+        session.conn.execute(
+            "UPDATE state_terminals SET noticed_at = ? WHERE name = ?",
+            (int(moment.timestamp() * 1000), name),
+        )
+
+
+def test_terminals_gone_long_ago_are_forgotten(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path
+) -> None:
+    for name in ("old", "recent"):
+        actions.create(set_up, proj, name=name)
+    ended_one(set_up, keeper, proj, name="ended")
+    lose_all(keeper, set_up)  # the ended one with its last screen
+    actions.create(set_up, proj, name="open")
+    noticed_days_ago(set_up, "old", 30.1)
+    noticed_days_ago(set_up, "ended", 40)
+    noticed_days_ago(set_up, "recent", 29.9)
+    forgotten = actions.forget_gone(set_up)
+    assert sorted(found.name for found in forgotten) == ["ended", "old"]
+    assert sorted(stored(set_up)) == ["open", "recent"]
+    assert actions.forget_gone(set_up, now=datetime.now(UTC) + timedelta(hours=1)) == []
+    later = actions.forget_gone(set_up, now=datetime.now(UTC) + timedelta(days=2))
+    assert [found.name for found in later] == ["recent"]
+
+
+def test_terminals_gone_are_never_forgotten_with_0_days(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path
+) -> None:
+    actions.create(set_up, proj, name="old")
+    lose_all(keeper, set_up)
+    noticed_days_ago(set_up, "old", 1000)
+    never = dataclasses.replace(config.DEFAULTS.terminals, forget_after_days=0)
+    config.activate(dataclasses.replace(config.DEFAULTS, terminals=never))
+    assert actions.forget_gone(set_up) == []
+    assert list(stored(set_up)) == ["old"]
 
 
 # Ended ones: their session stays until killed; those whose session went too keep their row.
