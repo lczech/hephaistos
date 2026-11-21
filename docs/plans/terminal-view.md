@@ -32,7 +32,7 @@ This step only keeps them possible: a Terminal View is addressed by the ID of it
   It passes every byte as it is, with each version and keyboard mode; one command takes at most about 8000, past which tmux sends nothing and still says it did, and the time of a command grows faster than its length.
   `send-keys -l` is faster but not exact: it loses NUL (Ctrl+Space), and from tmux 3.5, for a program that asked for modifyOtherKeys, Ctrl+C, Ctrl+W, and the newlines of a paste.
 - Flow control: acknowledgements over the WebSocket, as the [flow control guide of xterm.js](https://xtermjs.org/docs/guides/flowcontrol/) says; while too much is not acknowledged, the Server takes no events from the stream.
-  The stream reads tmux at once whatever, holds up to 1 MiB of output, and past that drops it and says so; once the View caught up, it repaints from a new Screen (decided with the user, after step 2 found the flow control of tmux unfit, see below).
+  The stream reads tmux at once whatever, holds up to 1 MiB of output, or twice the last Screen if more, and past that drops it and says so; once the View caught up, it repaints from a new Screen (decided with the user, after step 2 found the flow control of tmux unfit, see below).
   So the program never waits for a View, and tmux never holds output for one.
 - The Server: one WebSocket per Terminal View, `/api/terminals/{id}/stream`.
   The token is its first message, as for `/api/live`, and a connection with an `Origin` must come from the page of the Server.
@@ -126,6 +126,9 @@ Scripts and raw output: `.agents/scratch/terminal-view/proto/` (`NOTES.md`), wit
 - First screen: the same as the pane, cell by cell and with the cursor, in 30 trials of each case with tmux 3.4 and 10 with each version (a prompt with history, a TUI on the alternate screen with a scroll region, a program writing coloured lines), but for one thing: the colours set just before the capture are lost (tmux gives no format for them), so the text the program writes after it in them shows without them, until it sets colours again.
 - Sizes, flow control and keys: as in the Decisions above.
 - Found in step 2, by its review: tmux holds the output of a client that stops reading without bound, while another client takes the output of the pane (36 to 52 MiB in 5 s of heavy output); with `pause-after`, it pauses the pane for a client whose output it held for longer, also for a client alone, depending on timing (3 of 4 runs with tmux 3.4, 2 of 4 with 3.8), and tmux 3.8 then sent no `%pause` within 4 s, so the View would not know to repaint.
+- Found in step 2, by random output compared cell by cell and by its second review, and fixed: a capture carries colours from row to row; it marks line drawing by SO and SI, for G1; a cursor waiting to wrap, the cursor under origin mode, and the cursor saved under the alternate screen were misplaced; `mouse_any_flag` is set by any mouse mode, `?1003h` is `mouse_all_flag`; a subscription to a window reads its active pane; rows that wrapped were written broken, so the View would wrap them otherwise when resized.
+  Lost as the colours are, tmux giving no format: line drawing left on, a cursor saved by `ESC 7`, tab stops, and before tmux 3.8 bracketed paste and the shape of the cursor.
+  Step 6 checks that xterm.js draws lines by G1 (`ESC ) 0`, SO, SI) as tmux does, and that its scrollback holds the history of tmux (`terminals.history`) and a tenth more, as tmux drops a tenth of a full history at once.
 
 Decided with the user then:
 - Colours before tmux 3.5: by `window-style` while a View is attached, as in the Decisions above.

@@ -80,6 +80,22 @@ def output(events: list[Event]) -> bytes:
     return b"".join(event.data for event in events if isinstance(event, Output))
 
 
+async def for_a_while(stream: Stream, seconds: float) -> list[Event]:
+    """The events of `stream` for `seconds`, or up to their end."""
+    found: list[Event] = []
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(seconds):
+            async for event in stream.events():
+                found.append(event)  # noqa: PERF401 (those before the time is up)
+    return found
+
+
+def detached(stream: Stream) -> bool:
+    """Whether the client of `stream` ended, and its reader with it: nothing of it stays."""
+    assert isinstance(stream, tmux_stream.TmuxStream)
+    return stream.detached
+
+
 # The first screen.
 
 SGR = re.compile(r"\x1b\[([0-9;:]*)m")
@@ -137,51 +153,99 @@ def styled(state: dict[str, object], codes: list[str]) -> None:
         i += 1
 
 
+#: What a pane shows beside its cells, and how it takes what comes: the cursor, the modes.
+STATE = " ".join(
+    f"{name}=#{{{name}}}"
+    for name in (
+        "cursor_x", "cursor_y", "cursor_flag", "cursor_shape", "cursor_blinking", "alternate_on",
+        "scroll_region_upper", "scroll_region_lower", "wrap_flag", *tmux_stream.MODES,
+    )
+)  # fmt: skip
+SAVED = "#{?alternate_on,saved=#{alternate_saved_x}/#{alternate_saved_y},}"
+
+
 def shown(keeper: TmuxKeeper, target: str) -> tuple[Cells, str]:
-    """The cells of a pane, its history too, and its cursor."""
+    """The cells of a pane, its history too, and its cursor and modes."""
     screen = tmux(keeper, "capture-pane", "-p", "-e", "-N", "-S", "-", "-t", target)
-    cursor = tmux(keeper, "display-message", "-p", "-t", target, "#{cursor_x},#{cursor_y}")
-    return cells(screen), cursor.strip()
+    state = tmux(keeper, "display-message", "-p", "-t", target, f"{STATE} {SAVED}")
+    return cells(screen), state.strip()
 
 
-def assert_same(keeper: TmuxKeeper, replay: str, pane: str) -> None:
-    """Fails naming the first row where the screens of two panes differ, history included.
+def assert_same(
+    keeper: TmuxKeeper, replay: str, pane: str, uncoloured: int = 2, oldest: int = 0
+) -> None:
+    """Fails naming the first row where the screens of two panes differ, history included, but
+    for the `oldest` rows of the history, and with tmux 3.2a rows without text.
 
     But for the colours the program set just before the capture, which `Screen` loses: on at
-    most two rows, the text written after the capture in them may show without them.
+    most `uncoloured` rows, the text written after the capture in them may show without them.
     """
-    (got, got_cursor), (want, want_cursor) = shown(keeper, replay), shown(keeper, pane)
+    (got, got_state), (want, want_state) = shown(keeper, replay), shown(keeper, pane)
+    keeper.check()
+    if keeper.version is not None and keeper.version < tmux_stream.PADDED_BEFORE:
+        # tmux 3.2a pads joined lines with spaces: a row a line wrapped into with spaces alone,
+        # e.g. one ending in a space past a row, cannot be told from them, so it is not there.
+        got, want = [row for row in got if row], [row for row in want if row]
+    if oldest:  # rows counted from the newest, as the oldest may be gone
+        rows = min(len(got), len(want)) - oldest
+        got, want = got[-rows:], want[-rows:]
     lost = 0
     for row in range(max(len(got), len(want))):
         mine, theirs = (got[row : row + 1] or [[]])[0], (want[row : row + 1] or [[]])[0]
         if mine == theirs:
             continue
-        uncoloured = [ch for ch, _ in mine] == [ch for ch, _ in theirs] and all(
+        same_text = [ch for ch, _ in mine] == [ch for ch, _ in theirs] and all(
             a == b or not a for (_, a), (_, b) in zip(mine, theirs, strict=True)
         )
         lost += 1
-        if not uncoloured or lost > 2:
+        if not same_text or lost > uncoloured:
             captures = [
                 tmux(keeper, "capture-pane", "-p", "-e", "-N", "-S", "-", "-t", t)
                 for t in (replay, pane)
             ]
             around = [capture.split("\n")[max(0, row - 2) : row + 1] for capture in captures]
             pytest.fail(f"row {row} differs:\n replayed {around[0]!r}\n pane     {around[1]!r}")
-    assert got_cursor == want_cursor
+    assert got_state == want_state
+
+
+def oldest(keeper: TmuxKeeper, pane: str) -> int:
+    """How many of the oldest rows of `pane` a replay may lack: tmux drops a tenth of a full
+    history at once, so two panes given the same rows drop them at other times."""
+    fields = "#{history_size} #{history_limit}"
+    size, limit = map(int, tmux(keeper, "display-message", "-p", "-t", pane, fields).split())
+    return limit // 10 + 200 if size + SIZE[1] >= limit * 9 // 10 else 0
+
+
+def assert_same_narrower(keeper: TmuxKeeper, replay: str, pane: str, uncoloured: int = 2) -> None:
+    """As `assert_same`, once both are narrower: rows wrapped by the program join again and
+    wrap anew, those it broke stay broken.
+
+    tmux 3.2a pads joined lines with spaces, also the cell a wide character left at the end of
+    a row, so a Screen cannot tell them from those written.
+    """
+    keeper.check()
+    if keeper.version is not None and keeper.version < tmux_stream.PADDED_BEFORE:
+        return
+    if oldest(keeper, pane):  # reflowing a full history, tmux drops rows as it goes
+        return
+    for target in (replay, pane):
+        tmux(keeper, "resize-window", "-t", target, "-x", "50", "-y", str(SIZE[1]))
+    assert_same(keeper, replay, pane, uncoloured)
 
 
 def replayed(keeper: TmuxKeeper, tmp_path: Path, data: bytes, size: tuple[int, int]) -> str:
     """A fresh pane of `size` that got `data` as it is: tmux as the terminal. Its target."""
-    replay = tmp_path / "replay.bin"
+    name = f"replay-{uuid.uuid4().hex[:8]}"
+    replay = tmp_path / f"{name}.bin"
     replay.write_bytes(data)
-    done = tmp_path / "replayed"
+    done = tmp_path / f"{name}.done"
     script = f"sleep 0.3; stty -opost; cat {replay}; touch {done}; exec sleep 600"
     columns, rows = map(str, size)
-    tmux(keeper, "new-session", "-d", "-s", "replay", "-x", columns, "-y", rows, "sh", "-c", script)
+    tmux(keeper, "new-session", "-d", "-s", name, "-x", columns, "-y", rows, "sh", "-c", script)
     # tmux 3.2a starts a detached session at its default size, whatever -x and -y say.
-    tmux(keeper, "resize-window", "-t", "=replay:", "-x", columns, "-y", rows)
+    tmux(keeper, "resize-window", "-t", f"={name}:", "-x", columns, "-y", rows)
     eventually(done.exists)
-    return "=replay:"
+    return f"={name}:"
 
 
 #: A program that writes until the file `stop` appears, then a title, `done`, after its last step.
@@ -229,6 +293,49 @@ WRITERS = {
         os.write(1, b"\\x1b]0;done\\x07")
         time.sleep(600)
     """,
+    "edges": """
+        import os, sys, time
+        columns = os.get_terminal_size(1).columns
+        # Wide and combining characters, and a wide one that does not fit at the end of a row.
+        os.write(1, "wide 日本語 😀, combining e\\u0301 a\\u0308\\r\\n".encode())
+        os.write(1, ("x" * (columns - 1) + "日 after\\r\\n").encode())
+        os.write(1, ("a line longer than a row " * 8 + "\\r\\n").encode())
+        os.write(1, b"y" * columns)  # the cursor waits to wrap at the end of the row
+        while not os.path.exists(sys.argv[1]):
+            time.sleep(0.01)
+        os.write(1, b"wrapped\\r\\n\\x1b]0;done\\x07")
+        time.sleep(600)
+    """,
+    "alternate": """
+        import os, sys, time
+        # Text on the main screen, the cursor saved by entering the alternate one, drawn on.
+        os.write(1, b"\\x1b[44mmain\\x1b[0m screen\\r\\n$ \\x1b[3;9H\\x1b[?1049h\\x1b[2;2Hdrawn")
+        while not os.path.exists(sys.argv[1]):
+            time.sleep(0.01)
+        os.write(1, b"\\x1b[?1049lZ\\x1b]0;done\\x07")  # back where it was
+        time.sleep(600)
+    """,
+    "charset": """
+        import os, sys, time
+        # Lines drawn by G0 and by G1; left on, they would be lost, as colours are (see Screen).
+        os.write(1, b"\\x1b(0lqqk\\x1b(B by G0\\r\\n\\x1b)0\\x0ex  x\\x0f by G1\\r\\n")
+        while not os.path.exists(sys.argv[1]):
+            time.sleep(0.01)
+        os.write(1, b"\\x1b(0mqqj\\x1b(B\\r\\n\\x1b]0;done\\x07")
+        time.sleep(600)
+    """,
+    "origin": """
+        import os, sys, time
+        rows = os.get_terminal_size(1).lines
+        # A scroll region, rows counted from it (origin mode), scrolled; the cursor left inside.
+        os.write(1, f"\\x1b[2J\\x1b[3;{rows - 3}r\\x1b[?6h".encode())
+        os.write(1, b"".join(f"\\x1b[{rows};1Hscrolled {n}\\n".encode() for n in range(40)))
+        os.write(1, b"\\x1b[4;10H")
+        while not os.path.exists(sys.argv[1]):
+            time.sleep(0.01)
+        os.write(1, b"here\\x1b[2;3Hand here\\x1b]0;done\\x07")
+        time.sleep(600)
+    """,
     "pending": """
         import os, sys, time
         os.write(1, b"before \\x1b[3")  # a sequence the program has not finished
@@ -238,6 +345,23 @@ WRITERS = {
         time.sleep(600)
     """,
 }
+
+
+def attached_midway(keeper: TmuxKeeper, session: Session, stop: Path) -> tuple[Screen, bytes]:
+    """The first screen of a stream attached to the program of `session`, which writes until
+    `stop` appears, then `done` as its title; and the output after it, up to that title."""
+
+    async def scenario() -> list[Event]:
+        await asyncio.sleep(0.3)
+        async with keeper.stream(session, SIZE) as stream:
+            await asyncio.to_thread(stop.touch)
+            return await collect(stream, lambda found: b"\x1b]0;done\x07" in output(found))
+
+    events = run(scenario())
+    first = events[0]
+    assert isinstance(first, Screen)
+    assert (first.columns, first.rows) == SIZE
+    return first, output(events)
 
 
 @pytest.mark.parametrize("kind", list(WRITERS))
@@ -250,19 +374,93 @@ def test_the_first_screen_and_the_output_after_it_show_the_pane(
     stop = tmp_path / "stop"
     command = [*program(tmp_path / "writer.py", WRITERS[kind]), str(stop)]
     session = new(keeper, tmp_path, command)
+    first, after = attached_midway(keeper, session, stop)
+    target = replayed(keeper, tmp_path, first.data + after, SIZE)
+    assert_same(keeper, target, session.key, oldest=oldest(keeper, session.key))
+    assert_same_narrower(keeper, target, f"{session.key}:")
 
-    async def scenario() -> list[Event]:
-        await asyncio.sleep(0.3)
-        async with keeper.stream(session, SIZE) as stream:
-            stop.touch()
-            return await collect(stream, lambda found: b"\x1b]0;done\x07" in output(found))
 
-    events = run(scenario())
-    first = events[0]
-    assert isinstance(first, Screen)
-    assert (first.columns, first.rows) == SIZE
-    target = replayed(keeper, tmp_path, first.data + output(events), SIZE)
-    assert_same(keeper, target, session.key)
+def _codes(final: str, counts: st.SearchStrategy[str]) -> st.SearchStrategy[bytes]:
+    return counts.map(lambda count: f"\x1b[{count}{final}".encode())
+
+
+SGR_CODES = [
+    "0", "1", "2", "3", "4", "4:3", "7", "9", "53", "21", "22", "24", "27", "39", "49",
+    "31", "42", "91", "104", "38;5;123", "48;2;10;20;30", "38:2::1:2:3", "58;5;9",
+]  # fmt: skip
+
+
+#: Pieces of what programs write: text, controls, colours, moves, erasing and editing, the scroll
+#: region, modes, the alternate screen, line drawing, tab stops, the saved cursor, keys, the
+#: mouse, pasting, the cursor and its shape.
+PIECES = st.one_of(
+    st.lists(st.sampled_from(["word", " ", "-", "日本", "😀", "e\u0301", "x" * 30]), min_size=1)
+    .map("".join)
+    .map(str.encode),
+    st.sampled_from([b"\r\n", b"\n", b"\r", b"\b", b"\t", b"\x1bM", b"\x1bD", b"\x1bE"]),
+    st.sampled_from([b"\x1b[?6h", b"\x1b[?6l", b"\x1b[4h", b"\x1b[4l", b"\x1b[?7l", b"\x1b[?7h"]),
+    st.sampled_from([b"\x1b[?1049h", b"\x1b[?1049l", b"\x1b(0", b"\x1b(B", b"\x1b[r"]),
+    st.sampled_from([b"\x1bH", b"\x1b[g", b"\x1b[3g", b"\x1b7", b"\x1b8"]),
+    st.sampled_from([b"\x1b[?1h", b"\x1b[?1l", b"\x1b=", b"\x1b>", b"\x1b[?25l", b"\x1b[?25h"]),
+    st.sampled_from([b"\x1b[?1000h", b"\x1b[?1002h", b"\x1b[?1003h", b"\x1b[?1006h"]),
+    st.sampled_from([b"\x1b[?1000l", b"\x1b[?2004h", b"\x1b[?2004l", b"\x1b[5 q", b"\x1b[2 q"]),
+    st.lists(
+        st.sampled_from(SGR_CODES),
+        min_size=1,
+        max_size=3,
+    ).map(lambda codes: f"\x1b[{';'.join(codes)}m".encode()),
+    st.tuples(st.integers(1, 26), st.integers(1, 82)).map(
+        lambda at: f"\x1b[{at[0]};{at[1]}H".encode()
+    ),
+    st.tuples(st.integers(1, 24), st.integers(1, 24)).map(
+        lambda rows: f"\x1b[{min(rows)};{max(rows)}r".encode()
+    ),
+    *(_codes(final, st.integers(0, 30).map(str)) for final in "ABCDEFGd`"),  # moves
+    *(_codes(final, st.sampled_from(["", "0", "1", "2", "3"])) for final in "JK"),  # erasing
+    *(_codes(final, st.integers(1, 10).map(str)) for final in "LMP@XST"),  # editing, scrolling
+)
+WRITTEN = """
+    import os, sys, time
+    os.write(1, open(sys.argv[2], "rb").read())
+    while not os.path.exists(sys.argv[1]):
+        time.sleep(0.01)
+    os.write(1, open(sys.argv[3], "rb").read() + b"\x1b]0;done\x07")
+    time.sleep(600)
+"""
+
+
+#: Pieces not written after the first screen: on `2J`, tmux as the terminal of the replay moves
+#: the rows it counts as used into the history, and one erased in a background counts not, but
+#: its spaces in it do, as the Screen writes them; tabs and a cursor saved before are lost.
+AFTER_NOT = frozenset((b"\x1b[2J", b"\t", b"\x1b8"))
+
+
+@settings(
+    max_examples=20, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(
+    before=st.lists(PIECES, max_size=60).map(b"".join),
+    after=st.lists(PIECES.filter(lambda piece: piece not in AFTER_NOT), max_size=30).map(b"".join),
+)
+def test_any_output_shows_the_same_after_the_first_screen(
+    keeper: TmuxKeeper, tmp_path: Path, before: bytes, after: bytes
+) -> None:
+    """Attached between two parts of what a program writes; the second starts with the colours
+    and line drawing reset, which the first screen loses (see `Screen`)."""
+    name = uuid.uuid4().hex[:8]
+    stop, first, second = (tmp_path / f"{name}.{part}" for part in ("stop", "1", "2"))
+    first.write_bytes(before)
+    second.write_bytes(b"\x1b[0m\x1b(B" + after)
+    command = [*program(tmp_path / "written.py", WRITTEN), *map(str, (stop, first, second))]
+    session = new(keeper, tmp_path, command, name)
+    first, later = attached_midway(keeper, session, stop)
+    target = replayed(keeper, tmp_path, first.data + later, SIZE)
+    try:
+        assert_same(keeper, target, session.key, uncoloured=0)
+        assert_same_narrower(keeper, target, f"{session.key}:", uncoloured=0)
+    finally:  # the next example starts afresh
+        for pane in (target, session.key):
+            tmux(keeper, "kill-session", "-t", pane)
 
 
 def test_the_first_screen_holds_the_history(keeper: TmuxKeeper, tmp_path: Path) -> None:
@@ -389,6 +587,23 @@ def test_the_pane_takes_the_size_of_the_stream(keeper: TmuxKeeper, tmp_path: Pat
     assert (screen.columns, screen.rows) == (100, 30)
 
 
+def test_a_repaint_after_a_resize_has_the_new_size(keeper: TmuxKeeper, tmp_path: Path) -> None:
+    session = new(keeper, tmp_path, ["sleep", "600"])
+
+    async def scenario() -> list[Event]:
+        async with keeper.stream(session, SIZE) as stream:
+            await collect(stream, lambda _: True)
+            stream.resize(100, 30)
+            stream.repaint()
+            return await for_a_while(stream, 1.0)
+
+    events = run(scenario())
+    screens = [event for event in events if isinstance(event, Screen)]
+    assert [(screen.columns, screen.rows) for screen in screens] == [(100, 30)]
+    after = events[events.index(screens[0]) :]
+    assert not any(isinstance(event, Resized) for event in after)
+
+
 def test_another_client_used_last_resizes_the_pane(keeper: TmuxKeeper, tmp_path: Path) -> None:
     """As the CLI attached in a terminal of 120x40, once it types: the stream says so."""
     session = new(keeper, tmp_path, ["sh"])
@@ -502,6 +717,111 @@ def test_a_terminal_gone_cannot_be_streamed(keeper: TmuxKeeper, tmp_path: Path) 
 
     with pytest.raises(NoSuchSessionError):
         run(scenario())
+    assert not tmux(keeper, "list-clients")
+
+
+def test_another_pane_ending_leaves_the_stream_on(keeper: TmuxKeeper, tmp_path: Path) -> None:
+    """A pane split off by hand, active and ended: the stream says nothing; then its own."""
+    session = new(keeper, tmp_path, ["sleep", "600"])
+    shown_pane = tmux(keeper, "display-message", "-p", "-t", session.key, "#{pane_pid}")
+
+    async def scenario() -> tuple[list[Event], list[Event]]:
+        async with keeper.stream(session, SIZE) as stream:
+            split = ["split-window", "-t", session.key, "-P", "-F", "#{pane_pid}", "sleep 600"]
+            os.kill(int(tmux(keeper, *split)), signal.SIGTERM)
+            others = await for_a_while(stream, 2.5)  # tmux checks once a second
+            os.kill(int(shown_pane), signal.SIGTERM)
+            return others, await collect(stream, lambda found: isinstance(found[-1], Ended))
+
+    others, own = run(scenario())
+    assert not any(isinstance(event, Ended) for event in others)
+    ended = own[-1]
+    assert isinstance(ended, Ended)
+    assert ended.ending.status is None
+    assert ended.ending.signal in (signal.SIGTERM, None)  # tmux 3.2a does not name it
+
+
+def test_the_events_end_once_the_pane_shown_is_killed(keeper: TmuxKeeper, tmp_path: Path) -> None:
+    """By hand, beside another split off, so the session lives: a new stream finds that."""
+    session = new(keeper, tmp_path, ["sleep", "600"])
+    pane = tmux(keeper, "display-message", "-p", "-t", session.key, "#{pane_id}").strip()
+
+    async def scenario() -> tuple[list[Event], bool]:
+        async with keeper.stream(session, SIZE) as stream:
+            tmux(keeper, "split-window", "-d", "-t", session.key, "sleep 600")
+            tmux(keeper, "kill-pane", "-t", pane)
+            events = [event async for event in stream.events()]
+            stream.keys(b"x")
+            stream.repaint()
+        return events, detached(stream)
+
+    events, gone = run(scenario())
+    assert isinstance(events[0], Screen)
+    assert gone
+
+
+def test_a_failure_reading_tmux_ends_the_events_and_detaches(
+    keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = new(keeper, tmp_path, ["sleep", "600"])
+    real, calls = tmux_stream.screen_of, list[int]()
+
+    def failing(*args: Any) -> Screen:  # noqa: ANN401
+        calls.append(1)
+        if len(calls) > 1:
+            raise ValueError("a state the stream cannot read")
+        return real(*args)
+
+    monkeypatch.setattr(tmux_stream, "screen_of", failing)
+
+    async def scenario() -> tuple[list[Event], float, bool]:
+        async with keeper.stream(session, SIZE) as stream:
+            stream.repaint()
+            events = [event async for event in stream.events()]
+            start = asyncio.get_running_loop().time()
+            await stream.close()
+            return events, asyncio.get_running_loop().time() - start, detached(stream)
+
+    events, closing, gone = run(scenario())
+    assert [type(event) for event in events] == [Screen]
+    assert closing < tmux_stream.CLOSE_TIMEOUT
+    assert gone
+    assert keeper.session("t").attached == 0
+
+
+def test_a_stream_takes_calls_once_ended_and_while_closing(
+    keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    session = new(keeper, tmp_path, None)
+
+    def calls(stream: Stream) -> None:
+        stream.keys(b"x")
+        stream.resize(90, 20)
+        stream.colours("#d0d0d0", "#1e2024")
+        stream.repaint()
+
+    async def scenario() -> bool:
+        async with keeper.stream(session, SIZE) as stream:
+            stream.keys(b"exit\r")
+            assert [event async for event in stream.events()]
+            calls(stream)
+        calls(stream)
+        await stream.close()
+        return detached(stream)
+
+    assert run(scenario())
+
+    other = new(keeper, tmp_path, ["sleep", "600"], name="other")
+
+    async def closing() -> bool:
+        async with keeper.stream(other, SIZE) as stream:
+            task = asyncio.create_task(stream.close())
+            await asyncio.sleep(0)
+            calls(stream)
+            await task
+        return detached(stream)
+
+    assert run(closing())
 
 
 def test_closing_detaches_and_leaves_the_terminal_running(
@@ -535,21 +855,62 @@ def test_the_events_end_once_closed_elsewhere(keeper: TmuxKeeper, tmp_path: Path
     assert keeper.session("t").attached == 0
 
 
-def test_a_cancelled_close_still_detaches(keeper: TmuxKeeper, tmp_path: Path) -> None:
+@pytest.mark.parametrize("after", [0.0, 0.01, 0.05])
+def test_a_cancelled_close_still_detaches(keeper: TmuxKeeper, tmp_path: Path, after: float) -> None:
+    """Cancelled at once, while the client ends, or while the style is unset (before 3.5)."""
     session = new(keeper, tmp_path, ["sleep", "600"])
 
-    async def scenario() -> None:
+    async def scenario() -> bool:
         stream = await keeper.stream(session, SIZE).__aenter__()
-        stream.colours("#d0d0d0", "#1e2024")  # before 3.5, closing then asks tmux first
+        stream.colours("#d0d0d0", "#1e2024")
         closing = asyncio.create_task(stream.close())
-        await asyncio.sleep(0)
+        await asyncio.sleep(after)
         closing.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await closing
         await stream.close()  # waits for the end it began: no process or pipe stays
+        return detached(stream)
 
-    run(scenario())
+    assert run(scenario())
     assert keeper.session("t").attached == 0
+
+
+def test_closing_twice_at_once_both_wait_for_the_end(keeper: TmuxKeeper, tmp_path: Path) -> None:
+    """As when the end of the events and the WebSocket both close the stream."""
+    session = new(keeper, tmp_path, ["sleep", "600"])
+
+    async def scenario() -> list[bool]:
+        stream = await keeper.stream(session, SIZE).__aenter__()
+
+        async def closed() -> bool:
+            await stream.close()
+            return detached(stream)
+
+        return list(await asyncio.gather(closed(), closed()))
+
+    assert run(scenario()) == [True, True]
+
+
+def test_two_streams_show_one_terminal(keeper: TmuxKeeper, tmp_path: Path) -> None:
+    """As two Views: both get its output; one closed, the other goes on."""
+    session = new(keeper, tmp_path, None)
+
+    async def scenario() -> tuple[list[Event], list[Event], list[Event]]:
+        def said(word: bytes) -> Callable[[list[Event]], bool]:
+            return lambda found: word in output(found)
+
+        async with keeper.stream(session, SIZE) as first:
+            async with keeper.stream(session, SIZE) as second:
+                first.keys(b"echo o''ne\r")
+                both = await collect(first, said(b"one")), await collect(second, said(b"one"))
+            second_gone = [event async for event in second.events()]
+            first.keys(b"echo t''wo\r")
+            return both[0] + both[1], second_gone, await collect(first, said(b"two"))
+
+    both, second_gone, after = run(scenario())
+    assert sum(isinstance(event, Screen) for event in both) == 2
+    assert second_gone == []
+    assert b"two" in output(after)
 
 
 # Flow control.
@@ -559,16 +920,18 @@ def test_a_stream_not_read_drops_output_says_so_and_repaints(
     keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The stream reads tmux at once whatever its reader does: the program runs on, and past
-    `HELD` the stream drops output, says so, and once asked gives a Screen, then output again."""
+    `HELD` the stream drops output, says so, and once asked gives a Screen, then output again,
+    which together show the pane."""
     monkeypatch.setattr(tmux_stream, "HELD", 64 * 1024)
-    go = tmp_path / "go"
-    ticking = "while :; do echo tick; sleep 0.1; done"
-    script = f"while [ ! -e {go} ]; do sleep 0.05; done; seq 1 300000; {ticking}"
+    go, stop = tmp_path / "go", tmp_path / "stop"
+    ticking = f"while [ ! -e {stop} ]; do echo tick; sleep 0.1; done"
+    done = "printf '\\033]0;done\\007'; exec sleep 600"
+    script = f"while [ ! -e {go} ]; do sleep 0.05; done; seq 1 300000; {ticking}; {done}"
     session = new(keeper, tmp_path, ["sh", "-c", script])
 
-    async def scenario() -> list[Event]:
+    async def scenario() -> tuple[list[Event], list[Event]]:
         async with keeper.stream(session, SIZE) as stream:
-            go.touch()
+            await asyncio.to_thread(go.touch)
 
             def written() -> bool:  # all, while the stream is not read
                 return "tick" in tmux(keeper, "capture-pane", "-p", "-t", session.key)
@@ -576,18 +939,22 @@ def test_a_stream_not_read_drops_output_says_so_and_repaints(
             await asyncio.to_thread(eventually, written)
             events = await collect(stream, lambda found: isinstance(found[-1], Dropped))
             stream.repaint()
-            screen = await collect(stream, lambda found: isinstance(found[-1], Screen))
+            repainted = await collect(stream, lambda found: isinstance(found[-1], Screen))
             after = await collect(stream, lambda found: b"tick" in output(found))
-            return events + screen + after
+            await asyncio.to_thread(stop.touch)
+            after += await collect(stream, lambda found: b"\x1b]0;done\x07" in output(found))
+            return events + repainted, after
 
-    events = run(scenario())
-    kinds = [type(event) for event in events]
+    before, after = run(scenario())
+    kinds = [type(event) for event in before]
     assert kinds[0] is Screen
-    dropped = kinds.index(Dropped)
-    repainted = events[dropped + kinds[dropped:].index(Screen)]
-    assert isinstance(repainted, Screen)
-    assert b"300000" in repainted.data
-    assert len(output(events)) < len(b"\r\n".join(str(n).encode() for n in range(1, 300001)))
+    assert Dropped in kinds
+    screen = before[-1]
+    assert isinstance(screen, Screen)
+    assert b"300000" in screen.data
+    every = b"\r\n".join(str(n).encode() for n in range(1, 300001))
+    assert len(output(before + after)) < len(every)
+    assert_same(keeper, replayed(keeper, tmp_path, screen.data + output(after), SIZE), session.key)
 
 
 def test_keys_reach_the_pane_shown_also_once_another_is_active(
@@ -622,8 +989,14 @@ def test_a_style_left_on_the_pane_goes_once_a_stream_closes(
         return tmux(keeper, "show-options", "-p", "-v", "-t", session.key, "window-style")
 
     async def scenario() -> None:
-        async with keeper.stream(session, SIZE), keeper.stream(session, SIZE):
-            pass  # the second closes first, the first shows the pane still
+        async with keeper.stream(session, SIZE):
+            async with keeper.stream(session, SIZE):
+                pass
+            assert "1e2024" in style()  # the first shows the pane still
+        assert "1e2024" not in style()
+        tmux(keeper, "set-option", "-p", "-t", session.key, "window-style", "bg=#1e2024")
+        streams = [await keeper.stream(session, SIZE).__aenter__() for _ in range(2)]
+        await asyncio.gather(*(stream.close() for stream in streams))  # each sees the other
         assert "1e2024" not in style()
 
     run(scenario())

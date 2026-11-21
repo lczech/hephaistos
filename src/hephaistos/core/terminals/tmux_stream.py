@@ -33,28 +33,34 @@ from hephaistos.core.terminals.keeper import (
 
 log = logging.getLogger(__name__)
 
-#: Bytes of output held for a reader that lags; past them, the stream drops them (`Dropped`).
-#: It reads tmux at once whatever the reader does, so tmux never holds output for it: tmux would
-#: hold it without bound beside another client, and its `pause-after` drops output, depending on
-#: timing, also for a client alone, and with tmux 3.8 at times without saying so (`%pause`).
+#: Bytes of output held at least for a reader that lags; past them, the stream drops them
+#: (`Dropped`). It reads tmux at once whatever the reader does, so tmux never holds output for it:
+#: tmux would hold it without bound beside another client, and its `pause-after` drops output,
+#: depending on timing, also for a client alone, and with tmux 3.8 at times without saying so
+#: (`%pause`).
 HELD = 1 << 20
+#: Screens of output held at least, by the size of the last: dropping output must save more than
+#: the Screen that shows all again costs, or a reader that always lags gets one after the other.
+SCREENS_HELD = 2
 #: Bytes in one `send-keys -H`: a command takes about 8000 at most, and sends nothing past that
 #: while saying it did; its time grows faster than its length.
 KEYS_PER_COMMAND = 256
 #: The first that takes the colours of a control client (`refresh-client -r`); before, the
 #: style of the pane gives them, which a terminal attached beside shows too.
 REPORTS = (3, 5)
+#: The first that gives joined lines as they are (`capture-pane -J`); before, padded with spaces.
+PADDED_BEFORE = (3, 3)
 SUBSCRIPTION = "hephaistos-ended"
 CLOSE_TIMEOUT = 5.0
 
 #: Modes a program may have set earlier, which a fresh terminal does not know: the format of
 #: tmux, and the sequence that sets them.
-_MODES = {
+MODES = {
     "keypad_cursor_flag": b"\x1b[?1h",
     "keypad_flag": b"\x1b=",
     "mouse_standard_flag": b"\x1b[?1000h",
     "mouse_button_flag": b"\x1b[?1002h",
-    "mouse_any_flag": b"\x1b[?1003h",
+    "mouse_all_flag": b"\x1b[?1003h",  # not mouse_any_flag, which any of these sets
     "mouse_sgr_flag": b"\x1b[?1006h",
     "mouse_utf8_flag": b"\x1b[?1005h",
     "origin_flag": b"\x1b[?6h",
@@ -73,19 +79,24 @@ _ENDING = (
 _STATE = (
     "pane_id",
     "window_id",
-    "client_name",
     "pane_width",
     "pane_height",
     "history_size",
     "alternate_on",
+    "alternate_saved_x",
+    "alternate_saved_y",
     "cursor_x",
     "cursor_y",
     "cursor_flag",
     "scroll_region_upper",
     "scroll_region_lower",
     "wrap_flag",
-    *_MODES,
+    "cursor_shape",  # since tmux 3.8, as the next; empty before
+    "cursor_blinking",
+    *MODES,
 )
+#: The shapes of the cursor, as `DECSCUSR` sets them blinking; steady is one more.
+_SHAPES = {"block": 1, "underline": 3, "bar": 5}
 #: Notifications the stream needs nothing from; any other is logged once.
 _IGNORED = frozenset(
     b"%" + name
@@ -221,35 +232,244 @@ def layout_size(layout: bytes, pane: bytes) -> tuple[int, int] | None:
     return None
 
 
-def screen_of(state: dict[str, str], history: list[bytes], screen: list[bytes],
-              saved: list[bytes], pending: bytes) -> Screen:  # fmt: skip
+_SGR = re.compile(rb"\x1b\[([0-9;:]*)m")
+_COLOURS = {38: "foreground", 48: "background", 58: "underline"}
+#: SGR codes that unset something, and what, as `Pen` keys it: neither bold nor dim, not
+#: italic, ..., the default colours.
+_OFF = {
+    22: ("1", "2"), 23: ("3",), 24: ("4",), 25: ("5",), 27: ("7",), 28: ("8",), 29: ("9",),
+    55: ("53",), 39: ("foreground",), 49: ("background",), 59: ("underline",),
+}  # fmt: skip
+
+
+class Pen:
+    """The colours and attributes of the cells of a capture, as its SGR codes set them.
+
+    `capture-pane -e` carries them from cell to cell, also from row to row: a row that goes on
+    in the colours of the one before it has no code. The codes a row starts with are `codes`.
+    """
+
+    def __init__(self) -> None:
+        """As a fresh terminal: none set."""
+        self._set: dict[str, bytes] = {}  # by what each sets, e.g. "foreground" or "1" (bold)
+
+    @property
+    def background(self) -> bool:
+        """Whether a background is set."""
+        return "background" in self._set
+
+    def blank(self) -> bool:
+        """Whether a space looks as none: without a background, reverse, lines or the like."""
+        return not self._set.keys() & {"background", "4", "7", "9", "53"}
+
+    def codes(self) -> bytes:
+        """The SGR sequence that sets them, after a reset; empty if none is."""
+        return b"\x1b[0;%sm" % b";".join(self._set.values()) if self._set else b""
+
+    def write(self, data: bytes) -> None:
+        """Takes the SGR codes in `data`, in order."""
+        for match in _SGR.finditer(data):
+            self._apply(match[1].split(b";"))
+
+    def _apply(self, params: list[bytes]) -> None:
+        i = 0
+        while i < len(params):
+            param = params[i]
+            code = int(param.split(b":")[0] or 0)
+            i += 1
+            if code in _COLOURS:  # by number or RGB, as `38:5:n` or `38;5;n`
+                if b":" not in param:
+                    count = {b"5": 2, b"2": 4}.get(params[i] if i < len(params) else b"", 0)
+                    param, i = b";".join(params[i - 1 : i + count]), i + count
+                self._set[_COLOURS[code]] = param
+            elif code == 0:
+                self._set.clear()
+            elif code in _OFF or param == b"4:0":
+                for kind in _OFF.get(code, ("4",)):
+                    self._set.pop(kind, None)
+            else:
+                self._set[_kind(code)] = b"4:2" if code == 21 else param  # noqa: PLR2004
+
+
+def _kind(code: int) -> str:
+    """What an SGR code that sets something sets, e.g. "1" for bold, as `Pen` keys it."""
+    if 30 <= code <= 37 or 90 <= code <= 97:  # noqa: PLR2004
+        return "foreground"
+    if 40 <= code <= 47 or 100 <= code <= 107:  # noqa: PLR2004
+        return "background"
+    return "4" if code == 21 else str(code)  # noqa: PLR2004 (double underlined)
+
+
+def rows_of(lines: list[bytes], kept: list[int | None] | None = None) -> list[bytes]:
+    """The rows of one capture, each on its own: with the codes it starts with, and a reset.
+
+    The reset keeps a background from filling a row a line feed scrolls in, as it does. Each
+    row ends after the characters of its text `kept`: the cells tmux cleared after them, written,
+    would count as text once the terminal wraps its lines anew. Those cleared in one background
+    to the end are so again; others, and a row without `kept`, end where only spaces that look
+    as none are left.
+    """
+    pen, rows = Pen(), list[bytes]()
+    for i, line in enumerate(lines):
+        start, characters = pen.codes(), kept[i] if kept else None
+        row, rest = _cut(line, characters) if characters is not None else (b"", line)
+        pen.write(row)
+        if characters is not None and rest and pen.background and not _CODES.search(rest):
+            row += b"\x1b[K"  # cleared in the background of the text before
+        else:
+            trimmed = rest.rstrip(b" ")
+            pen.write(trimmed)
+            row += trimmed if pen.blank() else rest
+        pen.write(rest)  # as tmux carries them on
+        rows.append(start + row + b"\x1b[0m")
+    return rows
+
+
+#: A code of a capture with `-e`, or a character, as UTF-8 or a byte that is none.
+_TOKENS = re.compile(
+    rb"(\x1b\[[0-9;:]*m|\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)|[\x0e\x0f])"
+    rb"|[\x00-\x7f]|[\xc0-\xff][\x80-\xbf]*|[\x80-\xbf]"
+)
+
+
+def _cut(line: bytes, characters: int) -> tuple[bytes, bytes]:
+    """A row of a capture with `-e` cut after so many characters and the codes after them."""
+    count = 0
+    for match in _TOKENS.finditer(line):
+        if match[1] is None:
+            if count == characters:
+                return line[: match.start()], line[match.start() :]
+            count += 1
+    return line, b""
+
+
+#: What a capture with `-e` adds to the text of its rows: colours, line drawing, links.
+_CODES = re.compile(rb"\x1b\[[0-9;:]*m|\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)|[\x0e\x0f]")
+
+
+def plain(row: bytes) -> str:
+    """The text of a row of a capture with `-e`, as one without it gives it."""
+    return _CODES.sub(b"", row).decode(errors="replace")
+
+
+def wrapped(
+    joined: list[str], rows: list[str], *, padded: bool = False
+) -> tuple[list[bool], list[int | None]]:
+    """Which rows wrap on into the next, and how many characters of each are text.
+
+    From the text of a capture with `-J` and of its rows, as tmux gives no format for it: the
+    text a joined line has, the cells cleared after it it has not. Each joined line covers rows
+    in turn: a row wraps if the line goes on past it, while the row has only spaces left, e.g.
+    the cell a wide character found too small at its end. Joined lines `padded` with spaces go
+    on only with more than spaces, but after a row full of text, and tell not where the text of
+    their last rows ends: those are None.
+    """
+    wraps = [False] * len(rows)
+    kept: list[int | None] = [None] * len(rows)
+    i = 0
+    for line in joined:
+        rest = line
+        while i < len(rows):
+            row = rows[i]
+            shared = kept[i] = len(os.path.commonprefix([rest, row]))
+            i += 1
+            full = shared == len(row) and not row.endswith(" ")  # then no padding follows
+            more = rest[shared:].strip(" ") if padded and not full else rest[shared:]
+            if row[shared:].strip(" ") or not more:
+                kept[i - 1] = None if padded else shared
+                break  # its last row
+            wraps[i - 1] = True
+            rest = rest[shared:]
+    return wraps, kept
+
+
+@dataclasses.dataclass(frozen=True)
+class Capture:
+    """The replies of a capture, from which `screen_of` makes a Screen.
+
+    The state of a pane (`_STATE`), the rows of its history and screen, as they are (`-e -N`)
+    and joined where they wrapped (`-J`), the main screen saved under the alternate one, and
+    the input tmux holds of a sequence not yet complete.
+    """
+
+    state: dict[str, str]
+    rows: list[bytes]
+    joined: list[bytes]
+    saved: list[bytes]
+    pending: bytes
+    padded: bool = False  # joined lines padded with spaces, as before tmux 3.3
+
+
+def screen_of(capture: Capture) -> Screen:
     """The Screen from the replies of a capture, for a fresh terminal of the size of the pane.
 
-    The history joined where it wrapped, so the terminal wraps it again at its width; the screen
-    row by row, so the cursor finds its place, with the spaces at the ends of rows, which carry
-    their background; under the alternate screen, the main one tmux saved; then the scroll
-    region, the modes, the cursor, and the start of a sequence the program has not finished.
+    The rows of the history and the screen, each with the spaces at its end, which carry their
+    background; those that wrapped written to the end, so the terminal wraps them as tmux did,
+    and again at another width; under the alternate screen, after the history, the main screen
+    tmux saved; then the scroll region, the cursor and its shape, the modes, and the start of a
+    sequence the program has not finished.
     """
-    columns, rows = int(state["pane_width"]), int(state["pane_height"])
+    state, rows = capture.state, capture.rows
+    columns, height = int(state["pane_width"]), int(state["pane_height"])
+    history = max(0, len(rows) - height)
+    texts = [plain(row) for row in rows]
+    joined = [line.decode(errors="replace") for line in capture.joined]
+    wraps, kept = wrapped(joined, texts, padded=capture.padded)
+    if int(state["cursor_x"]) >= columns and rows:  # waiting to wrap: written again in full
+        at = min(history + int(state["cursor_y"]), len(rows) - 1)
+        kept[at] = len(texts[at])
+    written = rows_of(rows, kept)
+    alternate = state["alternate_on"] == "1"
+    # tmux marks cells of line drawing by SO and SI (`\x0e`, `\x0f`): so G1 draws lines.
+    data = bytearray(b"\x1b)0")
+    if alternate:  # which saves the cursor, as the program left it there
+        data += _lines(written[:history], wraps[:history]) + (b"\r\n" if history else b"")
+        saved_at = int(state["alternate_saved_y"]) + 1, int(state["alternate_saved_x"]) + 1
+        data += b"\r\n".join(rows_of(capture.saved)) + b"\x1b[%d;%dH" % saved_at
+        data += b"\x1b[?1049h\x1b[H"
+        data += _lines(written[history:], wraps[history:])
+    else:
+        data += _lines(written, wraps)
+    data += _modes(state, written[history:], columns, height)
+    data += b"\x0f\x1b)B"  # G0 again, and G1 as a fresh terminal has it
+    return Screen(bytes(data + capture.pending), columns, height)
+
+
+def _lines(rows: list[bytes], wraps: list[bool]) -> bytes:
+    """The rows, each wrapped on into the next or broken from it as `wraps` says."""
     data = bytearray()
-    # Without history, tmux gives the first row of the screen for it.
-    for line in history if state["history_size"] != "0" else []:
-        data += line + b"\x1b[0m\r\n"
-    if state["alternate_on"] == "1":
-        data += b"\x1b[0m\r\n".join(saved) + b"\x1b[0m\x1b[?1049h\x1b[H"
-    data += b"\x1b[0m\r\n".join(screen[:rows]) + b"\x1b[0m"
+    for i, row in enumerate(rows):
+        data += row
+        if i < len(rows) - 1 and not wraps[i]:
+            data += b"\r\n"
+    return bytes(data)
+
+
+def _modes(state: dict[str, str], shown: list[bytes], columns: int, rows: int) -> bytes:
+    """The scroll region, the cursor and its shape, and the modes, after the rows `shown`."""
+    data = bytearray()
     upper, lower = int(state["scroll_region_upper"]), int(state["scroll_region_lower"])
     if (upper, lower) != (0, rows - 1):
-        data += f"\x1b[{upper + 1};{lower + 1}r".encode()
-    for mode, sequence in _MODES.items():
-        if state[mode] == "1":
+        data += f"\x1b[{upper + 1};{lower + 1}r".encode()  # which moves the cursor home
+    origin = state["origin_flag"] == "1"
+    if origin:  # which moves it home too, and makes its rows count from the scroll region
+        data += MODES["origin_flag"]
+    x, y = int(state["cursor_x"]), int(state["cursor_y"])
+    row = y - upper + 1 if origin else y + 1
+    if x >= columns:  # past the last cell, waiting to wrap: as after writing its row again
+        data += f"\x1b[{row};1H".encode() + (shown[y] if y < len(shown) else b"")
+    else:
+        data += f"\x1b[{row};{x + 1}H".encode()
+    for mode, sequence in MODES.items():  # none moves the cursor
+        if state[mode] == "1" and mode != "origin_flag":
             data += sequence
     if state["wrap_flag"] == "0":
         data += b"\x1b[?7l"
-    data += f"\x1b[{int(state['cursor_y']) + 1};{int(state['cursor_x']) + 1}H".encode()
     if state["cursor_flag"] == "0":
         data += b"\x1b[?25l"
-    return Screen(bytes(data + pending), columns, rows)
+    if shape := _SHAPES.get(state["cursor_shape"]):
+        data += b"\x1b[%d q" % (shape + (state["cursor_blinking"] != "1"))
+    return bytes(data)
 
 
 class PaneState:
@@ -258,7 +478,9 @@ class PaneState:
     def __init__(self) -> None:
         """The state before the first Screen: no pane known, so all its output is dropped."""
         self.pane = b""  # e.g. b"%3"
+        self.window = b""  # e.g. b"@2"
         self.size: tuple[int, int] | None = None  # columns and rows
+        self.gone = False  # the pane, e.g. killed by hand while its session lives
         self.capturing = 0  # captures sent, not yet answered: output meanwhile is in them
         self.ended = False
 
@@ -285,9 +507,15 @@ class PaneState:
 
     def _resized(self, line: bytes) -> list[Event]:
         # `%layout-change @1 <layout> <visible layout> <flags>`
-        layout = (line.split(b" ", 3)[2:3] or [b""])[0]
-        size = layout_size(layout, self.pane) if layout and self.pane else None
-        if size is None or size == self.size:
+        match line.split(b" ", 3):
+            case [_, window, layout, *_] if self.pane and window == self.window:
+                size = layout_size(layout, self.pane)
+            case _:
+                return []
+        if size is None:
+            self.gone = True
+            return []
+        if size == self.size:
             return []
         self.size = size
         return [Resized(*size)]
@@ -318,12 +546,15 @@ class Backlog:
     """The events a reader has not taken, with at most `limit` bytes of output.
 
     Past the limit, it drops the output and sizes it holds, and any that come until `resume`,
-    and gives `Dropped` instead: a Screen then gives all again. Screens and ends it keeps.
+    and gives `Dropped` instead: a Screen then gives all again. A Screen replaces all it holds
+    but an end, as it shows all. The limit is `least`, or `SCREENS_HELD` times the size of the
+    last Screen, if more.
     """
 
-    def __init__(self, limit: int) -> None:
+    def __init__(self, least: int) -> None:
         """Empty."""
-        self.limit = limit
+        self.least = least
+        self.limit = least
         self.dropping = False
         self._events: collections.deque[Event] = collections.deque()
         self._bytes = 0  # of the output held
@@ -343,6 +574,13 @@ class Backlog:
                 self._ready.set()
                 return
             self._bytes += len(event.data)
+        elif isinstance(event, Screen):
+            self.limit = max(self.least, SCREENS_HELD * len(event.data))
+            ended = [e for e in self._events if isinstance(e, Ended)]
+            self._events = collections.deque([event, *ended])
+            self._bytes = 0
+            self._ready.set()
+            return
         self._events.append(event)
         self._ready.set()
 
@@ -417,9 +655,7 @@ class TmuxStream:
         self._pending = Pending()
         self.backlog = Backlog(HELD)
         self.state = PaneState()
-        self._client_name = ""
-        self._closing = False
-        self._ending: asyncio.Future[None] | None = None  # the end of the client, once closing
+        self._closing: asyncio.Future[None] | None = None  # the close, once begun
         self._process: asyncio.subprocess.Process | None = None
         self._reader: asyncio.Task[None] | None = None
         self._first: asyncio.Future[None] | None = None
@@ -503,15 +739,16 @@ class TmuxStream:
     def _capture(self, *, first: bool = False) -> None:
         """Asks for a Screen, by one line of commands, so that no output falls between them.
 
-        The state, history and screen of the pane, the main screen saved under the alternate one,
-        and the input tmux holds of a sequence not yet complete.
+        The state of the pane, the rows of its history and screen, as they are and joined where
+        they wrapped, the main screen saved under the alternate one, and the input tmux holds of
+        a sequence not yet complete.
         """
         target = self._target
         state = " ".join(f"#{{{name}}}" for name in _STATE) + " " + " ".join(_ENDING)
         commands = [
             f"display-message -p -t {target} '{state}'",
-            f"capture-pane -p -e -J -t {target} -S - -E -1",
-            f"capture-pane -p -e -N -t {target}",
+            f"capture-pane -p -e -N -t {target} -S -",
+            f"capture-pane -p -J -t {target} -S -",
             f"capture-pane -p -e -N -a -q -t {target}",
             f"capture-pane -p -P -C -t {target}",
         ]
@@ -524,7 +761,8 @@ class TmuxStream:
                     self._fail_first(f"no terminal named {self.session.name}")
                     return []
                 log.warning("capturing terminal %s failed: %r", self.session.name, failed)
-                return [Dropped()]  # still: the reader may ask again
+                self.backlog.end()  # e.g. its pane killed: a new stream finds the session again
+                return []
             return self._captured(replies, first=first)
 
         if self._write(" ; ".join(commands), len(commands), captured):
@@ -533,28 +771,37 @@ class TmuxStream:
             self._fail_first(f"cannot attach to terminal {self.session.name}")
 
     def _captured(self, replies: list[Reply], *, first: bool) -> list[Event]:
-        state_reply, history, screen, saved, pending = replies
+        state_reply, rows, joined, saved, pending = replies
         fields = b"".join(state_reply.lines[:1]).decode(errors="replace").split(" ")
         state = dict(zip(_STATE, fields, strict=False))
         if len(fields) != len(_STATE) + len(_ENDING):
             log.warning("tmux gave a state we cannot read: %r", state_reply.lines[:1])
             if first:
                 self._fail_first(f"cannot read terminal {self.session.name}")
-                return []
-            return [Dropped()]
+            self.backlog.end()
+            return []
         self.state.pane = state["pane_id"].encode()
+        self.state.window = state["window_id"].encode()
         self._target = f"'{state['pane_id']}'"
-        self._client_name = state["client_name"]
         found = screen_of(
-            state, history.lines, screen.lines, saved.lines, unescape(b"".join(pending.lines))
+            Capture(
+                state,
+                rows.lines,
+                joined.lines,
+                saved.lines,
+                unescape(b"".join(pending.lines)),
+                padded=self.version is not None and self.version < PADDED_BEFORE,
+            )
         )
         self.state.size = (found.columns, found.rows)
         events: list[Event] = [found]
         events += self.state.ending(fields[len(_STATE) :])
         self.backlog.resume()  # output after the Screen counts again, if dropped before
         if first:
-            window = state["window_id"]
-            ending = ":".join(_ENDING)
+            # Of the window, as tmux from 3.3 skips a dead pane for one of the pane; of this
+            # pane in it, not of the one active, e.g. split off by hand.
+            window, pane = state["window_id"], state["pane_id"]
+            ending = f"#{{P:#{{?#{{==:#{{pane_id}},{pane}}},{':'.join(_ENDING)},}}}}"
             self._send(f"refresh-client -B '{SUBSCRIPTION}:{window}:{ending}'", warn=True)
             if self._first and not self._first.done():
                 self._first.set_result(None)
@@ -563,19 +810,34 @@ class TmuxStream:
     # Reading.
 
     async def _read(self) -> None:
-        _, stdout = self._pipes()
+        """Reads to the end of the pipe, which closes it, also once the events ended.
+
+        Once handling what tmux sent fails, the events end and the client detaches.
+        """
+        stdin, stdout = self._pipes()
+        failed = False
         try:
             while chunk := await stdout.read(1 << 16):
-                for item in self._parser.feed(chunk):
-                    for event in self._handle(item):
-                        self.backlog.put(event)
-                    if isinstance(item, Notice) and item.line.startswith(b"%exit"):
-                        self.backlog.end()  # read on to the end of the pipe, which closes it
-        except Exception:
-            log.exception("reading the stream of terminal %s failed", self.session.name)
+                if failed:
+                    continue
+                try:
+                    self._take(chunk)
+                except Exception:
+                    log.exception("reading the stream of terminal %s failed", self.session.name)
+                    failed = True
+                    self._fail_first(f"cannot read terminal {self.session.name}")
+                    self.backlog.end()
+                    stdin.close()
         finally:
             self._fail_first(f"no terminal named {self.session.name}")
             self.backlog.end()
+
+    def _take(self, chunk: bytes) -> None:
+        for item in self._parser.feed(chunk):
+            for event in self._handle(item):
+                self.backlog.put(event)
+            if self.state.gone or (isinstance(item, Notice) and item.line.startswith(b"%exit")):
+                self.backlog.end()
 
     def _handle(self, item: Reply | PaneOutput | Notice) -> list[Event]:
         if isinstance(item, Reply):
@@ -624,33 +886,27 @@ class TmuxStream:
         """See `Stream.repaint`: the output before the capture is in it, that after it follows."""
         self._capture()
 
+    @property
+    def detached(self) -> bool:
+        """Whether the client ended, and its reader with it: nothing of it stays."""
+        process, reader = self._process, self._reader
+        return bool(process and process.returncode is not None and reader and reader.done())
+
     async def close(self) -> None:
-        """See `Stream.close`: ends the client by the end of its input, also if cancelled."""
+        """See `Stream.close`: ends the client by the end of its input.
+
+        In a task of its own, which goes on if this is cancelled, so that nothing stays; a
+        second call waits for the end the first began.
+        """
         process = self._process
         if process is None:
             return
-        if self._closing:  # closed already, or closing: done once that is
-            if self._ending:
-                await asyncio.shield(self._ending)
-            return
-        self._closing = True
-        self.backlog.end(dropping=True)  # nothing reads them
-        try:
-            styles = self.version is not None and self.version < REPORTS
-            if styles and self._reader and not self._reader.done():
-                await self._unstyle()
-        finally:
-            await self._detach(process)
+        if self._closing is None:
+            self.backlog.end(dropping=True)  # nothing reads them
+            self._closing = asyncio.ensure_future(self._close(process))
+        await asyncio.shield(self._closing)
 
-    async def _detach(self, process: asyncio.subprocess.Process) -> None:
-        """Ends the client, and waits for it and for the reader to the end of its pipe.
-
-        In a task of its own, which goes on if this is cancelled, so that nothing stays.
-        """
-        self._ending = asyncio.ensure_future(self._end(process))
-        await asyncio.shield(self._ending)
-
-    async def _end(self, process: asyncio.subprocess.Process) -> None:
+    async def _close(self, process: asyncio.subprocess.Process) -> None:
         if process.stdin and not process.stdin.is_closing():
             process.stdin.close()
         try:
@@ -663,41 +919,32 @@ class TmuxStream:
                 await asyncio.wait_for(self._reader, CLOSE_TIMEOUT)
             except TimeoutError:
                 log.warning("the stream of terminal %s did not end", self.session.name)
+        if self.version is not None and self.version < REPORTS and self.state.pane:
+            await self._unstyle()
 
-    async def _unless_ended(self, reply: asyncio.Future[Reply]) -> Reply | None:
-        """The reply, unless the client ends first."""
-        if self._reader is None:
+    async def _tmux(self, *args: str) -> bytes | None:
+        """The output of a command of tmux, beside the client; None if it failed."""
+        process = await asyncio.create_subprocess_exec(
+            *self.command, *args,
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )  # fmt: skip
+        try:
+            output, _ = await asyncio.wait_for(process.communicate(), CLOSE_TIMEOUT)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
             return None
-        await asyncio.wait({reply, self._reader}, return_when=asyncio.FIRST_COMPLETED)
-        return reply.result() if reply.done() else None
+        return output if process.returncode == 0 else None
 
     async def _unstyle(self) -> None:
         """Unsets the style of the pane unless another client in control mode shows it.
 
-        Every stream does so as it closes, before tmux 3.5, also one that gave no colours: so a
-        style stays only while one shows the pane, even one left by a Daemon that was killed.
+        Every stream does so once detached, before tmux 3.5, also one that gave no colours: so
+        a style stays only while one shows the pane, even one left by a Daemon that was killed.
+        Two closing at once: the last to detach sees none.
         """
-        done: asyncio.Future[Reply] = asyncio.get_running_loop().create_future()
-
-        def answered(reply: Reply) -> list[Event]:
-            if not done.done():
-                done.set_result(reply)
-            return []
-
-        self._send(
-            f"list-clients -t {self._target} -F '#{{client_name}} #{{client_control_mode}}'",
-            answered,
-        )
-        try:
-            reply = await asyncio.wait_for(self._unless_ended(done), CLOSE_TIMEOUT)
-        except TimeoutError:
-            return
-        if reply is None:  # the client ended meanwhile
-            return
-        others = [
-            line
-            for line in reply.lines
-            if line.endswith(b" 1") and line.split(b" ")[0] != self._client_name.encode()
-        ]
-        if reply.ok and not others:
-            self._send(f"set-option -p -u -t {self._target} window-style")
+        pane = self.state.pane.decode()
+        clients = await self._tmux("list-clients", "-t", pane, "-F", "#{client_control_mode}")
+        if clients is not None and b"1" not in clients.split():
+            await self._tmux("set-option", "-p", "-u", "-t", pane, "window-style")

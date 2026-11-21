@@ -120,10 +120,16 @@ It knows nothing of tmux, so that another Keeper gives the same.
 With tmux, each stream is a client in control mode (`tmux -C attach`), a child of the process that opens it (`core/terminals/tmux_stream.py`).
 Control mode passes the bytes a program writes as they are, before tmux parses them, so the terminal emulator keeps its own scrollback.
 
-The Screen comes from one line of commands, so that no output falls between them: the state of the pane (size, cursor, scroll region, modes such as application keys and the mouse), the history up to `terminals.history`, the screen, with the spaces at the ends of its rows, which carry their background, the main screen saved under the alternate one, and the input tmux holds of a sequence not yet complete.
-The history comes joined where it wrapped, so the terminal emulator wraps it again at its width.
+The Screen comes from one line of commands, so that no output falls between them: the state of the pane (size, cursor and from tmux 3.8 its shape, scroll region, modes such as application keys and the mouse), the rows of the history up to `terminals.history` and of the screen, each to its last cell (`-N`), the same joined where they wrapped (`-J`), the main screen saved under the alternate one with the cursor saved there, and the input tmux holds of a sequence not yet complete.
+tmux gives no format for which rows wrapped, so the stream finds them by laying the joined lines over the rows; a row that wrapped is written to its end, so that the terminal emulator wraps it itself, and again at another width, as tmux does.
+Each row ends after its text, as the joined lines have it: the cells tmux cleared after it, e.g. by erasing to the end of the line in a background, would count as text when the terminal emulator wraps its lines anew; cleared in one background, the row is cleared so again, else written up to the last space that shows.
+tmux 3.2a pads joined lines with spaces, so there a row ends where only spaces that look as none are left, and one that wrapped with spaces only, e.g. a line ending in a space just past a row, counts as wrapped only after a row full of text.
+A capture carries colours from one row to the next, so the stream starts each row with those it carries, and ends it with none, as a line feed that scrolls fills the new row with the background set.
+tmux marks line drawing in a capture by shifting to G1, so the Screen makes G1 draw lines.
+A cursor past the last cell, waiting to wrap, is so again by its row written once more; with origin mode, its row counts from the scroll region.
 tmux answers each command of a line in a block of its own; the output before the last of those blocks is in the capture, that after it is not, so the stream cuts there, by the position in what it reads.
 The colours the program set last, at the cursor, are not in it, as tmux gives no format for them: the text the program writes next in them shows without them, mostly a line, until it sets colours again.
+Nor are, for the same reason, line drawing left on, the cursor a program saved (`ESC 7`, but for the one the alternate screen saves), tab stops it set, and before tmux 3.8 bracketed paste and the shape of the cursor: programs mostly set them again before they use them, e.g. a shell at each prompt.
 The stream ends a block of reply only with the `%end` or `%error` of the time and number of its `%begin`, as a program can print a line like those, which a capture then holds.
 
 Keys go by `send-keys -H`, at most 256 bytes a command: it passes every byte as it is, with each version and keyboard mode.
@@ -135,17 +141,22 @@ The stream says when the size of the pane changes (`%layout-change`), as its out
 
 The stream reads tmux at once, whatever its reader does, so the program never waits for it, and tmux never holds output for it.
 While the reader takes no events, e.g. a phone on a slow network, the stream holds up to 1 MiB of output; past that, it drops what it holds, and any that comes, and says so; once asked, it gives a new Screen, which shows all again, with the history.
+It holds at least twice the size of the last Screen, which with a long history is more than 1 MiB: dropping must save more than the new Screen costs, or a reader that always lags would get one Screen after the other.
+A new Screen replaces all the stream holds but an end, as it shows all.
 tmux has flow control of its own for clients in control mode, but neither way fits.
 A client that stops reading makes tmux hold its output without bound, while another client, e.g. the CLI, takes the output of the same pane; with `pause-after`, tmux pauses the pane for a client whose output it held for longer, dropping it, also for a client alone, depending on timing, and tmux 3.8 at times without telling it (`%pause`).
 
 tmux answers the queries of programs itself, e.g. which terminal it is or where the cursor is, also while no client is attached; they reach the stream too, so the terminal emulator must not answer them again.
 For the colours a program may ask for, the stream gives tmux those of the terminal emulator, from tmux 3.5 as those of its client (`refresh-client -r`).
 Before, as the style of the pane (`window-style`), which a CLI attached beside shows too, until the last client in control mode detaches; without it, tmux 3.4 answers black, and 3.2a and 3.3a do not answer.
+Each stream, once detached, unsets the style, by a command of its own, unless another client in control mode still shows the pane; so of two closing at once, the last to detach does.
 A style left by a Daemon that ended without closing its streams, e.g. killed, stays, until a stream of the pane closes again.
 A program gets one answer, so a stream and a CLI attached at once, or two streams, cannot both have their own colours; the stream that gave them last sets them.
 
 A program that ends, its pane kept, is told by a subscription to the window of the pane (`refresh-client -B`), within a second: since tmux 3.3, a subscription to the pane itself skips a dead one.
+It reads the pane by its ID among those of the window (`#{P:…}`), as a subscription to a window reads its active pane, e.g. one split off by hand.
 The events end once the session is gone, e.g. its shell exited or it was killed, or its server: tmux then detaches the client (`%exit`), never switching it to another session.
+They end too once the pane is, e.g. killed by hand beside another split off, so that a new stream shows the session again, and once the stream fails to read what tmux sent, which detaches it.
 
 ### Versions
 

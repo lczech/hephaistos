@@ -32,7 +32,10 @@ from hephaistos.core.terminals.tmux_stream import (
     Reply,
     ending,
     layout_size,
+    plain,
+    rows_of,
     unescape,
+    wrapped,
 )
 
 
@@ -119,10 +122,97 @@ def test_ending_of_a_pane() -> None:
     assert ending("1", "1", "", "", "") == Ending(status=None, signal=None, at=None)  # tmux 3.2a
 
 
+def test_rows_start_with_the_colours_carried_from_the_row_before() -> None:
+    rows = rows_of([b"\x1b[1m\x1b[42mgreen", b"still", b"\x1b[22m\x1b[49mplain", b"end"])
+    assert rows == [
+        b"\x1b[1m\x1b[42mgreen\x1b[0m",
+        b"\x1b[0;1;42mstill\x1b[0m",
+        b"\x1b[0;1;42m\x1b[22m\x1b[49mplain\x1b[0m",
+        b"end\x1b[0m",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("codes", "carried"),
+    [
+        (b"\x1b[38;5;123;48;2;1;2;3m", b"38;5;123;48;2;1;2;3"),
+        (b"\x1b[38:2::1:2:3m\x1b[58:5:9m", b"38:2::1:2:3;58:5:9"),
+        (b"\x1b[31;1;2m\x1b[22;39m", b""),
+        (b"\x1b[4:3m\x1b[7;53m\x1b[27;55m", b"4:3"),
+        (b"\x1b[4m\x1b[4:0m\x1b[9m", b"9"),
+        (b"\x1b[1;91;104m\x1b[m", b""),
+        (b"\x1b[21m", b"4:2"),
+    ],
+)
+def test_the_colours_carried_are_those_the_codes_leave(codes: bytes, carried: bytes) -> None:
+    second = rows_of([codes, b"x"])[1]
+    assert second == (b"\x1b[0;" + carried + b"mx\x1b[0m" if carried else b"x\x1b[0m")
+
+
+@pytest.mark.parametrize(
+    ("joined", "rows", "wraps"),
+    [
+        (["abcdefgh", "next"], ["abcd", "efgh", "next"], [True, False, False]),
+        (["ab  cd", "x"], ["ab  ", "cd  ", "x   "], [True, False, False]),  # spaces at its end
+        (["abc日d"], ["abc ", "日d "], [True, False]),  # a wide character finds too little room
+        (["ab", "cd"], ["ab  ", "cd  "], [False, False]),
+        (["abcd ", "x"], ["abcd", "    ", "x   "], [True, False, False]),  # a space wrapped
+        (["", "abcdef", ""], ["    ", "abcd", "ef  ", "    "], [False, True, False, False]),
+    ],
+)
+def test_rows_wrap_where_the_joined_lines_go_on(
+    joined: list[str], rows: list[str], wraps: list[bool]
+) -> None:
+    assert wrapped(joined, rows)[0] == wraps
+
+
+def test_lines_padded_go_on_only_with_more_than_spaces() -> None:
+    joined, rows = ["ab      ", "cd      ", "abcd    x  "], ["ab  ", "cd  ", "abcd", "    ", "x   "]
+    assert wrapped(joined, rows, padded=True) == (
+        [False, False, True, True, False],  # its row of spaces goes on with "x"
+        [None, None, 4, 4, None],
+    )
+
+
+def test_the_text_of_a_row_ends_before_the_cells_cleared() -> None:
+    wraps, kept = wrapped(["abcdefg日", "ab", "x  "], ["abcd", "efg ", "日  ", "ab  ", "x   "])
+    assert wraps == [True, True, False, False, False]
+    assert kept == [4, 3, 1, 2, 3]  # the cell a wide character left is cleared, spaces written not
+
+
+def test_a_row_ends_after_its_text_cleared_on_in_its_background() -> None:
+    lines = [b"ab  ", b"\x1b[44mcd  ", b"ef  ", b"\x1b[0m\x1b[7mgh  ", b"\x1b[0mij\x1b[42m  "]
+    assert rows_of(lines, [2, 2, 4, 2, 2]) == [
+        b"ab\x1b[0m",
+        b"\x1b[44mcd\x1b[K\x1b[0m",
+        b"\x1b[0;44mef  \x1b[0m",
+        b"\x1b[0;44m\x1b[0m\x1b[7mgh  \x1b[0m",  # spaces in reverse show, so are written
+        b"\x1b[0;7m\x1b[0mij\x1b[42m\x1b[K\x1b[0m",
+    ]
+
+
+def test_cells_cleared_in_more_than_one_background_are_written() -> None:
+    lines = [b"\x1b[42m \x1b[49m   ", b"ab\x1b[44m  \x1b[42m  "]
+    assert rows_of(lines, [0, 2]) == [
+        b"\x1b[42m \x1b[49m\x1b[0m",
+        b"ab\x1b[44m  \x1b[42m  \x1b[0m",
+    ]
+
+
+def test_without_text_kept_a_row_ends_where_its_spaces_look_as_none() -> None:
+    lines = [b"ab  ", b"\x1b[44mcd  ", b"\x1b[0mef  "]
+    assert rows_of(lines) == [b"ab\x1b[0m", b"\x1b[44mcd  \x1b[0m", b"\x1b[0;44m\x1b[0mef\x1b[0m"]
+
+
+def test_the_text_of_a_row_is_without_its_codes() -> None:
+    row = b"\x1b[1;31mred\x1b[0m \x0eqq\x0f \x1b]8;;https://x\x1b\\link\x1b]8;;\x07 \xe6\x97\xa5"
+    assert plain(row) == "red qq link 日"
+
+
 def known(pane: bytes) -> PaneState:
-    """The state as after a first Screen showed `pane` at 80x24."""
+    """The state as after a first Screen showed `pane` at 80x24, in the window @0."""
     state = PaneState()
-    state.pane, state.size = pane, (80, 24)
+    state.pane, state.window, state.size = pane, b"@0", (80, 24)
     return state
 
 
@@ -131,7 +221,17 @@ def test_a_layout_change_resizes_once() -> None:
     line = b"%layout-change @0 a87d,100x30,0,0,0 a87d,100x30,0,0,0 *"
     assert state.notice(line) == [Resized(100, 30)]
     assert state.notice(line) == []
-    assert state.notice(b"%layout-change @0 a87d,100x30,0,0,7 x *") == []  # another pane
+    assert state.notice(b"%layout-change @1 a87d,90x30,0,0,7 x *") == []  # another window
+    assert not state.gone
+
+
+def test_a_layout_without_the_pane_says_it_is_gone() -> None:
+    state = known(b"%0")
+    split = b"%layout-change @0 1d2c,80x24,0,0{40x24,0,0,0,39x24,41,0,1} x *"
+    assert state.notice(split) == [Resized(40, 24)]
+    assert not state.gone
+    assert state.notice(b"%layout-change @0 a87d,80x24,0,0,1 x *") == []  # only the other
+    assert state.gone
 
 
 def test_output_of_other_panes_and_during_a_capture_is_dropped() -> None:
@@ -256,12 +356,38 @@ def test_past_its_limit_a_backlog_drops_output_until_resumed() -> None:
     backlog.put(Screen(b"again", 100, 40))
     backlog.put(Output(b"after"))
     backlog.end()
-    assert taken(backlog) == [
-        Screen(b"s", 80, 24),
-        Dropped(),
-        ended,
-        Screen(b"again", 100, 40),
-        Output(b"after"),
+    assert taken(backlog) == [Screen(b"again", 100, 40), ended, Output(b"after")]
+
+
+def test_a_screen_replaces_all_a_backlog_holds_but_an_end() -> None:
+    backlog = Backlog(10)
+    ended = Ended(Ending(status=0, signal=None, at=None))
+    for event in (Screen(b"s", 80, 24), Output(b"12"), Resized(90, 30), Dropped(), ended):
+        backlog.put(event)
+    backlog.put(Screen(b"again", 90, 30))
+    backlog.end()
+    assert taken(backlog) == [Screen(b"again", 90, 30), ended]
+
+
+def test_a_backlog_holds_at_least_twice_the_last_screen() -> None:
+    async def scenario() -> list[list[Event | None]]:
+        backlog, taken = Backlog(10), list[list[Event | None]]()
+        backlog.put(Screen(b"s" * 20, 80, 24))
+        backlog.put(Output(b"x" * 40))  # fits: twice the Screen
+        taken.append([await backlog.take(), await backlog.take()])
+        backlog.put(Output(b"x" * 41))  # past it
+        taken.append([await backlog.take()])
+        backlog.resume()
+        backlog.put(Screen(b"s", 80, 24))  # smaller: the least again
+        backlog.put(Output(b"z" * 11))
+        backlog.end()
+        taken.append([*await until_end(backlog)])
+        return taken
+
+    assert asyncio.run(scenario()) == [
+        [Screen(b"s" * 20, 80, 24), Output(b"x" * 40)],
+        [Dropped()],
+        [Screen(b"s", 80, 24), Dropped()],
     ]
 
 

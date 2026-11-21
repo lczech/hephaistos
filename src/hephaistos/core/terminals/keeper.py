@@ -66,7 +66,9 @@ class Screen:
     """All a session shows: what takes a fresh terminal of `columns` by `rows` to its state.
 
     Its history, screen, cursor and modes; the colours its program set last, at the cursor,
-    are not in it, so the text it writes next in them shows without them until it sets some.
+    are not in it, so the text it writes next in them shows without them until it sets some;
+    nor, with tmux, line drawing left on, a cursor saved, tab stops, and before tmux 3.8
+    bracketed paste and the shape of the cursor.
     """
 
     data: bytes
@@ -113,7 +115,11 @@ class Stream(Protocol):
     """
 
     def events(self) -> AsyncIterator[Event]:
-        """The events, a Screen first; they end with the session or its Keeper, or on `close`."""
+        """The events, a Screen first; they end with the session or its Keeper, or on `close`.
+
+        With tmux, they end too once the pane shown is gone, while the session lives on, e.g.
+        killed by hand beside another split off: a new stream shows the session again.
+        """
         ...
 
     def keys(self, data: bytes) -> None:
