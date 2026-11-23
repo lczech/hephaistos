@@ -23,14 +23,25 @@ interface Result {
  * errors, e.g. each time the window gains focus.
  */
 export function useKeptError(result: Result, query: unknown): Error | null {
-  const asked = JSON.stringify(query) ?? "";
-  const [kept, setKept] = useState<{ asked: string; error: Error } | null>(null);
-  if (result.error !== null && (kept?.error !== result.error || kept.asked !== asked)) {
-    setKept({ asked, error: result.error });
+  return useKeptErrors([result], [query])[0] ?? null;
+}
+
+/** The error of each of these queries, asked for together, kept as `useKeptError` keeps one. */
+export function useKeptErrors(results: Result[], queries: unknown[]): (Error | null)[] {
+  const asked = queries.map((query) => JSON.stringify(query) ?? "");
+  const [kept, setKept] = useState<ReadonlyMap<string, Error>>(() => new Map());
+  const failed = results.flatMap((result, index) =>
+    result.error === null ? [] : [[asked[index] ?? "", result.error] as const],
+  );
+  if (failed.some(([key, error]) => kept.get(key) !== error)) {
+    // Those of the queries asked for now: one no longer asked for is forgotten.
+    setKept(new Map([...[...kept].filter(([key]) => asked.includes(key)), ...failed]));
   }
-  if (result.error !== null) return result.error;
-  const empty = result.data === undefined || result.isPlaceholderData;
-  return result.isFetching && empty && kept?.asked === asked ? kept.error : null;
+  return results.map((result, index) => {
+    if (result.error !== null) return result.error;
+    const empty = result.data === undefined || result.isPlaceholderData;
+    return result.isFetching && empty ? (kept.get(asked[index] ?? "") ?? null) : null;
+  });
 }
 
 /** Whether an error says the Checkout is gone: removed, or its Clone unregistered. */

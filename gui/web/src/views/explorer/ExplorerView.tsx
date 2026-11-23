@@ -25,6 +25,7 @@ import { FoldersFolded } from "../../drawnIcons";
 import { keptAtom } from "../../kept";
 import { useNow } from "../../useNow";
 import { paramValues, withParam } from "../address";
+import { useKeptErrors } from "../CheckoutError";
 import { checkoutState } from "../checkout";
 import { ChangesLinks } from "../comparison/ChangesLinks";
 import { findOf, NOTHING_TYPED, withFind } from "../find";
@@ -249,19 +250,21 @@ export function ExplorerView({
 
   // The folders asked for: those the rows asked for, once the answers before show them.
   const [wanted, setWanted] = useState<string[]>([]);
-  const answers = useFilesOf(wanted.map((path) => ({ path })));
+  const named = wanted.map((path) => ({ path }));
+  const answers = useFilesOf(named);
+  const failures = useKeptErrors(answers, named); // also while asked again
   const details = useFilesOf(wanted.map((path) => ({ path, fields })));
   const loaded = new Map<string, Loaded<FileEntry>>(
     wanted.map((path, index) => {
       const answer = details[index]?.data ?? answers[index]?.data;
       if (answer) return [path, { items: answer.entries, count: answer.count }];
-      const failed = answers[index]?.error;
+      const failed = failures[index];
       return [path, failed ? { error: failed.message } : undefined];
     }),
   );
   const denied = new Set(
     wanted.filter((_, index) => {
-      const failed = answers[index]?.error;
+      const failed = failures[index];
       return failed instanceof ApiError && failed.status === 403;
     }),
   );
