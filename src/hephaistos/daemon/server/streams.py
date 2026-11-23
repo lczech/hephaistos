@@ -23,6 +23,7 @@ from typing import Any, Literal, TypedDict, cast
 
 import anyio
 from fastapi import WebSocket, WebSocketDisconnect
+from starlette.types import Message as AsgiMessage
 
 from hephaistos.core.db.sessions import read_session
 from hephaistos.core.observers import terminals as observer
@@ -40,6 +41,7 @@ from hephaistos.core.terminals.keeper import (
     Stream,
 )
 from hephaistos.core.terminals.tmux import TmuxKeeper
+from hephaistos.core.terminals.tmux_stream import TmuxStream
 from hephaistos.core.utils import logs
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
@@ -57,6 +59,10 @@ MAX_CELLS = 1000
 CELLS = range(MIN_CELLS, MAX_CELLS + 1)
 #: Bytes a WebSocket close reason may take: a control frame holds 125, 2 of them for the code.
 REASON_BYTES = 123
+#: Messages of a client held while its stream starts, e.g. its colours, sent before the first
+#: Screen; past them, the Server reads no more until the stream started, which takes at most
+#: `tmux_stream.FIRST_TIMEOUT`.
+EARLY = 64
 
 #: Close codes, beside those of live connections: the Terminal is still there, so the client
 #: connects again, e.g. once its pane was killed by hand beside another, or the Daemon stops.
@@ -229,18 +235,9 @@ class Streams:
         keeper = TmuxKeeper.from_settings(self._paths)
         found = await asyncio.to_thread(_find, self._paths, keeper, terminal_id)
         if isinstance(found, Session):
-            shown = False
-            try:
-                async with keeper.stream(found, size) as stream:
-                    shown = True
-                    self._open = {each for each in self._open if not each.detached}
-                    self._open.add(stream)
-                    left = await self._pump(websocket, stream, token)
-                self._open.discard(stream)  # closed: not when cancelled, so `stop` waits for it
-                if left:
-                    return
-            except NoSuchSessionError:
-                pass  # gone meanwhile: found so below
+            shown, left = await self._pump(websocket, keeper.stream(found, size), token)
+            if left:
+                return
             found = await asyncio.to_thread(_find, self._paths, keeper, terminal_id)
             if isinstance(found, Session) and not shown:  # there, but it cannot be shown
                 raise HephaistosError("tmux could not show the terminal; see the log")
@@ -251,13 +248,38 @@ class Streams:
                 await _send(websocket, StreamGoneJson(gone=found))
                 await websocket.close()
 
-    async def _pump(self, websocket: WebSocket, stream: Stream, token: str) -> bool:
-        """Passes events to the client and what it sends to the stream, until either ends.
+    async def _pump(
+        self, websocket: WebSocket, stream: TmuxStream, token: str
+    ) -> tuple[bool, bool]:
+        """Starts a stream, then passes on events and what the client sends, until either ends.
 
-        Whether the client left, or was closed, rather than the events ended.
+        Whether it started, and whether the client left, or was closed, rather than the events
+        ended, or the session was gone as it started. It receives and checks the token from the
+        start, so that a client that leaves while the stream starts, or a renewed token, ends
+        that too; what the client sends meanwhile waits for it (`Inbox`). A failure to start
+        other than the session gone, e.g. tmux not answering, raises KeeperError.
         """
-        flow = Flow(stream)
+        inbox = Inbox()
+        shown = False
         left = True
+        failure: HephaistosError | None = None
+        # From before it starts, so that `stop` waits for its client, also once cancelled.
+        self._open = {each for each in self._open if not each.detached}
+        self._open.add(stream)
+
+        async def show() -> None:
+            nonlocal shown, failure
+            try:
+                async with stream:
+                    shown = True
+                    flow = Flow(stream)
+                    await inbox.start(stream, flow)
+                    await _send_events(websocket, stream, flow)
+            except NoSuchSessionError:
+                pass  # gone meanwhile: found so after
+            except HephaistosError as error:
+                failure = error
+
         async with anyio.create_task_group() as group:
 
             async def until_done(work: Coroutine[Any, Any, None], *, events: bool) -> None:
@@ -268,11 +290,14 @@ class Streams:
                     left = left and not events
                 group.cancel_scope.cancel()
 
-            events = _send_events(websocket, stream, flow)
-            group.start_soon(partial(until_done, events=True), events)
-            group.start_soon(partial(until_done, events=False), _receive(websocket, stream, flow))
+            group.start_soon(partial(until_done, events=True), show())
+            group.start_soon(partial(until_done, events=False), _receive(websocket, inbox))
             group.start_soon(partial(until_done, events=False), self._while_token(websocket, token))
-        return left
+        await stream.close()  # what its context began, cancelled with the others
+        self._open.discard(stream)  # closed: not when cancelled, so `stop` waits for it
+        if failure is not None:
+            raise failure
+        return shown, left
 
     async def _while_token(self, websocket: WebSocket, token: str) -> None:
         """Returns once the token was renewed, after closing the connection, as live ones are.
@@ -381,16 +406,51 @@ async def _send_events(websocket: WebSocket, stream: Stream, flow: Flow) -> None
                 await _send(websocket, StreamEndedJson(ended=ended))
 
 
-async def _receive(websocket: WebSocket, stream: Stream, flow: Flow) -> None:
-    """Passes what the client sends to the stream, until it leaves."""
+class Inbox:
+    """What a client sends, held while its stream starts, then passed to it in order."""
+
+    def __init__(self) -> None:
+        """Nothing held, and no stream yet."""
+        self._held: list[AsgiMessage] = []
+        self._to: tuple[Stream, Flow] | None = None
+        self._started = asyncio.Event()
+
+    async def put(self, message: AsgiMessage) -> None:
+        """Passes a message to the stream once started; till then, holds up to `EARLY`.
+
+        Past them, it waits for the stream: so does what receives them.
+        """
+        if self._to is not None and not self._held:
+            await _pass(message, *self._to)
+            return
+        self._held.append(message)  # passed by `start`, which is passing those before
+        if len(self._held) >= EARLY:
+            await self._started.wait()
+
+    async def start(self, stream: Stream, flow: Flow) -> None:
+        """The stream started: passes it what was held, in order; then `put` passes each."""
+        self._to = (stream, flow)
+        while self._held:
+            await _pass(self._held[0], stream, flow)
+            self._held.pop(0)
+        self._started.set()
+
+
+async def _receive(websocket: WebSocket, inbox: Inbox) -> None:
+    """Passes what the client sends to the stream, through `inbox`, until it leaves."""
     while True:
         message = await websocket.receive()
         if message["type"] == "websocket.disconnect":
             return
-        if (data := message.get("bytes")) is not None:
-            await stream.keys(data)  # waits while tmux is behind, so the client does too
-        elif (text := message.get("text")) is not None:
-            _take(text, stream, flow)
+        await inbox.put(message)
+
+
+async def _pass(message: AsgiMessage, stream: Stream, flow: Flow) -> None:
+    """Acts on a message of the client: keys, or JSON."""
+    if (data := message.get("bytes")) is not None:
+        await stream.keys(data)  # waits while tmux is behind, so the client does too
+    elif (text := message.get("text")) is not None:
+        _take(text, stream, flow)
 
 
 def _take(text: str, stream: Stream, flow: Flow) -> None:

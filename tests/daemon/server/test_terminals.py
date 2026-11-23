@@ -8,6 +8,7 @@ import logging
 import os
 import signal
 import subprocess
+import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -16,7 +17,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
-from starlette.websockets import WebSocketDisconnect
+from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from hephaistos.core import config
 from hephaistos.core.db.sessions import write_session
@@ -24,14 +25,20 @@ from hephaistos.core.observers import terminals as observer
 from hephaistos.core.registry import machines
 from hephaistos.core.terminals import actions as terminal_actions
 from hephaistos.core.terminals import tmux_stream
-from hephaistos.core.terminals.keeper import KeeperError, NameTakenError, NoSuchSessionError
+from hephaistos.core.terminals.keeper import (
+    KeeperError,
+    NameTakenError,
+    NoSuchSessionError,
+    Session,
+)
 from hephaistos.core.terminals.tmux import MissingError, TmuxKeeper
+from hephaistos.core.terminals.tmux_stream import TmuxStream
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon.server import streams, token
 from hephaistos.daemon.server.app import create_app
-from hephaistos.daemon.server.guard import Counts
-from support import FakeWatcher, eventually, kill_nothing
+from hephaistos.daemon.server.guard import Counts, Guard
+from support import FakeWatcher, eventually, kill_nothing, running, silent_client
 
 pytestmark = pytest.mark.tmux
 
@@ -444,6 +451,116 @@ def test_a_stream_closes_once_the_token_is_renewed(
         with pytest.raises(WebSocketDisconnect) as closed:
             until(socket, "never")
         assert closed.value.code == streams.REFUSED
+
+
+@pytest.fixture
+def silent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Streams whose client never answers, e.g. as their tmux server is stopped; the file that
+    names the process of the last, once it runs."""
+    real, pid_file = TmuxKeeper.stream, tmp_path / "pid"
+
+    def stream(keeper: TmuxKeeper, session: Session, size: tuple[int, int]) -> TmuxStream:
+        found = real(keeper, session, size)
+        found.command = silent_client(pid_file)
+        return found
+
+    monkeypatch.setattr(TmuxKeeper, "stream", stream)
+    monkeypatch.setattr(tmux_stream, "CLOSE_TIMEOUT", 0.3)
+    return pid_file
+
+
+def test_a_stream_whose_first_screen_never_comes_fails(
+    client: TestClient, paths: Paths, tmp_path: Path, silent: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Within `tmux_stream.FIRST_TIMEOUT`, its client ended."""
+    monkeypatch.setattr(tmux_stream, "FIRST_TIMEOUT", 0.5)
+    terminal = created(client, tmp_path, name="api", command=["sleep", "600"])
+    with connect(client, terminal["id"]) as socket:
+        opened(socket, paths)
+        start = time.monotonic()
+        with pytest.raises(WebSocketDisconnect) as closed:
+            received(socket)
+        took = time.monotonic() - start
+    assert closed.value.code == streams.FAILED
+    assert closed.value.reason == "tmux did not show terminal api within 0.5 s"
+    assert took < 0.5 + 0.3 + 2.0
+    assert not running(silent)
+
+
+def test_a_client_that_leaves_before_the_first_screen_leaves_nothing(
+    paths: Paths, tmp_path: Path, silent: Path
+) -> None:
+    """Its stream ends as it leaves, long before `tmux_stream.FIRST_TIMEOUT`, its client ended.
+
+    Served as uvicorn serves it: a client that leaves is a message, and its handler is not
+    cancelled, as the test client would cancel it.
+    """
+    terminal = terminal_actions.create(paths, tmp_path, name="api", command=["sleep", "600"])
+    scope = {
+        "type": "websocket",
+        "path": f"/api/terminals/{terminal.id}/stream",
+        "headers": [(b"host", b"127.0.0.1:8264"), (b"origin", ORIGIN.encode())],
+        "client": ("127.0.0.1", 50000),
+        "server": ("127.0.0.1", 8264),
+        "scheme": "ws",
+        "query_string": b"",
+        "root_path": "",
+        "subprotocols": [],
+    }
+
+    async def scenario() -> float:
+        shown = streams.Streams(paths, Guard(paths, Counts()))
+        received: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        first = {"token": token.token(paths), "columns": 80, "rows": 24}
+        received.put_nowait({"type": "websocket.connect"})
+        received.put_nowait({"type": "websocket.receive", "text": json.dumps(first)})
+        colours = {"colours": {"foreground": "#d0d0d0", "background": "#1e2024"}}
+        received.put_nowait({"type": "websocket.receive", "text": json.dumps(colours)})
+
+        async def send(_: object) -> None:
+            pass
+
+        socket = WebSocket(scope, received.get, send)
+        serving = asyncio.create_task(shown.serve(socket, terminal.id))
+        await asyncio.to_thread(eventually, silent.exists)
+        start = asyncio.get_running_loop().time()
+        received.put_nowait({"type": "websocket.disconnect", "code": 1001})
+        await asyncio.wait_for(serving, tmux_stream.FIRST_TIMEOUT)
+        took = asyncio.get_running_loop().time() - start
+        assert not running(silent)  # ended before the handler returned
+        await shown.stop()
+        return took
+
+    # The client ignores the end of its input, so it ends by SIGTERM, after `CLOSE_TIMEOUT`.
+    assert asyncio.run(scenario()) < 0.3 + 2.0
+
+
+def test_a_stream_closes_once_the_token_is_renewed_before_its_first_screen(
+    client: TestClient, paths: Paths, tmp_path: Path, silent: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(streams, "INTERVAL", 0.05)
+    terminal = created(client, tmp_path, command=["sleep", "600"])
+    with connect(client, terminal["id"]) as socket:
+        opened(socket, paths)
+        eventually(silent.exists)
+        token.renew(paths)
+        with pytest.raises(WebSocketDisconnect) as closed:
+            received(socket)
+        assert closed.value.code == streams.REFUSED
+    eventually(lambda: not running(silent))
+
+
+def test_what_a_client_sends_before_the_first_screen_reaches_the_terminal(
+    client: TestClient, paths: Paths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Held while its stream starts, then passed on in order."""
+    monkeypatch.setattr(streams, "EARLY", 2)  # the third waits for the stream
+    terminal = created(client, tmp_path, name="sh")
+    with connect(client, terminal["id"]) as socket:
+        opened(socket, paths)
+        for part in (b"echo ", b"ear", b"l''y", b"\r"):
+            socket.send_bytes(part)
+        until(socket, b"early")
 
 
 def test_a_stream_passes_over_messages_it_cannot_read(
