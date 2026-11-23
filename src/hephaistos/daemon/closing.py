@@ -1,5 +1,7 @@
 """What is left of the Terminals that close: looked at each second while any does, else never.
 
+So is what is left of one whose session went with its server, e.g. a program that ignored SIGHUP.
+
 A Terminal whose session closed while processes of it run on, e.g. one that ignores SIGHUP, is
 closing until none is left. The Daemon looks each second, so that a program that ends after 3 s or
 3 min ends its Terminal within about a second, and a GUI hears of it by its live hints, as of any

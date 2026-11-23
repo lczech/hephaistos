@@ -1,4 +1,5 @@
 import contextlib
+import dataclasses
 import json
 import os
 import re
@@ -18,6 +19,7 @@ from typer.testing import CliRunner
 from hephaistos.cli import terminal as terminal_cli
 from hephaistos.cli import tty
 from hephaistos.cli.main import app
+from hephaistos.core import config
 from hephaistos.core.db.sessions import write_session
 from hephaistos.core.observers import terminals as observer
 from hephaistos.core.observers.terminals import Result
@@ -829,6 +831,36 @@ def test_close_names_what_is_still_running(tmp_path: Path, monkeypatch: pytest.M
                 "terminal api is closing, and python3 is still running in it, which could not be"
                 " killed"
             )
+        assert ok("kill", "api") == ["Killed terminal api"]
+        assert len(ok("list")) == 1
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(found, signal.SIGKILL)
+
+
+def test_a_lost_one_says_what_is_still_running(keeper: TmuxKeeper, tmp_path: Path) -> None:
+    """What ignored SIGHUP as its server ended: `close` leaves it closing, `kill` ends it."""
+    shown_at_once = dataclasses.replace(config.DEFAULTS.terminals, kill_after_seconds=0)
+    config.activate(dataclasses.replace(config.DEFAULTS, terminals=shown_at_once))
+    stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
+    ok("create", "-n", "api", "-d", str(tmp_path), "--", "python3", "-c", stubborn)
+
+    def pid() -> int | None:
+        return json.loads("\n".join(ok("show", "api", "--json")))["program_pid"]
+
+    found = eventually(pid)
+    assert found is not None
+    try:
+        kill_server(keeper)
+        shown = fields_of(ok("show", "api"))
+        assert shown["status"] == "lost (tmux server ended; python3 is still running)"
+        assert shown["next"] == (
+            "`hephaistos terminal attach api` restores it, as a new shell;"
+            " `hephaistos terminal kill api` kills what still runs of it, and removes it"
+        )
+        said = "Closed lost terminal api; python3 is still running in it;"
+        assert ok("close", "api") == [f"{said} `hephaistos terminal kill api` kills it"]
+        assert ok("list")[1].split()[1:3] == ["closing", "(python3"]
         assert ok("kill", "api") == ["Killed terminal api"]
         assert len(ok("list")) == 1
     finally:

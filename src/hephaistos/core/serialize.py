@@ -213,6 +213,7 @@ class TerminalJson(TypedDict):
     lost_because: str | None
     # While closing, as processes of it are left after its session closed: when it closed; once
     # `terminals.kill_after_seconds` passed since, the programs still running, which a kill ends.
+    # Once its session is gone, e.g. lost as its server ended: the programs left of it, at once.
     closed_at: str | None
     still_running: list[str]
     observed_at: str

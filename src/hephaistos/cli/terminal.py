@@ -77,16 +77,19 @@ def _status_text(state: TerminalState) -> str:
     """Its status, with how an ended one ended or why a lost one went.
 
     E.g. `ended (finished)`, `ended (status 1)`, `ended (signal 9, SIGKILL)`, `ended (status 1,
-    screen gone)`, `lost (machine restarted)`, `closing (python3 is still running)`.
+    screen gone)`, `lost (machine restarted)`, `closing (python3 is still running)`, `lost
+    (tmux server ended; python3 is still running)`.
     """
-    if state.status is terminals.TerminalStatus.CLOSING and state.still_running:
-        return f"closing ({terminals.still_running_text(state.still_running)})"
+    left = terminals.still_running_text(state.still_running) if state.still_running else ""
+    if state.status is terminals.TerminalStatus.CLOSING and left:
+        return f"closing ({left})"
     if state.status is terminals.TerminalStatus.LOST and state.lost_because is not None:
-        return f"lost ({terminals.LOST_TEXTS[state.lost_because].removeprefix('the ')})"
+        why = terminals.LOST_TEXTS[state.lost_because].removeprefix("the ")
+        return f"lost ({why}{f'; {left}' if left else ''})"
     if state.status is not terminals.TerminalStatus.ENDED:
         return state.status.value
     gone = ", screen gone" if state.session_gone else ""
-    return f"ended ({terminals.ending_brief(state)}{gone})"
+    return f"ended ({terminals.ending_brief(state)}{gone}{f'; {left}' if left else ''})"
 
 
 def _attach_text(state: TerminalState) -> str:
@@ -248,16 +251,22 @@ def show(
 
 def _next_fields(state: TerminalState) -> list[tuple[str, str]]:
     """What the user can do with one whose session is gone, which needs them to act."""
-    attach, close = (
-        shlex.join(["hephaistos", "terminal", verb, state.name]) for verb in ("attach", "close")
+    attach, close, kill = (
+        shlex.join(["hephaistos", "terminal", verb, state.name])
+        for verb in ("attach", "close", "kill")
+    )
+    # What is left of one gone with its server, e.g. a program that ignored SIGHUP.
+    removes = (
+        f"`{kill}` kills what still runs of it, and removes it"
+        if state.still_running
+        else f"`{close}` removes it"
     )
     if state.status is terminals.TerminalStatus.LOST:
-        return [("next", f"`{attach}` restores it, as a new shell; `{close}` removes it")]
+        return [("next", f"`{attach}` restores it, as a new shell; {removes}")]
     if state.status is terminals.TerminalStatus.CLOSING:
-        kill = shlex.join(["hephaistos", "terminal", "kill", state.name])
         return [("next", f"`{kill}` kills what still runs in it")]
     if state.session_gone:
-        return [("next", f"`{close}` removes it")]
+        return [("next", removes)]
     return []
 
 
@@ -316,7 +325,7 @@ def _closed(name: str, *, force: bool) -> None:
             raise typer.Abort from None
         closed = actions.close(paths, name if refused is None else refused, wait=wait)
     was = closed.was
-    if was.session_gone:
+    if was.session_gone and closed.closing is None:
         done = "Removed"
     elif force and was.status in {terminals.TerminalStatus.OPEN, terminals.TerminalStatus.CLOSING}:
         done = "Killed"
@@ -340,7 +349,8 @@ def close(name: NameArgument) -> None:
     """Close a terminal, as a terminal emulator closes a tab: what runs in it gets SIGHUP.
 
     An ended one closes with its last screen, as Ctrl+D in it does; a lost one is removed. What
-    ignores SIGHUP runs on: the terminal is closing until it ends, or is killed.
+    ignores SIGHUP runs on: the terminal is closing until it ends, or is killed; so is a lost
+    one, while what ignored SIGHUP as its tmux server ended runs on.
     """
     _closed(name, force=False)
 

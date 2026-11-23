@@ -81,25 +81,24 @@ def _kill_after() -> timedelta:
 
 
 def _left(
-    keeper: Keeper,
-    stored: list[TerminalState],
-    listing: Listing,
-    *,
-    running: bool,
-    boot: str,
+    keeper: Keeper, stored: list[TerminalState], listing: Listing, *, boot: str
 ) -> dict[uuid.UUID, list[str]]:
-    """What is left of each Terminal whose session closed, or that closes already.
+    """What is left of each Terminal not listed in the same boot, or that closes already.
 
-    Those not listed whose server runs in the same boot, as their session closed; once lost, or
-    gone with their server, nothing is looked for, as nothing of them is expected to be left.
+    Those whose session closed, or went with their server, e.g. a program that ignored SIGHUP
+    as the server ended; of one whose session was gone already, e.g. lost, only while programs
+    of it are left, as none joins them then. After a reboot, nothing of them is expected to be
+    left, so nothing is looked for.
     """
     listed = {session.terminal_id for session in listing.sessions} | listing.unreadable
     return {
         terminal.id: keeper.left(terminal.id, scoped=terminal.scoped)
         for terminal in stored
         if terminal.id not in listed
-        and not terminal.session_gone
-        and (terminal.status is TerminalStatus.CLOSING or (running and terminal.boot_id == boot))
+        and (
+            terminal.status is TerminalStatus.CLOSING
+            or (terminal.boot_id == boot and (not terminal.session_gone or terminal.still_running))
+        )
     }
 
 
@@ -117,7 +116,8 @@ def observe(
     when a close was asked for, by the ID of each Terminal this process closes.
 
     Each one whose session closed, but whose processes are left, e.g. one that ignores SIGHUP,
-    is closing, until none is.
+    is closing, until none is. One whose session went with its server in the same boot, e.g.
+    lost, keeps what is left of it (`still_running`), until none is.
 
     The Keeper runs outside any transaction. A Machine without a working Keeper, e.g. without
     tmux, and without Terminals is no news; with Terminals, it is logged and their rows stay as
@@ -133,7 +133,7 @@ def observe(
         listing = keeper.listing()
         running = bool(listing.sessions or listing.unreadable) or keeper.running()
         found = _adopted(keeper, listing.sessions, stored)
-        left = _left(keeper, stored, listing, running=running, boot=boot)
+        left = _left(keeper, stored, listing, boot=boot)
     except KeeperError as error:
         if not stored:
             log.debug("no terminals observed: %s", error)
@@ -155,22 +155,23 @@ def observe(
 
 
 def observe_closing(paths: Paths, keeper: Keeper) -> bool:
-    """Looks at what is left of the Terminals that close; returns whether any still closes.
+    """Looks at what is left of the Terminals `looked_at`; returns whether any still is.
 
+    Those that close, and those whose session is gone with programs left, e.g. lost.
     Without a listing of the Keeper, as none of them has a session: cheap enough for each second.
-    Writes only what changed, so that a GUI hears of nothing else: one that closes, or whose
-    programs show once `terminals.kill_after_seconds` passed. One that another process wrote
-    meanwhile still closes, until looked at again. Raises KeeperError where what is left of one
-    cannot be told, writing nothing.
+    Writes only what changed, so that a GUI hears of nothing else: one that closes, one whose
+    programs show once `terminals.kill_after_seconds` passed, or one whose programs left changed.
+    One that another process wrote meanwhile is still looked at, until looked at again. Raises
+    KeeperError where what is left of one cannot be told, writing nothing.
     """
     with read_session(paths) as session:
         started = session.clock_value
-        closing = [t for t in state.on_this_machine(session) if t.status is TerminalStatus.CLOSING]
-    if not closing:
+        looked = [t for t in state.on_this_machine(session) if state.looked_at(t)]
+    if not looked:
         return False
-    left = {t.id: keeper.left(t.id, scoped=t.scoped) for t in closing}
+    left = {t.id: keeper.left(t.id, scoped=t.scoped) for t in looked}
     found = state.Closing(left, _kill_after())
-    if not any(state.closing_changes(t, found) for t in closing):
+    if not any(state.closing_changes(t, found) for t in looked):
         return True  # each as stored, with programs left
     with write_session(paths) as session:
         return state.update_closing(session, found, started)

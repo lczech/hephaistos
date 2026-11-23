@@ -979,6 +979,40 @@ def test_one_written_meanwhile_closes_still(set_up: Paths) -> None:
     assert stored(set_up) == {}
 
 
+def test_what_is_left_of_one_gone_with_its_server_shows_until_none_is(set_up: Paths) -> None:
+    """At once, as nothing ends it; lost or ended alike. The Daemon looks at it each second while
+    any is left; after a reboot, none is."""
+    api, build = new_id(), new_id()
+    update(set_up, session("api", api), session("build", build, ending=Ending(0, None, ENDED_AT)))
+    update_closing(set_up, left={api: ["python3"], build: ["sleep"]}, running=False)
+    assert {name: (t.status, t.still_running) for name, t in stored(set_up).items()} == {
+        "api": ("lost", ("python3",)),
+        "build": ("ended", ("sleep",)),
+    }
+    keeper = LeftKeeper({api: ["python3", "sh"]})
+    assert observe_closing(set_up, keeper)  # build ended meanwhile
+    assert stored(set_up)["api"].still_running == ("python3", "sh")
+    assert stored(set_up)["build"].still_running == ()
+    update_closing(set_up, left={}, running=False, boot="another")
+    assert stored(set_up)["api"].still_running == ()
+    assert statuses(set_up) == {"api": "lost", "build": "ended"}
+    assert not observe_closing(set_up, LeftKeeper({}))
+
+
+def test_closing_one_gone_makes_it_closing_since_it_was_found_gone(set_up: Paths) -> None:
+    api = new_id()
+    update(set_up, session("api", api))
+    update_closing(set_up, left={api: ["python3"]}, running=False)
+    lost = stored(set_up)["api"]
+    with write_session(set_up) as written:
+        terminals.close_gone(written, lost)
+    closing = stored(set_up)["api"]
+    assert (closing.status, closing.closed_at) == ("closing", lost.noticed_at)
+    assert (closing.noticed_at, closing.lost_because, closing.still_running) == (None, None, ())
+    update_closing(set_up, left={api: ["python3"]}, kill_after=timedelta(0))
+    assert stored(set_up)["api"].still_running == ("python3",)
+
+
 def test_a_closing_one_keeps_its_scope(set_up: Paths) -> None:
     """As last seen while it ran: once ended, a pane says none, but what it left runs there."""
     api = new_id()

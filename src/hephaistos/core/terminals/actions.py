@@ -432,7 +432,9 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
     closing, until none is left. With `force`, a closing one gets SIGKILL for what is left; what
     is left of it after `wait` raises NotKilledError, once stored.
     The row of one whose session is gone is removed, also of one whose session went meanwhile
-    with its server; one that closed meanwhile counts as closed. With `only_at_prompt`, one open
+    with its server, once nothing of it is left: what is, e.g. a program that ignored SIGHUP as
+    its server ended, `force` kills first; otherwise it is closing, as since its session went.
+    One that closed meanwhile counts as closed. With `only_at_prompt`, one open
     that is not at its prompt, as the Keeper finds it right before ending it, is refused with
     ProgramRunningError, which names what runs, and the Terminal: a command Terminal always is.
     """
@@ -460,6 +462,18 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
                 raise NotKilledError(closing.name, left or closing.still_running)
             return Closed(found, closing)
         found = found_now  # gone meanwhile, with its server: it is forgotten as well
+    # Nothing ends what is left of it, which ignored SIGHUP as its session went: no wait but
+    # for what `force` kills.
+    if left := _settled(keeper, found, time.monotonic() + (wait if force else 0), kill=force):
+        with write_session(paths) as session:
+            state.close_gone(session, found)
+        _observed(paths, keeper)
+        with read_session(paths) as session:
+            found_now = state.by_id(session, found.id)
+        closing = found_now if found_now and found_now.status is TerminalStatus.CLOSING else None
+        if closing is not None and force:
+            raise NotKilledError(closing.name, left)
+        return Closed(found, closing)
     with write_session(paths) as session:
         state.forget(session, found)
     _observed(paths, keeper)

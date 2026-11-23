@@ -1125,6 +1125,62 @@ def test_a_kill_that_leaves_processes_fails(
     assert stored(set_up) == {}
 
 
+def test_what_a_lost_one_left_shows_and_is_killed_with_it(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+) -> None:
+    """Its server killed in the same boot, a program that ignores SIGHUP runs on: the Terminal
+    is lost, with that program left; Kill ends it, then removes the row."""
+    found = stubborn(set_up, keeper, proj, reaped)
+    assert found.pid is not None
+    lose_all(keeper, set_up)
+    lost = stored(set_up)["stub"]
+    assert (lost.status, lost.lost_because) == (TerminalStatus.LOST, "server")
+    assert lost.still_running == ("python3",)
+    assert alive(found.pid)
+    assert actions.observer.observe_closing(set_up, keeper)  # looked at each second
+    assert stored(set_up)["stub"] == lost
+    closed = actions.close(set_up, "stub", keeper=keeper, force=True)
+    assert closed.closing is None
+    assert stored(set_up) == {}
+    assert not alive(found.pid)
+
+
+def test_closing_a_lost_one_with_a_program_left_keeps_it_closing(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+) -> None:
+    """As one whose session closed when it was found lost: nothing is forgotten while it runs;
+    its programs show once `terminals.kill_after_seconds` passed since."""
+    kill_after(0)
+    found = stubborn(set_up, keeper, proj, reaped)
+    lose_all(keeper, set_up)
+    noticed = stored(set_up)["stub"].noticed_at
+    closed = actions.close(set_up, "stub", keeper=keeper)
+    assert closed.was.status is TerminalStatus.LOST
+    assert closed.closing is not None
+    closing = closed.closing
+    assert (closing.status, closing.closed_at, closing.noticed_at) == ("closing", noticed, None)
+    assert (closing.lost_because, closing.still_running) == (None, ("python3",))
+    actions.close(set_up, "stub", keeper=keeper, force=True)
+    assert stored(set_up) == {}
+    assert found.pid is not None
+    assert not alive(found.pid)
+
+
+def test_a_lost_one_keeps_its_row_once_nothing_of_it_is_left(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+) -> None:
+    """Once the program left ends, the Daemon stops looking at it; it stays lost, to restore."""
+    pid = stubborn(set_up, keeper, proj, reaped).pid
+    assert pid is not None
+    lose_all(keeper, set_up)
+    os.kill(pid, signal.SIGKILL)
+    eventually(lambda: not alive(pid))
+    assert not actions.observer.observe_closing(set_up, keeper)
+    lost = stored(set_up)["stub"]
+    assert (lost.status, lost.still_running) == (TerminalStatus.LOST, ())
+    assert not actions.observer.observe_closing(set_up, keeper)
+
+
 #: A script for a pane: what `Keeper.left` finds of its own Terminal, written to the file `$1`;
 #: `$2` says whether by its scope. The Keeper runs no tmux for it.
 LEFT_OF_ITSELF = """

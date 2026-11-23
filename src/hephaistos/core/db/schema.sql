@@ -145,8 +145,8 @@ CREATE TABLE state_terminals (
     noticed_at        INTEGER,  -- likewise: when its session was found gone; NULL while it has one
     lost_because      TEXT CHECK (lost_because IN ('reboot', 'server')),  -- or the Keeper's ended
     closed_at         INTEGER,  -- milliseconds since 1970: while closing, when its session closed
-    -- While closing, once `terminals.kill_after_seconds` passed: the programs still running, as
-    -- a JSON list of names; empty before, and unless closing
+    -- While closing, once `terminals.kill_after_seconds` passed, and once its session is gone:
+    -- the programs still running, as a JSON list of names; empty before, and otherwise
     still_running     TEXT NOT NULL DEFAULT '[]' CHECK (
         CASE WHEN json_valid(still_running) THEN json_type(still_running) = 'array' ELSE 0 END
     ),
@@ -161,7 +161,7 @@ CREATE TABLE state_terminals (
     CHECK (status = 'open' OR (pid IS NULL AND program_pid IS NULL AND in_foreground = 0)),
     CHECK ((status = 'closing') = (closed_at IS NOT NULL)),
     CHECK (status <> 'closing' OR noticed_at IS NULL),
-    CHECK (status = 'closing' OR still_running = '[]')
+    CHECK (status = 'closing' OR noticed_at IS NOT NULL OR still_running = '[]')
 ) STRICT;
 CREATE UNIQUE INDEX state_terminals_name ON state_terminals (observed_by, name);
 

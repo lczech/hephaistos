@@ -214,6 +214,7 @@ An ended one keeps its exit status, or the signal that ended it, if tmux says wh
 Lost ones keep their row and name, to be restored with both, or removed by closing them.
 So do ended ones whose session went with the server: they stay ended, with how, their last screen gone.
 Both keep when their session was found gone, and why: `reboot` or `server`.
+In the same boot, processes of them may be left, e.g. a program that ignored the SIGHUP of the server as it ended: an observation records them at once (`still_running`), as nothing ends them, and looks again while any is left; after a reboot, none is, and nothing is looked for.
 Both are forgotten, their rows removed, `terminals.forget_after_days` (30, 0 for never) after their session was found gone, checked as the Daemon starts and every 24 h after, as a Daemon may run for longer than `terminals.forget_after_days` ([daemon](../daemon/daemon.md#running)).
 
 An observation looks for what is left of each Terminal whose session it finds closed, and of each closing already (`Keeper.left`, [closing](#closing-and-killing)), before its write session, as it asks the Keeper.
@@ -221,7 +222,7 @@ One with programs left is closing: since the close was asked for, by the process
 For its first `terminals.kill_after_seconds` (5) it names nothing, which the GUI shows as "closing…"; after that, the programs still running, each once, e.g. `python3`, and a kill is offered; nothing is killed without one.
 It keeps its name and row, its program and directory as last seen, and nothing of how it ended; its processes, as stored, go.
 Once nothing is left, its row goes, as that of one closed; after a reboot nothing is, so it goes.
-While any closes, the Daemon looks at what is left of each every second, without a listing of the Keeper, as none has a session ([daemon](../daemon/daemon.md#running)); it writes only what changed, so that a GUI hears only of that.
+While any closes, or one whose session is gone has programs left, the Daemon looks at what is left of each every second, without a listing of the Keeper, as none has a session ([daemon](../daemon/daemon.md#running)); it writes only what changed, so that a GUI hears only of that.
 A session found again with its ID, e.g. made by hand, makes it open, as it was never closed.
 A session found again, e.g. one ended and respawned by hand, is open, without what it was.
 Terminals record no Events ([ADR 001](../../decisions/001-data-ownership.md)).
@@ -244,6 +245,7 @@ So it is where the Keeper cannot tell what is left of one, e.g. as systemd does 
 Creating, attaching, renaming and closing a Terminal (`core/terminals/actions.py`) serve the CLI and the Server.
 Each observes first, so that it acts on what the Keeper holds now, then acts on the Keeper, then observes again: State comes from the one comparison.
 A Terminal whose session is gone, lost or ended, has none, so renaming or closing one changes its row alone; closing removes it, also one whose session went while being closed, as its server ended meanwhile.
+Where processes of it are left, closing leaves it closing instead, as from when its session was found gone, so that its programs show as soon as `terminals.kill_after_seconds` passed since, mostly at once; killing it (`force`) kills them first, then removes it.
 Renaming a closing one changes its row alone too; attaching to it or restoring it is refused, as nothing of it is left to show.
 Closing an ended one with its session closes that, its last screen with it.
 A close then waits for what is left to end, up to half a second, as most programs end at once on SIGHUP, so that most return with it gone rather than closing; `terminal close` waits up to `terminals.kill_after_seconds`.
