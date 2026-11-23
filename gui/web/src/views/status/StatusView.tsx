@@ -13,7 +13,7 @@ import { counted } from "../../text";
 import { ago, fullTime } from "../../time";
 import { useNow } from "../../useNow";
 import { apiFit, builtFor } from "../../version";
-import { loadErrorText } from "../CheckoutError";
+import { loadErrorText, useKeptError } from "../CheckoutError";
 import { useIsShown } from "../opening";
 import { ViewLink } from "../ViewLink";
 import { aboutRows, statusMarkdown } from "./about";
@@ -193,12 +193,14 @@ const ADDRESS = { kind: "status", params: {} };
 export function StatusView() {
   const status = useStatus(useIsShown()(ADDRESS));
   const daemon = useDaemon();
+  const statusError = useKeptError(status, null);
+  const daemonError = useKeptError(daemon, null);
   const info = useInfo();
   const client = useQueryClient();
   const observing = useObserve();
   const connection = useConnection();
   const now = useNow();
-  const stale = connection.state === "disconnected" || status.isError || daemon.isError;
+  const stale = connection.state === "disconnected" || statusError !== null || daemonError !== null;
   const own = guiCheck(info.data?.api);
   const checks = [...(status.data?.checks ?? []), ...(own === null ? [] : [own])];
   // Running all from one answer: that of `/api/daemon`, kept current, else the one in the setup.
@@ -234,15 +236,15 @@ export function StatusView() {
         <div className={styles.status} data-stale={stale || undefined}>
           <h2 className={styles.heading}>Setup</h2>
           {status.data === undefined && (
-            <p className={status.isError ? styles.problem : styles.quiet}>
-              {status.isError ? loadErrorText(status.error) : "Checking…"}
+            <p className={statusError !== null ? styles.problem : styles.quiet}>
+              {statusError ? loadErrorText(statusError) : "Checking…"}
             </p>
           )}
           <Checks checks={checks} />
 
           <h2 className={styles.heading}>About</h2>
           {about === null ? (
-            <Waiting failed={status.isError} />
+            <Waiting failed={statusError !== null} />
           ) : (
             <>
               <Fields rows={about} />
@@ -257,7 +259,7 @@ export function StatusView() {
           <h2 className={styles.heading}>Paths</h2>
           {status.data?.paths === undefined ? (
             // Also from a Daemon before API 0.35, which Setup then says to restart.
-            <Waiting failed={status.isError || status.data !== undefined} />
+            <Waiting failed={statusError !== null || status.data !== undefined} />
           ) : (
             <Fields
               rows={pathRows(status.data.paths, info.data?.home).map((row) => [
@@ -269,8 +271,8 @@ export function StatusView() {
 
           <h2 className={styles.heading}>Running</h2>
           {process === undefined ? (
-            <p className={daemon.isError ? styles.problem : styles.quiet}>
-              {daemon.isError ? loadErrorText(daemon.error) : "Loading the status of the daemon…"}
+            <p className={daemonError !== null ? styles.problem : styles.quiet}>
+              {daemonError ? loadErrorText(daemonError) : "Loading the status of the daemon…"}
             </p>
           ) : (
             <Fields
@@ -291,7 +293,7 @@ export function StatusView() {
 
           <h2 className={styles.heading}>Log</h2>
           {status.data === undefined ? (
-            <Waiting failed={status.isError} />
+            <Waiting failed={statusError !== null} />
           ) : (
             <LogCounts counts={status.data.log} />
           )}

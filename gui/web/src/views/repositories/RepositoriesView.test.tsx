@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { cells, listRows } from "../../test/list";
 import {
   clone,
+  failing,
   info,
   json,
   renderWithQueries,
@@ -188,6 +189,17 @@ describe("the Repositories View", () => {
     failing = true;
     renderWithQueries(<Repositories />);
     expect(await screen.findByText(/^Could not load/)).toHaveTextContent("boom");
+  });
+
+  it("keeps saying why it shows none while asking again", async () => {
+    const repositories = failing("boom");
+    serve({ "GET /api/info": () => json(info()), "GET /api/repositories": repositories.route });
+    const { client } = renderWithQueries(<Repositories />);
+    await screen.findByText("Could not load: boom");
+    await repositories.askAgain(client);
+    expect(screen.getByText("Could not load: boom")).toBeInTheDocument();
+    await repositories.answer();
+    expect(screen.getByText("Could not load: boom")).toBeInTheDocument();
   });
 
   it("keeps the rows it last had, dimmed, when asking again fails", async () => {

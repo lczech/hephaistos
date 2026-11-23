@@ -11,6 +11,7 @@ import { exactRequests } from "../../test/fuzz";
 import { lastSocket } from "../../test/live";
 import {
   clone,
+  failing,
   info,
   json,
   renderWithQueries,
@@ -344,23 +345,17 @@ describe("the Diff View", () => {
   });
 
   it("keeps the error of a file, and what it offers, while asking again, e.g. on focus", async () => {
-    const failed = () => json({ error: "no such revision: main" }, 400);
-    let answer = (): Response | Promise<Response> => failed();
-    serveDiff(() => answer());
+    const diff = failing("no such revision: main", 400);
+    serveDiff(diff.route);
     const { client } = renderWithQueries(
       <Diff initial={{ ...STAGED, from: "main", to: "working-tree" }} />,
     );
     await screen.findByText(/no such revision: main/);
-    let reply = (_: Response) => {};
-    answer = () => new Promise((resolve) => (reply = resolve));
-    await act(async () => {
-      void client.invalidateQueries(); // answered below
-      await new Promise((resolve) => setTimeout(resolve, 50)); // the View updated meanwhile
-    });
+    await diff.askAgain(client);
     expect(screen.getByText(/no such revision: main/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Since HEAD" })).toBeInTheDocument();
     expect(screen.queryByText("Loading the diff…")).toBeNull();
-    await act(async () => reply(failed()));
+    await diff.answer();
     expect(screen.getByText(/no such revision: main/)).toBeInTheDocument();
   });
 

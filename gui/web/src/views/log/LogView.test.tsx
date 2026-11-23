@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LOG_PAGE } from "../../api/queries";
 import { cells, endOfList, listRows } from "../../test/list";
-import { json, renderWithQueries, serve } from "../../test/server";
+import { failing, json, renderWithQueries, serve } from "../../test/server";
 import { expectSettled, InPanel } from "../../test/view";
 import type { Params } from "../address";
 import { LogView } from "./LogView";
@@ -123,6 +123,17 @@ describe("the Log View", () => {
     await userEvent.click(screen.getByRole("button", { name: "Clear all filters" }));
     expect(address()).toBe("log");
     expect(screen.getByText("Loading the log…")).toBeInTheDocument(); // not "No records yet."
+  });
+
+  it("keeps saying why it shows none while asking again", async () => {
+    const log = failing("gone");
+    serve({ "GET /api/log": log.route });
+    const { client } = renderWithQueries(<Log />);
+    await screen.findByText("Could not load: gone");
+    await log.askAgain(client);
+    expect(screen.getByText("Could not load: gone")).toBeInTheDocument();
+    await log.answer();
+    expect(screen.getByText("Could not load: gone")).toBeInTheDocument();
   });
 
   it("says when there are none, and when lines were not records", async () => {

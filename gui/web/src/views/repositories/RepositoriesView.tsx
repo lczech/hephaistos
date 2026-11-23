@@ -6,7 +6,7 @@ import { List } from "../../components/list/List";
 import { useList } from "../../components/list/table";
 import { BarEnd, BarGroup, ViewBar, ViewPage } from "../../components/ViewBar";
 import { useNow } from "../../useNow";
-import { loadErrorText } from "../CheckoutError";
+import { loadErrorText, useKeptError } from "../CheckoutError";
 import type { ViewProps } from "../index";
 import { columns } from "./columns";
 import styles from "./RepositoriesView.module.css";
@@ -19,6 +19,7 @@ import { entries, entryId, sortFragment, sorting, tone } from "./rows";
  */
 export function RepositoriesView({ fragment, setFragment }: ViewProps) {
   const repositories = useRepositories();
+  const error = useKeptError(repositories, null);
   const home = useInfo().data?.home;
   const now = useNow(10_000);
   const listed = entries(repositories.data ?? []);
@@ -37,7 +38,7 @@ export function RepositoriesView({ fragment, setFragment }: ViewProps) {
   });
   let message: string | null = null;
   if (repositories.data === undefined) {
-    message = repositories.isError ? loadErrorText(repositories.error) : "Loading repositories…";
+    message = error ? loadErrorText(error) : "Loading repositories…";
   } else if (listed.length === 0) {
     message =
       "No repositories yet: register them with `hephaistos scan` or `hephaistos clone register`.";
@@ -59,8 +60,8 @@ export function RepositoriesView({ fragment, setFragment }: ViewProps) {
         layout={layout}
         choices={{}}
         message={message}
-        problem={repositories.data === undefined && repositories.isError}
-        stale={repositories.isError}
+        problem={repositories.data === undefined && error !== null}
+        stale={error !== null}
         older="repositories"
         tone={tone}
         detailsLabel="Details"

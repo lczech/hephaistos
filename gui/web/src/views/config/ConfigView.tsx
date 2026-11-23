@@ -1,18 +1,19 @@
 import { useConfig, useInfo } from "../../api/queries";
 import { Quoted } from "../../components/Quoted";
-import { loadErrorText } from "../CheckoutError";
+import { loadErrorText, useKeptError } from "../CheckoutError";
 import styles from "./ConfigView.module.css";
 import { appliedText, sourceRows, sourceText, valueText } from "./configText";
 
 /** The settings the Daemon finds, and where each comes from, as `hephaistos config show`. */
 export function ConfigView() {
   const config = useConfig();
+  const error = useKeptError(config, null);
   const home = useInfo().data?.home;
   if (config.data === undefined) {
-    const text = config.isError ? loadErrorText(config.error) : "Loading settings…";
+    const text = error ? loadErrorText(error) : "Loading settings…";
     return (
       <section className={styles.view}>
-        <p className={config.isError ? styles.problem : styles.quiet}>{text}</p>
+        <p className={error ? styles.problem : styles.quiet}>{text}</p>
       </section>
     );
   }

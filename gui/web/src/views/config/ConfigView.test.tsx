@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { info, json, renderWithQueries, serve } from "../../test/server";
+import { failing, info, json, renderWithQueries, serve } from "../../test/server";
 import { ConfigView } from "./ConfigView";
 
 const CONFIG = "/home/me/.config/hephaistos/config.toml";
@@ -55,5 +55,16 @@ describe("the Config View", () => {
     });
     renderWithQueries(<ConfigView />);
     expect(await screen.findByText("Could not load: gone")).toBeInTheDocument();
+  });
+
+  it("keeps saying so while asking again", async () => {
+    const config = failing("gone");
+    serve({ "GET /api/config": config.route, "GET /api/info": () => json(info()) });
+    const { client } = renderWithQueries(<ConfigView />);
+    await screen.findByText("Could not load: gone");
+    await config.askAgain(client);
+    expect(screen.getByText("Could not load: gone")).toBeInTheDocument();
+    await config.answer();
+    expect(screen.getByText("Could not load: gone")).toBeInTheDocument();
   });
 });

@@ -1,7 +1,7 @@
 // A stand-in for the Server, and the answers it gives.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { vi } from "vitest";
 import type { Schemas } from "../api/client";
@@ -54,6 +54,38 @@ export function renderWithQueries(ui: ReactNode) {
   const client = new QueryClient(QUERY_DEFAULTS);
   refetching(client);
   return { ...render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>), client };
+}
+
+/**
+ * A route that fails, saying `message`, and what a View shows while it is asked again, e.g. each
+ * time the window gains focus: `askAgain` refetches every query with the answers held back, until
+ * `answer` gives them.
+ */
+export function failing(message: string, status = 500) {
+  const failed = () => json({ error: message }, status);
+  let held: (() => void)[] | null = null;
+  return {
+    route: (): Response | Promise<Response> => {
+      const waiting = held;
+      return waiting === null
+        ? failed()
+        : new Promise((resolve) => waiting.push(() => resolve(failed())));
+    },
+    async askAgain(client: QueryClient): Promise<void> {
+      held = [];
+      await act(async () => {
+        void client.invalidateQueries();
+        await new Promise((resolve) => setTimeout(resolve, 50)); // the View updated meanwhile
+      });
+    },
+    async answer(): Promise<void> {
+      const waiting = held ?? [];
+      held = null;
+      await act(async () => {
+        for (const resolve of waiting) resolve();
+      });
+    },
+  };
 }
 
 export const NOW = Date.parse("2026-10-13T12:00:00Z");

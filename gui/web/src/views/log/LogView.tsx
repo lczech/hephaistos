@@ -7,7 +7,7 @@ import { useList } from "../../components/list/table";
 import { BarEnd, BarGroup, ViewBar, ViewPage } from "../../components/ViewBar";
 import { useNow } from "../../useNow";
 import { withParam } from "../address";
-import { loadErrorText } from "../CheckoutError";
+import { loadErrorText, useKeptError } from "../CheckoutError";
 import type { ViewProps } from "../index";
 import { useTitle } from "../title";
 import { logChoices, logColumnFilters, logFilters, logParams, logTitle } from "./choices";
@@ -25,6 +25,7 @@ const NONE: LogEntry[] = [];
 export function LogView({ params, setParams, setTitle }: ViewProps) {
   const filters = logFilters(params);
   const log = useLog(filters);
+  const error = useKeptError(log, filters);
   const now = useNow(10_000);
   const pages = log.data?.pages;
   const listed = pages?.flatMap((page) => page.entries) ?? NONE;
@@ -47,8 +48,8 @@ export function LogView({ params, setParams, setTitle }: ViewProps) {
   let message: string | null = null;
   let problem = false;
   if (pages === undefined) {
-    message = log.isError ? loadErrorText(log.error) : "Loading the log…";
-    problem = log.isError;
+    message = error ? loadErrorText(error) : "Loading the log…";
+    problem = error !== null;
   } else if (listed.length === 0) {
     // None of the filters before says nothing of those asked for: theirs are still to come.
     if (log.isPlaceholderData) message = "Loading the log…";
@@ -80,7 +81,7 @@ export function LogView({ params, setParams, setTitle }: ViewProps) {
         choices={choices}
         message={message}
         problem={problem}
-        stale={log.isError || log.isPlaceholderData}
+        stale={error !== null || log.isPlaceholderData}
         paging={log}
         older="records"
         tone={(entry) => levelTone(entry.record)}

@@ -5,7 +5,7 @@ import { App } from "../../App";
 import { exactRequests } from "../../test/fuzz";
 import { saveViews } from "../../test/layout";
 import { lastSocket } from "../../test/live";
-import { daemon, info, json, renderWithQueries, serve, status } from "../../test/server";
+import { daemon, failing, info, json, renderWithQueries, serve, status } from "../../test/server";
 import { takeTokenFromUrl } from "../../token";
 
 const PROBLEM = {
@@ -222,6 +222,19 @@ describe("the Status View", () => {
     renderWithQueries(<App />);
     expect(await screen.findAllByText("Not loaded; see Setup")).toHaveLength(3);
     expect(await screen.findByText(/^running, pid 4242/)).toBeInTheDocument(); // /api/daemon
+  });
+
+  it("keeps saying why the setup and the daemon are not shown while asking again", async () => {
+    open();
+    const gone = failing("gone");
+    serve({ ...routes(), "GET /api/status": gone.route, "GET /api/daemon": gone.route });
+    const { client } = renderWithQueries(<App />);
+    await waitFor(() => expect(screen.getAllByText("Could not load: gone")).toHaveLength(2));
+    await gone.askAgain(client);
+    expect(screen.getAllByText("Could not load: gone")).toHaveLength(2);
+    expect(screen.queryByText("Checking…")).toBeNull();
+    await gone.answer();
+    expect(screen.getAllByText("Could not load: gone")).toHaveLength(2);
   });
 
   it("shows Running from one answer only", async () => {
