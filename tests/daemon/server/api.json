@@ -2594,6 +2594,30 @@
           "title": "RowsJson",
           "type": "object"
         },
+        "ScreenJson": {
+          "description": "The size of a Screen, and the lines its Terminal keeps above it at most, its own limit.",
+          "properties": {
+            "columns": {
+              "title": "Columns",
+              "type": "integer"
+            },
+            "history": {
+              "title": "History",
+              "type": "integer"
+            },
+            "rows": {
+              "title": "Rows",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "columns",
+            "rows",
+            "history"
+          ],
+          "title": "ScreenJson",
+          "type": "object"
+        },
         "ServerJson": {
           "description": "The Server of the running Daemon; counts since the Daemon started.",
           "properties": {
@@ -3015,7 +3039,7 @@
           "description": "All the Terminal shows, for a fresh terminal emulator of this size.\n\nThe next message, binary, holds its bytes; the output after it follows.",
           "properties": {
             "screen": {
-              "$ref": "#/components/schemas/SizeJson"
+              "$ref": "#/components/schemas/ScreenJson"
             }
           },
           "required": [

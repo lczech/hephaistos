@@ -13,7 +13,7 @@ function recording(): { shown: Shown; seen: string[] } {
   const seen: string[] = [];
   const shown: Shown = {
     screen: async (size, data) =>
-      void seen.push(`screen ${size.columns}x${size.rows} ${decoded(data)}`),
+      void seen.push(`screen ${size.columns}x${size.rows} (${size.history}) ${decoded(data)}`),
     output: async (data) => void seen.push(`output ${decoded(data)}`),
     resized: (size) => void seen.push(`resized ${size.columns}x${size.rows}`),
     dropped: () => void seen.push("dropped"),
@@ -57,7 +57,7 @@ describe("the stream of a Terminal", () => {
     expect(last().url.pathname).toBe("/api/terminals/T1/stream");
     last().open();
     expect(last().messages).toEqual([{ token: "secret", columns: 80, rows: 24 }]);
-    last().json({ screen: { columns: 80, rows: 24 } });
+    last().json({ screen: { columns: 80, rows: 24, history: 500 } });
     last().bytes("all of it");
     last().json({ resized: { columns: 90, rows: 30 } });
     last().bytes("more");
@@ -65,7 +65,7 @@ describe("the stream of a Terminal", () => {
     expect(seen).toEqual([
       "state connecting",
       "state live",
-      "screen 80x24 all of it",
+      "screen 80x24 (500) all of it",
       "resized 90x30",
       "output more",
     ]);

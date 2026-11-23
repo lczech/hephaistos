@@ -363,7 +363,9 @@ def test_a_stream_shows_the_terminal_and_takes_keys(
     terminal = created(client, tmp_path, name="sh", columns=100, rows=30)
     with connect(client, terminal["id"]) as socket:
         opened(socket, paths, 100, 30)
-        assert json.loads(received(socket)) == {"screen": {"columns": 100, "rows": 30}}
+        assert json.loads(received(socket)) == {
+            "screen": {"columns": 100, "rows": 30, "history": config.settings().terminals.history}
+        }
         assert isinstance(received(socket), bytes)
         socket.send_bytes(b"echo h''ello\r")
         until(socket, b"hello")
@@ -494,7 +496,9 @@ def test_a_view_that_lags_gets_a_drop_then_a_screen_once_it_caught_up(
         socket.send_json({"ack": sent})  # caught up, all shown
         messages = until(socket, "screen")
         assert '{"dropped": true}' in messages
-        assert json.loads(messages[-1]) == {"screen": {"columns": 80, "rows": 24}}
+        assert json.loads(messages[-1]) == {
+            "screen": {"columns": 80, "rows": 24, "history": config.settings().terminals.history}
+        }
         until(socket, b"200000")  # the output after the Screen, to its end
 
 

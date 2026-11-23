@@ -107,6 +107,7 @@ class Screen:
     data: bytes
     columns: int
     rows: int
+    history: int  # the lines the session keeps above its screen, at most, as its own limit
 
 
 @dataclass(frozen=True)

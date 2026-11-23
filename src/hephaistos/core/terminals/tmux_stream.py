@@ -96,6 +96,7 @@ _STATE = (
     "pane_width",
     "pane_height",
     "history_size",
+    "history_limit",  # of the pane, set as it was made, whatever `history-limit` is now
     "alternate_on",
     "alternate_saved_x",
     "alternate_saved_y",
@@ -498,7 +499,7 @@ def screen_of(capture: Capture) -> Screen:
         data += _lines(written, wraps)
     data += _modes(state, written[history:], columns, height)
     data += b"\x0f\x1b)B"  # G0 again, and G1 as a fresh terminal has it
-    return Screen(bytes(data + capture.pending), columns, height)
+    return Screen(bytes(data + capture.pending), columns, height, int(state["history_limit"]))
 
 
 def _rows_wrapped(

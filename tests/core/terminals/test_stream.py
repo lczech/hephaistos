@@ -532,6 +532,36 @@ def test_the_first_screen_holds_the_history(keeper: TmuxKeeper, tmp_path: Path) 
     assert data.count(b"\r\n") >= 499
 
 
+def test_the_first_screen_says_the_history_limit_of_the_pane(
+    keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    """As tmux has it: `terminals.history` as the pane was made; before tmux 3.7, it keeps that
+    one, and from 3.7 it takes another `history-limit` set later."""
+    other = TmuxKeeper(
+        binary=keeper.binary,
+        socket=keeper.socket,
+        config_file=keeper.config_file,
+        history=1234,
+        detect_scopes=lambda: None,
+    )
+    session = new(other, tmp_path, None)
+
+    async def scenario() -> Screen:
+        async with keeper.stream(session, SIZE) as stream:
+            async for event in stream.events():
+                assert isinstance(event, Screen)
+                return event
+        raise AssertionError
+
+    assert run(scenario()).history == 1234
+    tmux(keeper, "set-option", "-g", "history-limit", "50")
+    keeper.check()
+    assert keeper.version is not None
+    limit = tmux(keeper, "display-message", "-p", "-t", session.key, "#{history_limit}")
+    assert int(limit) == (50 if keeper.version >= (3, 7) else 1234)
+    assert run(scenario()).history == int(limit)
+
+
 # Keys.
 
 LOGGER = """

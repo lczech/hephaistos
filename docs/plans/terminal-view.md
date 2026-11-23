@@ -22,7 +22,7 @@ This step only keeps them possible: a Terminal View is addressed by the ID of it
   Others build the same parts: a process holding the pty and a screen to repaint from (Orca: a daemon with a headless xterm.js; VS Code: the pty host), a transport, flow control, xterm.js; here, tmux is the process holding the pty.
 - The Core gets a stream that knows nothing of tmux, behind the Keeper: a first screen, then output bytes, ended or lost; and from the View, keys and sizes.
   Only the tmux modules (`core/terminals/tmux.py`, `tmux_stream.py`) speak tmux, so that another Keeper (herdr-core, shpool, one of our own) gives the same stream.
-- The first screen is the history and the screen of the pane from `capture-pane`, up to the history limit of the pane (`#{history_limit}`, `terminals.history` when it was made); the Screen says that limit, and xterm.js keeps as many lines, and a tenth more, as tmux drops a tenth of a full history at once.
+- The first screen is the history and the screen of the pane from `capture-pane`, up to the history limit of the pane (`#{history_limit}`: `terminals.history` when it was made, and from tmux 3.7 once it changes); the Screen says that limit, and xterm.js keeps as many lines, and a tenth more, as tmux drops a tenth of a full history at once.
   It is how tmux renders them, as iTerm2 repaints too; what comes after is the raw output.
   One line of commands gives it all, so that no output falls between its parts: the state of the pane (cursor, scroll region, modes such as application keys and the mouse), the history, the screen, the main screen saved below the alternate one, and the input tmux holds of a sequence not yet complete (`capture-pane -P`).
   The output after it is what follows the reply to the last of those commands in the stream, cut there by the parser.
@@ -175,7 +175,7 @@ Decided with the user after step 9, each step by an agent, reviewed by another:
   - [ ] the look in layout effects, and the Terminal View restyling in a plain effect, without waiting a frame;
   - [x] at most 16 WebSockets waiting for their token at once;
   - [x] 503 for a busy database;
-  - [ ] the scrollback from the history limit of the pane, in the Screen, without waiting for the settings.
+  - [x] the scrollback from the history limit of the pane, in the Screen, without waiting for the settings.
 - [x] 11 The foreground process: `program_pid` in the State of Terminals, `program_pid` and `at_prompt` in the API; closing only at its prompt unless asked, in the Server, the GUI and the CLI; no list of shells.
   Found: at its prompt, the foreground group of the pane (`tpgid`, by one `ps` for all panes) is the process tmux started, with tmux 3.2a, 3.4 and 3.8; State keeps that `pid` too, and whether each pane is so (`in_foreground`, schema 5), as closing ends every pane.
 - [x] 12 Closing: the status `closing`, processes left found by scope or by `HEPHAISTOS_TERMINAL`, checked each second while one closes; 5 s then Kill, decided in the Core; `terminal close` names `terminal kill`.

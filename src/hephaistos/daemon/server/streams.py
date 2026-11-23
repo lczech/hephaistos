@@ -3,8 +3,8 @@
 Between its terminal emulator and the Keeper.
 The client sends the token and its size first, as a live connection sends the token; then keys
 as binary messages, and sizes, acknowledgements and colours as JSON. The Server sends output as
-binary messages; a Screen as JSON with its size, then its bytes in one binary message; and new
-sizes, output dropped, the end of the program, and why nothing shows, as JSON.
+binary messages; a Screen as JSON with its size and history limit, then its bytes in one binary
+message; and new sizes, output dropped, the end of the program, and why nothing shows, as JSON.
 
 Flow control, as the guide of xterm.js has it: the Server takes events from the stream only
 while the client has acknowledged enough of the bytes sent. Meanwhile the stream holds what
@@ -106,13 +106,19 @@ class StreamColoursJson(TypedDict):
     colours: ColoursJson
 
 
+class ScreenJson(SizeJson):
+    """The size of a Screen, and the lines its Terminal keeps above it at most, its own limit."""
+
+    history: int
+
+
 class StreamScreenJson(TypedDict):
     """All the Terminal shows, for a fresh terminal emulator of this size.
 
     The next message, binary, holds its bytes; the output after it follows.
     """
 
-    screen: SizeJson
+    screen: ScreenJson
 
 
 class StreamResizedJson(TypedDict):
@@ -354,10 +360,9 @@ async def _send_events(websocket: WebSocket, stream: Stream, flow: Flow) -> None
         if event is None:
             return
         match event:
-            case Screen(data=data, columns=columns, rows=rows):
-                await _send(
-                    websocket, StreamScreenJson(screen=SizeJson(columns=columns, rows=rows))
-                )
+            case Screen(data=data, columns=columns, rows=rows, history=history):
+                screen = ScreenJson(columns=columns, rows=rows, history=history)
+                await _send(websocket, StreamScreenJson(screen=screen))
                 await websocket.send_bytes(data)
                 flow.sent(len(data))
             case Output(data=data):

@@ -7,6 +7,8 @@ import { AGAIN, Backoff, FIRST_DELAY, REFUSED } from "../../api/sockets";
 import { forgetToken, token } from "../../token";
 
 export type Size = Schemas["SizeJson"];
+/** The size of a Screen, and the lines its Terminal keeps above it at most, as tmux says. */
+export type ScreenSize = Schemas["ScreenJson"];
 export type Ending = Schemas["EndingJson"];
 export type Colours = Schemas["ColoursJson"];
 /** Why a Terminal shows nothing: closed, lost (to restore first), or its last screen gone. */
@@ -18,7 +20,7 @@ export type StreamState = "connecting" | "live" | "reconnecting" | "refused" | "
  * shown it, and only then is it acknowledged, which the Server's flow control waits for.
  */
 export interface Shown {
-  screen(size: Size, data: Uint8Array): Promise<void>; // all of it, for a fresh terminal
+  screen(size: ScreenSize, data: Uint8Array): Promise<void>; // all of it, for a fresh terminal
   output(data: Uint8Array): Promise<void>;
   resized(size: Size): void; // the output after it is for this size
   dropped(): void; // output was dropped while lagging: a Screen comes
@@ -46,7 +48,7 @@ export class TerminalStream {
   private readonly backoff = new Backoff();
   private retry: ReturnType<typeof setTimeout> | undefined;
   private unsubscribe: (() => void)[] = [];
-  private screen: Size | null = null; // a Screen's size, while its bytes are to come
+  private screen: ScreenSize | null = null; // a Screen's size, while its bytes are to come
   private written: Promise<void> = Promise.resolve(); // what is shown, in order
   private finished = false; // stopped, or gone
   private stopped = false; // nothing more is shown
@@ -147,7 +149,7 @@ export class TerminalStream {
       return;
     }
     const message = JSON.parse(data) as Record<string, unknown>;
-    if ("screen" in message) this.screen = message.screen as Size;
+    if ("screen" in message) this.screen = message.screen as ScreenSize;
     else if ("resized" in message)
       this.shownThen(() => this.shown.resized(message.resized as Size));
     else if ("dropped" in message) this.shownThen(() => this.shown.dropped());

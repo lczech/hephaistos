@@ -309,7 +309,7 @@ def test_replies_go_to_their_line_also_after_a_failure() -> None:
     def done(name: str):  # noqa: ANN202
         def handler(replies: list[Reply]) -> list[Event]:
             got.append((name, [reply.ok for reply in replies]))
-            return [Screen(name.encode(), 1, 1)]
+            return [Screen(name.encode(), 1, 1, history=0)]
 
         return handler
 
@@ -325,10 +325,10 @@ def test_replies_go_to_their_line_also_after_a_failure() -> None:
     ]
     assert events == [
         [],
-        [Screen(b"failing at the second", 1, 1)],
-        [Screen(b"not parsed", 1, 1)],
+        [Screen(b"failing at the second", 1, 1, history=0)],
+        [Screen(b"not parsed", 1, 1, history=0)],
         [],
-        [Screen(b"fine", 1, 1)],
+        [Screen(b"fine", 1, 1, history=0)],
     ]
 
 
@@ -363,7 +363,12 @@ def taken(backlog: Backlog) -> list[Event]:
 
 def test_a_backlog_holds_events_in_order() -> None:
     backlog = Backlog(10)
-    events: list[Event] = [Screen(b"s", 80, 24), Output(b"12345"), Resized(90, 30), Output(b"678")]
+    events: list[Event] = [
+        Screen(b"s", 80, 24, history=0),
+        Output(b"12345"),
+        Resized(90, 30),
+        Output(b"678"),
+    ]
     for event in events:
         backlog.put(event)
     backlog.end()
@@ -372,47 +377,58 @@ def test_a_backlog_holds_events_in_order() -> None:
 
 def test_past_its_limit_a_backlog_drops_output_until_resumed() -> None:
     backlog = Backlog(10)
-    for event in (Screen(b"s", 80, 24), Output(b"123456"), Resized(90, 30), Output(b"78901")):
+    for event in (
+        Screen(b"s", 80, 24, history=0),
+        Output(b"123456"),
+        Resized(90, 30),
+        Output(b"78901"),
+    ):
         backlog.put(event)  # the last is past the limit
     ended = Ended(Ending(status=0, signal=None, at=None))
     for event in (Output(b"dropped"), Resized(100, 40), ended):
         backlog.put(event)
     backlog.resume()
-    backlog.put(Screen(b"again", 100, 40))
+    backlog.put(Screen(b"again", 100, 40, history=0))
     backlog.put(Output(b"after"))
     backlog.end()
-    assert taken(backlog) == [Screen(b"again", 100, 40), ended, Output(b"after")]
+    assert taken(backlog) == [Screen(b"again", 100, 40, history=0), ended, Output(b"after")]
 
 
 def test_a_screen_replaces_all_a_backlog_holds_but_an_end() -> None:
     backlog = Backlog(10)
     ended = Ended(Ending(status=0, signal=None, at=None))
-    for event in (Screen(b"s", 80, 24), Output(b"12"), Resized(90, 30), Dropped(), ended):
+    for event in (
+        Screen(b"s", 80, 24, history=0),
+        Output(b"12"),
+        Resized(90, 30),
+        Dropped(),
+        ended,
+    ):
         backlog.put(event)
-    backlog.put(Screen(b"again", 90, 30))
+    backlog.put(Screen(b"again", 90, 30, history=0))
     backlog.end()
-    assert taken(backlog) == [Screen(b"again", 90, 30), ended]
+    assert taken(backlog) == [Screen(b"again", 90, 30, history=0), ended]
 
 
 def test_a_backlog_holds_at_least_twice_the_last_screen() -> None:
     async def scenario() -> list[list[Event | None]]:
         backlog, taken = Backlog(10), list[list[Event | None]]()
-        backlog.put(Screen(b"s" * 20, 80, 24))
+        backlog.put(Screen(b"s" * 20, 80, 24, history=0))
         backlog.put(Output(b"x" * 40))  # fits: twice the Screen
         taken.append([await backlog.take(), await backlog.take()])
         backlog.put(Output(b"x" * 41))  # past it
         taken.append([await backlog.take()])
         backlog.resume()
-        backlog.put(Screen(b"s", 80, 24))  # smaller: the least again
+        backlog.put(Screen(b"s", 80, 24, history=0))  # smaller: the least again
         backlog.put(Output(b"z" * 11))
         backlog.end()
         taken.append([*await until_end(backlog)])
         return taken
 
     assert asyncio.run(scenario()) == [
-        [Screen(b"s" * 20, 80, 24), Output(b"x" * 40)],
+        [Screen(b"s" * 20, 80, 24, history=0), Output(b"x" * 40)],
         [Dropped()],
-        [Screen(b"s", 80, 24), Dropped()],
+        [Screen(b"s", 80, 24, history=0), Dropped()],
     ]
 
 

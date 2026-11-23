@@ -8,7 +8,7 @@ import "@xterm/xterm/css/xterm.css";
 import { ClipboardPaste, Copy, ExternalLink, Skull, SquarePower, TextSelect } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { letterOf } from "../../../../desktop/src/letters";
-import { useConfig, useSetting, useTerminalActions, useTerminals } from "../../api/queries";
+import { useSetting, useTerminalActions, useTerminals } from "../../api/queries";
 import controls from "../../components/controls.module.css";
 import { cssVars } from "../../components/cssVars";
 import { IconButton } from "../../components/IconButton";
@@ -34,9 +34,6 @@ const MAX_CELLS = 1000;
 /** The size given while the Panel has none, e.g. hidden behind another tab: the `default-size`
  * of tmux, which a session has with no client. */
 const UNSIZED: Size = { columns: 80, rows: 24 };
-/** The default of `terminals.history` (src/hephaistos/core/defaults.toml), for when the settings
- * cannot be read, as the GUI has no other way to know it. */
-const DEFAULT_HISTORY = 10_000;
 
 const STATES: Partial<Record<StreamState, string>> = {
   connecting: "connecting…",
@@ -58,11 +55,10 @@ function themed(element: Element, name: string): string {
   return getComputedStyle(element).getPropertyValue(name).trim();
 }
 
-/** Rows kept above the screen for the history of tmux (`terminals.history`): as many, and a
- * tenth more, as tmux drops a tenth of a full history at once; for its default if not known. */
-export function scrollbackFor(history: unknown): number {
-  const lines = typeof history === "number" ? history : DEFAULT_HISTORY;
-  return lines + Math.ceil(lines / 10);
+/** Rows kept above the screen for the history tmux keeps of a pane, as its Screen says: as
+ * many, and a tenth more, as tmux drops a tenth of a full history at once. */
+export function scrollbackFor(history: number): number {
+  return history + Math.ceil(history / 10);
 }
 
 /** The font of xterm.js: that of code, which theme.css holds until `gui.code.*` are known. A
@@ -154,19 +150,10 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   const [ended, setEnded] = useState<Ending | null>(null);
   const [gone, setGone] = useState<Gone | null>(null);
   const [attempt, setAttempt] = useState(0); // a new stream, e.g. once restored
-  const shown = useRef<{
-    terminal: Terminal;
-    restyle: (look: string) => void;
-    keep: (scrollback: number) => void;
-  } | null>(null);
+  const shown = useRef<{ terminal: Terminal; restyle: (look: string) => void } | null>(null);
   // What the colours and font of xterm.js follow: the theme, and the font of code.
   const [codeFont, codeSize] = [useSetting("gui.code.font"), useSetting("gui.code.size")];
   const look = [useColorScheme(), codeFont, codeSize].join(" ");
-  // Shown once the settings are known, or could not be read: else xterm.js would keep the rows of
-  // its own default above the screen, and a Screen that came first would be cut to them.
-  const settled = useConfig().status !== "pending";
-  const scrollback = scrollbackFor(useSetting("terminals.history"));
-  const scrollbackNow = useEffectEvent(() => scrollback);
   const [asked, setAsked] = useState<Asked | null>(null);
   const restoredWithLayout = useRestoredWithLayout();
   const [menu, setMenu] = useState<{ x: number; y: number; groups: RowAction[][] } | null>(null);
@@ -234,19 +221,14 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   }, [look]);
 
   useEffect(() => {
-    shown.current?.keep(scrollback);
-  }, [scrollback]);
-
-  useEffect(() => {
     const element = box.current;
-    if (id === undefined || element === null || attempt < 0 || !settled) return;
+    if (id === undefined || element === null || attempt < 0) return;
     const shownEnded = { current: false };
     let streamState: StreamState = "connecting";
     const theme = colours(element);
     const terminal = new Terminal({
       allowProposedApi: true, // for Unicode 11's widths
       ...font(element),
-      scrollback: scrollbackNow(),
       theme,
       // Links programs mark (OSC 8), http and https only, as plain ones.
       linkHandler: {
@@ -317,6 +299,7 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
     const written = (data: Uint8Array) => new Promise<void>((done) => terminal.write(data, done));
     const stream = new TerminalStream(id, size() ?? UNSIZED, {
       screen: async (screen, data) => {
+        terminal.options.scrollback = scrollbackFor(screen.history); // before its rows come
         terminal.reset();
         terminal.resize(screen.columns, screen.rows);
         await written(data);
@@ -368,10 +351,7 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
       Object.assign(terminal.options, font(element)); // xterm.js measures its cells again at once
       refit();
     };
-    const keep = (rows: number) => {
-      terminal.options.scrollback = rows;
-    };
-    shown.current = { terminal, restyle, keep };
+    shown.current = { terminal, restyle };
     const resizing = new ResizeObserver(refit);
     resizing.observe(element);
     return () => {
@@ -386,7 +366,7 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
       queries.dispose();
       terminal.dispose();
     };
-  }, [id, attempt, settled]);
+  }, [id, attempt]);
 
   // Its screen went with its session; the Core says what is still running in it, if anything.
   const closing = terminal?.status === "closing" ? closingText(terminal) : null;

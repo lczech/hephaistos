@@ -40,7 +40,7 @@ On top, only what the server needs:
 - extended keys (e.g. Shift+Enter) and focus events;
 - a short escape time, so Esc does not lag;
 - the server staying after its last session, so that no server means it crashed or was killed;
-- `history-limit` from `terminals.history`;
+- `history-limit` from `terminals.history`, which a pane takes as it is made, and from tmux 3.7 also once it changes (the manual of tmux before 3.7 says so; a test checks both);
 - `update-environment` with the variables of a desktop session, see below;
 - `remain-on-exit`, and a hook for panes that end, see below.
 
@@ -142,7 +142,7 @@ It knows nothing of tmux, so that another Keeper gives the same.
 With tmux, each stream is a client in control mode (`tmux -C attach`), a child of the process that opens it (`core/terminals/tmux_stream.py`).
 Control mode passes the bytes a program writes as they are, before tmux parses them, so the terminal emulator keeps its own scrollback.
 
-The Screen comes from one line of commands, so that no output falls between them: the state of the pane (size, cursor and from tmux 3.8 its shape, scroll region, modes such as application keys and the mouse), the rows of the history up to `terminals.history` and of the screen, each to its last cell (`-N`), the same joined where they wrapped (`-J`), the main screen saved under the alternate one, also joined, with the cursor saved there, and the input tmux holds of a sequence not yet complete.
+The Screen comes from one line of commands, so that no output falls between them: the state of the pane (size, cursor and from tmux 3.8 its shape, scroll region, modes such as application keys and the mouse), the rows of the history up to the history limit of the pane (`#{history_limit}`), which the Screen says, so that a terminal emulator keeps as many, and of the screen, each to its last cell (`-N`), the same joined where they wrapped (`-J`), the main screen saved under the alternate one, also joined, with the cursor saved there, and the input tmux holds of a sequence not yet complete.
 tmux gives no format for which rows wrapped before 3.7, so the stream finds them by laying the joined lines over the rows; a row that wrapped is written to its end, so that the terminal emulator wraps it itself, and again at another width, as tmux does.
 One that wrapped with fewer cells, e.g. cleared while the cursor waited to wrap at its end, is broken instead: it shows the same, but tmux would join it to the next at another width.
 Each row ends after its text, as the joined lines have it: the cells tmux cleared after it, e.g. by erasing in a background, would count as text when the terminal emulator wraps its lines anew, so they are cleared again, each run in its background (`ECH`), the cursor moved past them.

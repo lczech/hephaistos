@@ -29,6 +29,7 @@ const xterm = vi.hoisted(() => ({
   selectedAll: false,
   pasted: [] as string[],
   written: [] as string[],
+  kept: [] as unknown[], // the rows above the screen as each write came
   sizes: [] as string[],
   type: (_data: string) => {},
   disposed: false,
@@ -79,6 +80,7 @@ vi.mock("@xterm/xterm", () => ({
     }
     write(data: Uint8Array, done: () => void) {
       xterm.written.push(new TextDecoder().decode(data));
+      xterm.kept.push(this.options.scrollback);
       done();
     }
     onData(typed: (data: string) => void) {
@@ -160,6 +162,7 @@ function serveTerminal({
 beforeEach(() => {
   FakeStreamSocket.opened = [];
   xterm.written = [];
+  xterm.kept = [];
   xterm.sizes = [];
   xterm.disposed = false;
   xterm.fits = { cols: 100, rows: 30 };
@@ -187,7 +190,7 @@ describe("the Terminal View", () => {
     act(() => last().open());
     expect(last().messages).toEqual([{ token: "secret", columns: 100, rows: 30 }]);
     act(() => {
-      last().json({ screen: { columns: 100, rows: 30 } });
+      last().json({ screen: { columns: 100, rows: 30, history: 10_000 } });
       last().bytes("$ ");
       last().bytes("ls\r\n");
     });
@@ -426,15 +429,14 @@ describe("the Terminal View", () => {
     pageFocused.mockRestore();
   });
 
-  it("follows the theme, the font of code and the history of tmux as they change", async () => {
-    let settings = [setting("terminals.history", 500), setting("gui.code.size", 13)];
+  it("follows the theme and the font of code as they change", async () => {
+    let settings = [setting("gui.code.size", 13)];
     serveTerminal({ settings: () => settings });
     const { container, client } = renderWithQueries(
       <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />,
     );
     await connecting();
     act(() => last().open());
-    await waitFor(() => expect(xterm.options.scrollback).toBe(550));
     // What the App shows for the settings once they change, which the View reads from the page.
     const box = container.querySelector("[class*=terminal]") as HTMLElement;
     box.style.setProperty("--background", "#1e2024");
@@ -442,15 +444,10 @@ describe("the Terminal View", () => {
     box.style.setProperty("--font-mono", "Iosevka");
     box.style.setProperty("--code-size", "15px");
     xterm.fits = { cols: 90, rows: 26 }; // larger cells
-    settings = [
-      setting("terminals.history", 2000),
-      setting("gui.code.size", 15),
-      setting("gui.theme", "dark"),
-    ];
+    settings = [setting("gui.code.size", 15), setting("gui.theme", "dark")];
     await act(() => client.invalidateQueries({ queryKey: KEYS.config }));
     await waitFor(() => expect(xterm.options.fontSize).toBe(15));
     expect(xterm.options).toMatchObject({
-      scrollback: 2200,
       fontFamily: "Iosevka",
       theme: { background: "#1e2024", foreground: "#d0d0d0" },
     });
@@ -460,33 +457,22 @@ describe("the Terminal View", () => {
     expect(last().messages).toContainEqual({ resize: { columns: 90, rows: 26 } });
   });
 
-  it("connects once the settings are known, with the rows for the history of tmux", async () => {
-    const asked: ((response: Response) => void)[] = []; // the settings, not answered yet
-    serveTerminal({
-      answers: { "GET /api/config": () => new Promise<Response>((done) => asked.push(done)) },
-    });
+  it("connects without the settings, keeping the rows above the screen each Screen says", async () => {
+    serveTerminal({ answers: { "GET /api/config": () => new Promise<Response>(() => {}) } });
     renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
-    await screen.findByText("connecting…");
-    await waitFor(() => expect(asked).not.toHaveLength(0));
-    expect(FakeStreamSocket.opened).toHaveLength(0);
-    await act(async () => {
-      for (const answer of asked) answer(json({ settings: [setting("terminals.history", 500)] }));
-    });
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(1));
     act(() => last().open());
     act(() => {
-      last().json({ screen: { columns: 100, rows: 30 } });
+      last().json({ screen: { columns: 100, rows: 30, history: 500 } });
+      last().bytes("$ ");
+      last().bytes("ls\r\n");
+      last().json({ screen: { columns: 100, rows: 30, history: 50 } }); // e.g. after a drop
       last().bytes("$ ");
     });
-    await waitFor(() => expect(xterm.written).toEqual(["(reset)", "$ "]));
-    expect(xterm.options.scrollback).toBe(550);
-  });
-
-  it("keeps the rows for the default history of tmux where the settings cannot be read", async () => {
-    serveTerminal({ answers: { "GET /api/config": () => json({ error: "broken" }, 500) } });
-    renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
-    await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(1));
-    expect(xterm.options.scrollback).toBe(11_000);
+    await waitFor(() =>
+      expect(xterm.written).toEqual(["(reset)", "$ ", "ls\r\n", "(reset)", "$ "]),
+    );
+    expect(xterm.kept).toEqual([550, 550, 55]); // before its rows came
   });
 
   it("restores a lost Terminal with the font of code shown now", async () => {
@@ -608,9 +594,9 @@ describe("files dropped", () => {
 });
 
 describe("the rows above the screen", () => {
-  it("are those of the history of tmux and a tenth more, of its default if not known", () => {
+  it("are those of the history of tmux and a tenth more", () => {
     expect(scrollbackFor(500)).toBe(550);
     expect(scrollbackFor(0)).toBe(0);
-    expect(scrollbackFor(undefined)).toBe(11_000);
+    expect(scrollbackFor(10_000)).toBe(11_000);
   });
 });

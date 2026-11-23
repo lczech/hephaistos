@@ -61,8 +61,8 @@ A row opens its Terminal View.
 
 ## Terminal
 
-The Terminal View shows a Terminal by its ID (`terminal?id=…`) in xterm.js, from its stream ([Server](../daemon/server.md#terminals)), with WebGL where it can, else xterm.js's own renderer, Unicode 11's widths, and as many rows above the screen as the history of tmux (`terminals.history`) and a tenth more, as tmux drops a tenth of a full one at once, following the setting as it changes.
-It shows the Terminal once the settings are known, or could not be read, then keeping the rows for the default history (`DEFAULT_HISTORY`, as `core/defaults.toml` has it): xterm.js would else cut a Screen that came first to its own 1000.
+The Terminal View shows a Terminal by its ID (`terminal?id=…`) in xterm.js, from its stream ([Server](../daemon/server.md#terminals)), with WebGL where it can, else xterm.js's own renderer, Unicode 11's widths, and as many rows above the screen as tmux keeps of the pane, as each Screen says, and a tenth more, as tmux drops a tenth of a full history at once (`scrollbackFor`), set before the Screen is written: xterm.js would else cut it to its own 1000.
+So it connects at once, without waiting for the settings.
 It sends the size of its Panel, and keeps the size of the pane, which the output was written for.
 A Screen resets it, then shows all again.
 tmux answers the queries of programs, so xterm.js answers none (`views/terminal/queries.ts`): device attributes, reports of the cursor, the size, modes and settings, colours asked for, and the clipboard, which is never read.
