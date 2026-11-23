@@ -16,10 +16,9 @@ import { type RowAction, RowMenu } from "../../components/list/RowMenu";
 import { BarGroup, ViewBar, ViewPage } from "../../components/ViewBar";
 import { notify } from "../../notice";
 import { useColorScheme } from "../../theme";
-import { useNow } from "../../useNow";
 import type { ViewProps } from "../index";
 import { useRestoredWithLayout } from "../opening";
-import { KILL_AFTER } from "../terminals/status";
+import { closingText, killable } from "../terminals/status";
 import { type Asked, runningIn, TerminalDialog } from "../terminals/TerminalDialog";
 import { useTitle } from "../title";
 import { dropQueries } from "./queries";
@@ -169,16 +168,15 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   const scrollback = scrollbackFor(useSetting("terminals.history"));
   const scrollbackNow = useEffectEvent(() => scrollback);
   const [asked, setAsked] = useState<Asked | null>(null);
-  const [closing, setClosing] = useState<number | null>(null); // when a close was asked for
-  const now = useNow(closing === null ? 60_000 : 1_000);
   const restoredWithLayout = useRestoredWithLayout();
   const [menu, setMenu] = useState<{ x: number; y: number; groups: RowAction[][] } | null>(null);
   const anchor = useRef<HTMLSpanElement>(null);
   const hovered = useRef<string | null>(null); // the link under the mouse, for the menu
   const showTitle = useEffectEvent((title: string) => setTooltip?.(title || undefined));
 
-  /** Closes its Terminal, or with `force` kills it. With `onRunning`, only at its prompt: if the
-   * Core finds a program in it, it stays open, and `onRunning` gets what the Server says runs. */
+  /** Closes its Terminal, or with `force` kills it, or what is left of it. With `onRunning`, only
+   * at its prompt: if the Core finds a program in it, it stays open, and `onRunning` gets what
+   * the Server says runs. What ignores SIGHUP keeps it closing, as the Core says. */
   function close(
     terminalId: string,
     {
@@ -187,13 +185,11 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
       onRunning,
     }: { force?: boolean; onClosed?: () => void; onRunning?: (running: string) => void } = {},
   ) {
-    if (!force) setClosing(Date.now());
     actions.close.mutate(
       { id: terminalId, force, onlyAtPrompt: onRunning !== undefined },
       {
         onSuccess: onClosed,
         onError: (error) => {
-          setClosing(null); // nothing to kill after a close that failed
           const running = runningIn(error);
           if (running !== null && onRunning) onRunning(running);
           else notify(`Could not ${force ? "kill" : "close"} it: ${error.message}`);
@@ -392,18 +388,19 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
     };
   }, [id, attempt, settled]);
 
-  const note = gone ? GONE[gone] : STATES[state];
-  const overdue = closing !== null && now - closing >= KILL_AFTER && terminal?.status === "open";
+  // Its screen went with its session; the Core says what is still running in it, if anything.
+  const closing = terminal?.status === "closing" ? closingText(terminal) : null;
+  const note = closing ?? (gone ? GONE[gone] : STATES[state]);
   return (
     <ViewPage>
-      {id && terminal && terminal.status === "open" && (
+      {id && terminal && (terminal.status === "open" || killable(terminal)) && (
         <ViewBar>
           <BarGroup>
-            {overdue ? (
+            {killable(terminal) ? (
               <IconButton
                 icon={Skull}
                 label="Kill"
-                title="Still open after closing: kill it"
+                title="Still running after closing: kill it"
                 onClick={() => close(id, { force: true })}
               />
             ) : (

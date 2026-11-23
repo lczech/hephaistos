@@ -49,12 +49,13 @@ Its menu opens a new Terminal there, "Terminal here", then its Terminal View.
 
 ## Terminals
 
-The Terminals View lists the Terminals of this Machine, the most recently active first: name, status, where they are (the last current directory, else where they started) and when they were last active; ended and lost ones dimmed.
+The Terminals View lists the Terminals of this Machine, the most recently active first: name, status, where they are (the last current directory, else where they started) and when they were last active; ended, closing and lost ones dimmed.
 A family of its own, in green, beside the Views of this Machine.
-Its status filter is its `status` parameter: at its prompt, a program is running, ended, ended with another status, ended by a signal, lost.
+Its status filter is its `status` parameter: at its prompt, a program is running, closing, ended, ended with another status, ended by a signal, lost.
 An open Terminal is at its prompt as the Core last observed it (`at_prompt`): its shell in the foreground of its terminal; otherwise its program runs, e.g. vim, a shell started in it, or the command of a command Terminal.
 Its bar makes a new Terminal, in the home directory.
-A row's menu renames it, in a dialog that stays with why a name is refused; restores a lost one; and closes it only at its prompt, as the Core finds it right then: where a program runs, the Server refuses with 409, naming it, and a dialog asks with its message ("vim is running in api; closing ends it."), "Close terminal" closing it then; one still open 5 s after a close that did not fail is marked, and its menu kills it instead.
+A row's menu renames it, in a dialog that stays with why a name is refused; restores a lost one; and closes it only at its prompt, as the Core finds it right then: where a program runs, the Server refuses with 409, naming it, and a dialog asks with its message ("vim is running in api; closing ends it."), "Close terminal" closing it then.
+What ignores SIGHUP keeps it closing, as the Core says ([terminals](../core/terminals.md#observing)), with no timer of the GUI: "closing…" for `terminals.kill_after_seconds`, without actions, then the programs the Core names ("python3 is still running"), the row marked as a warning, and its menu offers only Kill; it goes once nothing of it is left, as live hints tell.
 An action that fails says so in the bar, naming it and the Terminal, until the next one is done.
 A row opens its Terminal View.
 
@@ -72,7 +73,8 @@ It connects at once too as the user types or clicks in it while it waits; the ke
 It says why a Restore or close failed.
 While it connects, it says so; an ended one says how, and Ctrl+D closes it and its Panel, as `terminal attach` exits then; a lost one offers Restore, then shows it; a closed one, or one ended with its last screen gone, says so, its Panel staying.
 Closing its Panel only detaches.
-Its bar closes its Terminal, as a row of the Terminals View does, asking where the Core finds a program running, then offers Kill once it is still open 5 s later.
+Its bar closes its Terminal, as a row of the Terminals View does, asking where the Core finds a program running.
+One closing has no screen, which went with its session: the View says what the Core says, "closing…", then "python3 is still running", its bar offering Kill then, and once it is gone, that it is closed.
 Every key goes to the program, Ctrl+W, Ctrl+F and Alt+← and Alt+→ included, but Ctrl+Shift+W, which closes the Panel, Ctrl+Shift+C, which copies the selection, and Ctrl+Shift+V, which pastes, by the browser's own paste.
 A double click selects a word, a triple click a line, and Shift selects also where a program takes the mouse, e.g. htop, as xterm.js does.
 The right-click menu copies, pastes, selects all, and opens the link clicked on.

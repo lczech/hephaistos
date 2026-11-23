@@ -326,24 +326,50 @@ describe("the Terminal View", () => {
     expect(screen.queryByRole("button", { name: "Restore" })).toBeNull();
   });
 
-  it("closes its Terminal from its bar, then offers to kill it once still open 5 s later", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const requests = serveTerminal(); // which goes on listing it
+  it("closes its Terminal from its bar, then shows it closing as the Core says, and Kill", async () => {
+    const open = { id: ID, name: "api", status: "open", command: null, program: "bash" };
+    let listed: object | null = {
+      ...open,
+      program_pid: 4242,
+      at_prompt: true,
+      active_at: secondsAgo(1),
+    };
+    const requests = serveTerminal({
+      answers: {
+        "GET /api/terminals": () => json(listed ? [listed] : []),
+        [`POST /api/terminals/${ID}/close`]: () => {
+          // python3 ignores SIGHUP: its session went, the Terminal stays, closing.
+          listed = { ...open, status: "closing", still_running: [], active_at: secondsAgo(1) };
+          return new Response(null, { status: 204 });
+        },
+        [`POST /api/terminals/${ID}/kill`]: () => {
+          listed = null; // nothing of it is left
+          return new Response(null, { status: 204 });
+        },
+      },
+    });
     const closed = vi.fn();
-    renderWithQueries(
+    const { client } = renderWithQueries(
       <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} onClose={closed} />,
     );
+    await connecting();
     (await screen.findByRole("button", { name: "Close terminal" })).click();
-    await waitFor(() =>
-      expect(requests.some((request) => request.url.endsWith(`/${ID}/close`))).toBe(true),
-    );
-    act(() => vi.advanceTimersByTime(6_000));
+    act(() => last().json({ gone: "closed" })); // its session ended
+    expect(await screen.findByText("closing…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Kill" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Close terminal" })).toBeNull();
+    // Once `terminals.kill_after_seconds` passed, the Core names it, which a live hint brings.
+    listed = { ...listed, still_running: ["python3"] };
+    await act(() => client.invalidateQueries());
+    expect(await screen.findByText("python3 is still running")).toBeInTheDocument();
     (await screen.findByRole("button", { name: "Kill" })).click();
     await waitFor(() =>
       expect(requests.some((request) => request.url.endsWith(`/${ID}/kill`))).toBe(true),
     );
+    await act(() => client.invalidateQueries()); // as the live hint of its row going brings
+    expect(await screen.findByText("This terminal is closed.")).toBeInTheDocument();
+    expect(screen.queryByText("python3 is still running")).toBeNull();
     expect(closed).not.toHaveBeenCalled(); // its Panel stays, saying what became of it
-    vi.useRealTimers();
   });
 
   it("closes its Terminal only at its prompt, else asks, as the Core finds it", async () => {
@@ -369,7 +395,6 @@ describe("the Terminal View", () => {
   });
 
   it("asks nothing and offers no kill after a close that failed", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
     const requests = serveTerminal({
       answers: { [`POST /api/terminals/${ID}/close`]: () => json({ error: "tmux is gone" }, 400) },
     });
@@ -379,10 +404,8 @@ describe("the Terminal View", () => {
     const [close] = requests.filter((request) => request.url.endsWith(`/${ID}/close`));
     expect(await close?.clone().json()).toEqual({ only_at_prompt: true });
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    act(() => vi.advanceTimersByTime(6_000));
     expect(screen.queryByRole("button", { name: "Kill" })).toBeNull();
     expect(screen.getByRole("button", { name: "Close terminal" })).toBeInTheDocument();
-    vi.useRealTimers();
   });
 
   it("lets programs write to the clipboard only while it has focus", async () => {

@@ -1,13 +1,12 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { act } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Schemas } from "../../api/client";
 import { cells, listRows } from "../../test/list";
 import { info, json, renderWithQueries, secondsAgo, serve } from "../../test/server";
 import { InPanel } from "../../test/view";
 import type { Params } from "../address";
-import { byActivity, statusOf, statusText } from "./status";
+import { byActivity, statusOf, statusText, toneOf } from "./status";
 import { TerminalsView } from "./TerminalsView";
 
 type Terminal = Schemas["TerminalJson"];
@@ -64,6 +63,24 @@ const LOST = terminal("old", {
   active_at: secondsAgo(9),
 });
 
+/** Closing, its programs not named yet: the Core gives them time to end. */
+const CLOSING = terminal("job", {
+  status: "closing",
+  program: "python3",
+  program_pid: null,
+  at_prompt: false,
+  closed_at: secondsAgo(2),
+  active_at: secondsAgo(30),
+});
+/** Closing, its programs named: Kill is offered. */
+const STILL = terminal("stub", {
+  ...CLOSING,
+  id: "0199e000-0000-7000-8000-00000000510b",
+  name: "stub",
+  closed_at: secondsAgo(20),
+  still_running: ["python3"],
+});
+
 function Terminals({ at = {} }: { at?: Params }) {
   return <InPanel view={TerminalsView} kind="terminals" params={at} />;
 }
@@ -118,10 +135,12 @@ async function menuOf(name: string): Promise<HTMLElement> {
 }
 
 describe("the statuses of Terminals", () => {
-  it("tell a prompt, a program, ends and losses apart", () => {
-    expect([AT_PROMPT, RUNNING, FAILED, LOST].map(statusOf)).toEqual([
+  it("tell a prompt, a program, closing, ends and losses apart", () => {
+    expect([AT_PROMPT, RUNNING, CLOSING, STILL, FAILED, LOST].map(statusOf)).toEqual([
       "prompt",
       "running",
+      "closing",
+      "closing",
       "failed",
       "lost",
     ]);
@@ -134,6 +153,16 @@ describe("the statuses of Terminals", () => {
     );
     expect(statusText(RUNNING)).toBe("vim is running");
     expect(statusText(LOST)).toBe("lost, as the machine restarted");
+    // As the Core says it: closing for `terminals.kill_after_seconds`, then what still runs.
+    expect(statusText(CLOSING)).toBe("closing…");
+    expect(statusText(STILL)).toBe("python3 is still running");
+    expect(statusText({ ...STILL, still_running: ["python3", "sleep", "vim"] })).toBe(
+      "python3, sleep and vim are still running",
+    );
+    expect(statusText({ ...STILL, still_running: ["run\tme"] })).toBe(
+      "run\\tme is still running", // escaped as the Core escapes it
+    );
+    expect([CLOSING, STILL].map(toneOf)).toEqual(["muted", "warning"]);
   });
 
   it("list the most recently active first", () => {
@@ -190,20 +219,6 @@ describe("the Terminals View", () => {
     expect(changes(requests).at(-1)).toBe(`POST /api/terminals/${RUNNING.id}/close`);
   });
 
-  it("offers no kill after a close it asked about", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    serveTerminals([RUNNING]);
-    renderWithQueries(<Terminals />);
-    await userEvent.click(
-      within(await menuOf("web")).getByRole("menuitem", { name: "Close terminal" }),
-    );
-    const dialog = await screen.findByRole("alertdialog", { name: "Close web?" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    act(() => vi.advanceTimersByTime(6_000));
-    const menu = await menuOf("web");
-    expect(within(menu).queryByRole("menuitem", { name: "Kill" })).toBeNull();
-  });
-
   it("renames one, and restores a lost one", async () => {
     const requests = serveTerminals([AT_PROMPT, LOST]);
     renderWithQueries(<Terminals />);
@@ -229,20 +244,30 @@ describe("the Terminals View", () => {
     );
   });
 
-  it("offers to kill one still open 5 s after closing it", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const requests = serveTerminals([AT_PROMPT]); // which goes on listing it
+  it("shows one closing as the Core says, offering Kill only once it names what still runs", async () => {
+    const requests = serveTerminals([CLOSING, STILL]);
     renderWithQueries(<Terminals />);
-    const close = within(await menuOf("api")).getByRole("menuitem", { name: "Close terminal" });
-    await userEvent.click(close);
-    await waitFor(() => expect(changes(requests)).toHaveLength(1));
-    expect(within(await menuOf("api")).queryByRole("menuitem", { name: "Kill" })).toBeNull();
-    await userEvent.keyboard("{Escape}");
-    act(() => vi.advanceTimersByTime(6_000));
-    await userEvent.click(within(await menuOf("api")).getByRole("menuitem", { name: "Kill" }));
+    expect(await screen.findByText("closing…")).toBeInTheDocument();
+    expect(screen.getByText("python3 is still running")).toBeInTheDocument();
+    fireEvent.contextMenu(screen.getByText("job")); // no actions, neither rename nor restore
+    expect(screen.queryByRole("menu", { name: "Actions on job" })).toBeNull();
+    const menu = await menuOf("stub");
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Kill"]);
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Kill" }));
     await waitFor(() =>
-      expect(changes(requests)).toContain(`POST /api/terminals/${AT_PROMPT.id}/kill`),
+      expect(changes(requests)).toEqual([`POST /api/terminals/${STILL.id}/kill`]),
     );
+  });
+
+  it("filters those closing", async () => {
+    serveTerminals([AT_PROMPT, CLOSING, STILL]);
+    renderWithQueries(<Terminals at={{ status: "closing" }} />);
+    expect(await screen.findByText("closing…")).toBeInTheDocument();
+    expect(listRows().map((row) => cells(row)[0])).toEqual(["job", "stub"]);
   });
 
   it("keeps the rename dialog open with why a name was refused", async () => {
@@ -272,7 +297,6 @@ describe("the Terminals View", () => {
   });
 
   it("asks nothing and offers no kill after a close that failed", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
     const refusing = { [`POST /api/terminals/${RUNNING.id}/close`]: "tmux is gone" };
     const requests = serveTerminals([RUNNING], refusing);
     renderWithQueries(<Terminals />);
@@ -282,12 +306,7 @@ describe("the Terminals View", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not close web: tmux is gone");
     expect(await closes(requests)).toEqual([true]);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    act(() => vi.advanceTimersByTime(6_000));
     const menu = await menuOf("web");
     expect(within(menu).queryByRole("menuitem", { name: "Kill" })).toBeNull();
   });
-});
-
-afterEach(() => {
-  vi.useRealTimers();
 });

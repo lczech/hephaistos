@@ -1,6 +1,6 @@
 import { functionalUpdate } from "@tanstack/react-table";
 import { RotateCcwSquare, Skull, SquarePen, SquarePower } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { Schemas } from "../../api/client";
 import { useInfo, useTerminalActions, useTerminals } from "../../api/queries";
 import { IconButton } from "../../components/IconButton";
@@ -18,7 +18,15 @@ import type { ViewProps } from "../index";
 import { clickOpening, useOpenView } from "../opening";
 import { useTitle } from "../title";
 import { columns, whereText } from "./columns";
-import { byActivity, KILL_AFTER, STATUSES, statusOf, statusText, toneOf } from "./status";
+import {
+  byActivity,
+  killable,
+  STATUSES,
+  statusOf,
+  statusText,
+  stillRunningText,
+  toneOf,
+} from "./status";
 import { type Asked, runningIn, TerminalDialog } from "./TerminalDialog";
 import styles from "./TerminalsView.module.css";
 
@@ -42,22 +50,14 @@ export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
   const openView = useOpenView();
   const home = useInfo().data?.home;
   const [asked, setAsked] = useState<Asked | null>(null);
-  const [closing, setClosing] = useState<ReadonlyMap<string, number>>(new Map());
   const [failed, setFailed] = useState<string | null>(null); // the last action's, if it failed
-  const now = useNow(closing.size > 0 ? 1_000 : 10_000); // each second while a close waits
+  const now = useNow(10_000);
   const filters = columnFilters(columns, params);
   const chosen = filters.find((filter) => filter.id === "status")?.value as string[] | undefined;
   const all = terminals.data ?? NONE;
   const listed = byActivity(all).filter(
     (terminal) => !chosen?.length || chosen.includes(statusOf(terminal)),
   );
-  // A close asked for ends once its Terminal is gone, or no longer open.
-  useEffect(() => {
-    const open = new Set(all.filter((terminal) => terminal.status === "open").map(({ id }) => id));
-    if ([...closing.keys()].some((id) => !open.has(id))) {
-      setClosing((was) => new Map([...was].filter(([id]) => open.has(id))));
-    }
-  }, [all, closing]);
   const [layout, setLayout] = useListLayout("terminals");
   const table = useList("terminals", layout, {
     columns,
@@ -79,18 +79,17 @@ export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
     };
   }
 
-  /** Closes a Terminal, or with `force` kills it. With `onRunning`, only at its prompt: if the
-   * Core finds a program in it, it stays open, and `onRunning` gets what the Server says runs.
-   * A close that fails starts no Kill timer. */
+  /** Closes a Terminal, or with `force` kills it, or what is left of it. With `onRunning`, only
+   * at its prompt: if the Core finds a program in it, it stays open, and `onRunning` gets what
+   * the Server says runs. What ignores SIGHUP keeps it closing, as the Core says, and its row
+   * offers Kill once the Core names what is still running. */
   function close(terminal: Terminal, force: boolean, onRunning?: (running: string) => void) {
-    if (!force) setClosing((was) => new Map(was).set(terminal.id, Date.now()));
     const what = `${force ? "kill" : "close"} ${terminal.name}`;
     actions.close.mutate(
       { id: terminal.id, force, onlyAtPrompt: onRunning !== undefined },
       {
         onSuccess: () => setFailed(null),
         onError: (error) => {
-          setClosing((was) => new Map([...was].filter(([id]) => id !== terminal.id)));
           const running = runningIn(error);
           if (running === null || !onRunning) {
             setFailed(failedText(what, error));
@@ -103,30 +102,26 @@ export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
     );
   }
 
-  /** Whether a close asked for has not ended its Terminal in time: then it may be killed. */
-  function overdue(terminal: Terminal): boolean {
-    const asking = closing.get(terminal.id);
-    return asking !== undefined && now - asking >= KILL_AFTER;
-  }
-
-  function rowActions(terminal: Terminal): RowAction[][] {
-    const kill = overdue(terminal);
-    const ending: RowAction = kill
-      ? { id: "kill", label: "Kill", icon: Skull, onAction: () => close(terminal, true) }
-      : {
-          id: "close",
-          label: "Close terminal",
-          icon: SquarePower,
-          onAction: () =>
-            close(terminal, false, (running) =>
-              setAsked({
-                kind: "close",
-                name: terminal.name,
-                running,
-                onDone: () => close(terminal, false),
-              }),
-            ),
-        };
+  /** What can be done to a Terminal: none to one closing, until Kill is offered. */
+  function rowActions(terminal: Terminal): RowAction[][] | undefined {
+    if (terminal.status === "closing") {
+      if (!killable(terminal)) return undefined;
+      return [[{ id: "kill", label: "Kill", icon: Skull, onAction: () => close(terminal, true) }]];
+    }
+    const ending: RowAction = {
+      id: "close",
+      label: "Close terminal",
+      icon: SquarePower,
+      onAction: () =>
+        close(terminal, false, (running) =>
+          setAsked({
+            kind: "close",
+            name: terminal.name,
+            running,
+            onDone: () => close(terminal, false),
+          }),
+        ),
+    };
     const rename: RowAction = {
       id: "rename",
       label: "Rename…",
@@ -190,9 +185,11 @@ export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
         problem={terminals.data === undefined && terminals.isError}
         stale={terminals.isError}
         older="terminals"
-        tone={(terminal) => (overdue(terminal) ? "warning" : toneOf(terminal))}
+        tone={toneOf}
         squareTitle={(terminal) =>
-          overdue(terminal) ? "still open after closing; kill it from its menu" : ""
+          killable(terminal)
+            ? `${stillRunningText(terminal.still_running)} after closing; kill it from its menu`
+            : ""
         }
         detailsLabel="Terminal details"
         details={(terminal) => (
@@ -211,10 +208,10 @@ export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
             )}
           </dl>
         )}
-        menu={(terminal) => ({
-          label: `Actions on ${terminal.name}`,
-          groups: rowActions(terminal),
-        })}
+        menu={(terminal) => {
+          const groups = rowActions(terminal);
+          return groups && { label: `Actions on ${terminal.name}`, groups };
+        }}
         opens={(terminal) => (click) =>
           openView({ kind: "terminal", params: { id: terminal.id } }, clickOpening(click))
         }

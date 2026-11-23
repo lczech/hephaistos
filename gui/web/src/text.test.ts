@@ -3,6 +3,7 @@ import {
   atLeast,
   capitalised,
   counted,
+  escaped,
   listText,
   nameOrId,
   numberText,
@@ -13,6 +14,15 @@ import {
 } from "./text";
 
 describe("text", () => {
+  it("escapes names as the Core does, keeping all else", () => {
+    expect(escaped("a\tb\nc\rd")).toBe("a\\tb\\nc\\rd");
+    expect(escaped("bell\u0007 del\u007f")).toBe("bell\\x07 del\\x7f");
+    expect(escaped("\udcff")).toBe("\\xff"); // a byte that is not UTF-8, as Python keeps it
+    expect(escaped("\ud800")).toBe("\\xd800"); // another lone surrogate
+    expect(escaped("a\u2028b\u2029")).toBe("a\\u2028b\\u2029");
+    expect(escaped("ünï-😀 x")).toBe("ünï-😀 x");
+  });
+
   it("capitalises the first letter alone", () => {
     expect(capitalised("uncommitted changes")).toBe("Uncommitted changes");
     expect(capitalised("")).toBe("");

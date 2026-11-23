@@ -30,6 +30,30 @@ export function searchWords(search: string | undefined): string[] {
   return search?.split(/\s+/).filter(Boolean) ?? [];
 }
 
+/** What the Core escapes in names and paths (`escaped` in src/hephaistos/core/utils/text.py):
+ * control characters, bytes that are not UTF-8, which it keeps as lone surrogates, and line and
+ * paragraph separators. */
+const UNPRINTABLE = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/gu;
+const SEPARATORS = /[\p{Zl}\p{Zp}]/u;
+const NAMED: Record<string, string> = { "\t": "\\t", "\n": "\\n", "\r": "\\r" };
+const SURROGATE_ESCAPE = 0xdc00; // plus a byte that is not UTF-8, 0x80 to 0xff, as Python keeps it
+
+function hex(value: number, digits: number): string {
+  return value.toString(16).padStart(digits, "0");
+}
+
+/** A name or path safe to show on one line, as the Core escapes it: `a\tb`, `\x01`, `\xff`,
+ * `\u2028`; nothing else changes. */
+export function escaped(text: string): string {
+  return text.replace(UNPRINTABLE, (character) => {
+    const code = character.codePointAt(0) ?? 0;
+    const byte = code - SURROGATE_ESCAPE;
+    if (byte >= 0x80 && byte <= 0xff) return `\\x${hex(byte, 2)}`;
+    if (SEPARATORS.test(character)) return `\\u${hex(code, 4)}`;
+    return NAMED[character] ?? `\\x${hex(code, 2)}`;
+  });
+}
+
 /** Words in a sentence: `a`, `a and b`, `a, b and c`. */
 export function listText(words: string[]): string {
   return words.length > 1
