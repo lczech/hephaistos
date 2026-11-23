@@ -22,10 +22,11 @@ This step only keeps them possible: a Terminal View is addressed by the ID of it
   Others build the same parts: a process holding the pty and a screen to repaint from (Orca: a daemon with a headless xterm.js; VS Code: the pty host), a transport, flow control, xterm.js; here, tmux is the process holding the pty.
 - The Core gets a stream that knows nothing of tmux, behind the Keeper: a first screen, then output bytes, ended or lost; and from the View, keys and sizes.
   Only the tmux modules (`core/terminals/tmux.py`, `tmux_stream.py`) speak tmux, so that another Keeper (herdr-core, shpool, one of our own) gives the same stream.
-- The first screen is the history and the screen of the pane from `capture-pane`, up to `terminals.history`; xterm.js keeps as many lines.
+- The first screen is the history and the screen of the pane from `capture-pane`, up to the history limit of the pane (`#{history_limit}`, `terminals.history` when it was made); the Screen says that limit, and xterm.js keeps as many lines, and a tenth more, as tmux drops a tenth of a full history at once.
   It is how tmux renders them, as iTerm2 repaints too; what comes after is the raw output.
   One line of commands gives it all, so that no output falls between its parts: the state of the pane (cursor, scroll region, modes such as application keys and the mouse), the history, the screen, the main screen saved below the alternate one, and the input tmux holds of a sequence not yet complete (`capture-pane -P`).
   The output after it is what follows the reply to the last of those commands in the stream, cut there by the parser.
+  So the View needs no settings before it connects.
 - The parser of control mode passes what it does not know, and logs it once.
   It ends a block of reply only with the `%end` or `%error` of the same time and number as its `%begin`, as a program can print such a line, which a capture then holds; a line of several commands gets a block for each.
 - Keys: `send-keys -H`, at most 256 bytes a command, sent without waiting for the replies.
@@ -36,7 +37,10 @@ This step only keeps them possible: a Terminal View is addressed by the ID of it
   So the program never waits for a View, and tmux never holds output for one.
 - The Server: one WebSocket per Terminal View, `/api/terminals/{id}/stream`.
   The token is its first message, as for `/api/live`, and a connection with an `Origin` must come from the page of the Server.
+  At most 16 WebSockets, live connections and streams together, wait for their token at once; the Guard refuses any more at once, as it refuses others; those with the token are not limited.
+  `limit_concurrency` of uvicorn counts no WebSockets (its source), so the limit is ours.
   Output and keys are binary messages; sizes, acknowledgements, ended, lost and gone are JSON text messages; WebSocket tells the two apart itself (RFC 6455, opcodes 0x1 and 0x2).
+- The Server answers 503 for a busy database, as for a Keeper that fails: a fault of this Machine, and temporary (RFC 9110, 15.6.4).
 - Sizes: `refresh-client -C`; the pane takes the size of the client used last (`window-size latest`, the default of tmux): of the View once it attaches or sends a key, else e.g. of the CLI, whose keys make it the one used last.
   The stream tells the View the size of the pane (`%layout-change`), and xterm.js keeps that size, which the output was written for, the Panel showing it as well as it can; a View sized otherwise shows a screen half written, as the spike of 2026-10-28 did once.
 
@@ -98,6 +102,7 @@ As in GNOME Terminal and Zed, and the terminal panels of VS Code and JetBrains:
 - Settings in `[gui.terminal]`: `size`, `font`, `font_weight`, `font_weight_bold`, `line_height`, `letter_spacing`, `cursor`, `cursor_blink`, `palette_light`, `palette_dark`, `foreground`, `background`, `cursor_colour`, `selection`, `bold_is_bright`, `minimum_contrast`; those of GNOME Terminal, as xterm.js takes them.
   The size and font of code by default; the palette of GNOME Terminal for both themes; text, background, cursor and selection from the theme of the GUI unless set; `minimum_contrast` 1, colours as they are.
   The colours follow when the theme switches.
+- The App applies the look, its CSS variables and colour scheme, in layout effects (`useLook`, `useTheme`), which React runs before any passive effect: so the Terminal View reads the colours and font in a plain effect, as the page shows them, with no frame to wait for.
 - xterm.js 6 with `@xterm/addon-fit`, `@xterm/addon-webgl` (its own DOM renderer as fallback), `@xterm/addon-unicode11`, `@xterm/addon-web-links` and `@xterm/addon-clipboard`.
 - A new family of Views, Terminals, in green.
 - Icons, from Lucide, updated to 1.77 for `square-chevrons-right`:
@@ -166,6 +171,11 @@ Decided with the user then:
 
 Decided with the user after step 9, each step by an agent, reviewed by another:
 - [ ] 10 Small ones: the Restore icon of Lucide (`rotate-ccw-square`); 503 where tmux is missing or does not answer; at most 500 connections (`limit_concurrency` of uvicorn); forgetting every 24 h; Ctrl+D closing the Panel; reconnecting at once; OSC 52 only from the focused View; `clipboard-read` in the Desktop; the colours following the theme; the scrollback from `terminals.history`, and no other constant in code that repeats a setting or should be one; dropped files in the ideas.
+- [ ] 10a Four more, decided with the user after step 12:
+  - [ ] the look in layout effects, and the Terminal View restyling in a plain effect, without waiting a frame;
+  - [ ] at most 16 WebSockets waiting for their token at once;
+  - [ ] 503 for a busy database;
+  - [ ] the scrollback from the history limit of the pane, in the Screen, without waiting for the settings.
 - [x] 11 The foreground process: `program_pid` in the State of Terminals, `program_pid` and `at_prompt` in the API; closing only at its prompt unless asked, in the Server, the GUI and the CLI; no list of shells.
   Found: at its prompt, the foreground group of the pane (`tpgid`, by one `ps` for all panes) is the process tmux started, with tmux 3.2a, 3.4 and 3.8; State keeps that `pid` too, and whether each pane is so (`in_foreground`, schema 5), as closing ends every pane.
 - [x] 12 Closing: the status `closing`, processes left found by scope or by `HEPHAISTOS_TERMINAL`, checked each second while one closes; 5 s then Kill, decided in the Core; `terminal close` names `terminal kill`.
