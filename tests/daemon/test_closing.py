@@ -1,6 +1,7 @@
 """The Daemon looks at the Terminals that close each second while any does, else not."""
 
 import asyncio
+import logging
 import threading
 
 import pytest
@@ -43,20 +44,71 @@ def test_it_looks_while_any_closes_and_again_once_woken(
     assert threading.main_thread().name not in looked  # never in the event loop
 
 
-def test_a_failure_ends_the_looking_until_woken(
+def test_a_failure_is_looked_at_again_and_logged_once(
     paths: Paths, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """A failed look says nothing of what closes: so it looks again each `INTERVAL`, without
+    waiting to be woken, logging the failure once for as long as it lasts."""
+    monkeypatch.setattr(closing, "INTERVAL", 0.01)
+    looked = 0
+
     def failing(_: Paths, __: object) -> bool:
+        nonlocal looked
+        looked += 1
         raise HephaistosError("the database is busy")
 
     monkeypatch.setattr(observer, "observe_closing", failing)
 
     async def run() -> None:
         task = asyncio.create_task(Closing(paths).run())
-        await asyncio.sleep(0.1)
+        for _ in range(50):
+            await asyncio.sleep(0.01)
         task.cancel()
 
+    caplog.set_level(logging.INFO)
     asyncio.run(run())
-    assert [record.getMessage() for record in caplog.records] == [
+    assert looked > 3
+    assert [r.getMessage() for r in caplog.records if r.name == closing.log.name] == [
         "cannot look at the terminals that close: the database is busy"
+    ]
+
+
+def test_it_looks_until_a_look_succeeds_and_none_closes(
+    paths: Paths, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A temporary failure, then success: it goes on while one closes, and stops once none does.
+    Each kind of failure in a row is logged once, and the recovery."""
+    monkeypatch.setattr(closing, "INTERVAL", 0.01)
+    answers: list[bool | Exception] = [
+        HephaistosError("the database is busy"),
+        HephaistosError("the database is busy"),
+        RuntimeError("a bug"),
+        True,
+        False,
+    ]
+    looked = 0
+
+    def observed(_: Paths, __: object) -> bool:
+        nonlocal looked
+        answer = answers[looked]
+        looked += 1
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(observer, "observe_closing", observed)
+
+    async def run() -> None:
+        task = asyncio.create_task(Closing(paths).run())
+        for _ in range(50):
+            await asyncio.sleep(0.01)
+        task.cancel()
+
+    caplog.set_level(logging.INFO)
+    asyncio.run(run())
+    assert looked == len(answers)  # idle once a look found none closing
+    assert [r.getMessage() for r in caplog.records if r.name == closing.log.name] == [
+        "cannot look at the terminals that close: the database is busy",
+        "looking at the terminals that close failed",
+        "looking at the terminals that close again",
     ]

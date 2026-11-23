@@ -16,6 +16,7 @@ It forgets also once the wall clock went back, e.g. set by hand.
 They are timed in memory only: a restart forgets as it starts, and times them again from there.
 While any Terminal is closing, as processes of it ignored SIGHUP, it looks at what is left of each every second (`daemon/closing.py`), so that a program that ends after 3 s or 3 min ends its Terminal within about a second ([terminals](../core/terminals.md#closing-and-killing)).
 It looks as it starts, after each pass of the Watcher, and when its Server closes or kills a Terminal, and does nothing while none closes.
+A look that fails, e.g. as the database is busy, says nothing of what closes: it looks again each second until one succeeds, logging the failure once for as long as it lasts, and once more when it passes.
 Each look reads the cgroup of the scope of each, else the environment of the processes of the user, without a listing of tmux, and writes only what changed: one gone, or the programs still running once `terminals.kill_after_seconds` passed; so live hints tell a GUI of that, and of nothing else.
 A Terminal that `terminal close` left closing, the Daemon finds at the next pass of the Watcher, up to `watcher.interval` later, as the CLI does not tell it.
 A crashed part restarts after 1 s, doubling up to 60 s, and back to 1 s once it ran for 10 minutes.
