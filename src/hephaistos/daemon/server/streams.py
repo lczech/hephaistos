@@ -191,8 +191,9 @@ class Streams:
             self._guard.refused("terminal stream", where, reason)
             await websocket.close(REFUSED, reason)  # before accepting: the handshake fails
             return
-        await websocket.accept()
-        opened = await _opening(websocket)
+        with self._guard.waiting_for_token():
+            await websocket.accept()
+            opened = await _opening(websocket)
         if opened is None:
             return  # gone
         given, size = opened

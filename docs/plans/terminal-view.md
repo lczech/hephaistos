@@ -173,7 +173,7 @@ Decided with the user after step 9, each step by an agent, reviewed by another:
 - [ ] 10 Small ones: the Restore icon of Lucide (`rotate-ccw-square`); 503 where tmux is missing or does not answer; at most 500 connections (`limit_concurrency` of uvicorn); forgetting every 24 h; Ctrl+D closing the Panel; reconnecting at once; OSC 52 only from the focused View; `clipboard-read` in the Desktop; the colours following the theme; the scrollback from `terminals.history`, and no other constant in code that repeats a setting or should be one; dropped files in the ideas.
 - [ ] 10a Four more, decided with the user after step 12:
   - [ ] the look in layout effects, and the Terminal View restyling in a plain effect, without waiting a frame;
-  - [ ] at most 16 WebSockets waiting for their token at once;
+  - [x] at most 16 WebSockets waiting for their token at once;
   - [ ] 503 for a busy database;
   - [ ] the scrollback from the history limit of the pane, in the Screen, without waiting for the settings.
 - [x] 11 The foreground process: `program_pid` in the State of Terminals, `program_pid` and `at_prompt` in the API; closing only at its prompt unless asked, in the Server, the GUI and the CLI; no list of shells.

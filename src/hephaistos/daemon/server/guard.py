@@ -7,10 +7,11 @@ carry headers from a browser, sends it as its first message. Both must name this
 The guard counts and logs what the app answers.
 """
 
+import contextlib
 import logging
 import time
 import urllib.parse
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Generator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -26,6 +27,11 @@ from hephaistos.daemon.server.token import TokenFile, matches
 
 HOSTS = frozenset({"localhost", "127.0.0.1"})
 HIDDEN = frozenset({"token"})  # query parameters never logged, however spelt
+#: WebSockets accepted and waiting for their token at once, live connections and streams
+#: together, past which more are refused at once: each holds a connection open without the token
+#: for a while, and uvicorn limits none (its `limit_concurrency` counts no WebSockets). A GUI
+#: opens one live connection, and a stream for each Terminal View, each sending its token first.
+MAX_UNAUTHENTICATED = 16
 
 log = logging.getLogger(__name__)
 
@@ -100,6 +106,7 @@ class Guard:
         """Checks requests against the token in `paths`, counting them in `counts`."""
         self._tokens = TokenFile(paths)
         self._counts = counts
+        self._unauthenticated = 0  # WebSockets accepted, without their token yet
         with read_session(paths) as session:
             self._machine = machines.this(session).name
 
@@ -121,14 +128,31 @@ class Guard:
         """Why a live connection is refused before its token; None if it is not.
 
         Browsers let any page open WebSockets to any host, so a browser's (with an `Origin`)
-        must come from this Server's own page; other clients send none.
+        must come from this Server's own page; other clients send none. Past
+        `MAX_UNAUTHENTICATED` waiting for their token, none is let in until one gives it or ends.
         """
         if (foreign := _foreign_host(websocket)) is not None:
             return foreign
         origin = websocket.headers.get("origin")
         if origin is not None and origin != f"http://{websocket.headers.get('host')}":
             return f"only this server's own page may connect, not {origin}"
+        if self._unauthenticated >= MAX_UNAUTHENTICATED:
+            waiting = f"{MAX_UNAUTHENTICATED} connections wait for their token already"
+            return f"{waiting}; try again later"
         return None
+
+    @contextlib.contextmanager
+    def waiting_for_token(self) -> Generator[None]:
+        """Counts a WebSocket as waiting for its token, from before it is accepted until it gave it.
+
+        Entered right after `socket_refusal`, with nothing awaited between, so that no other
+        connection is let through meanwhile.
+        """
+        self._unauthenticated += 1
+        try:
+            yield
+        finally:
+            self._unauthenticated -= 1
 
     def token_refusal(self, given: str) -> str | None:
         """Why a live connection is refused for the token it gave; None if it is not."""

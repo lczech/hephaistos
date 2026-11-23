@@ -23,3 +23,4 @@ It would come from the Checkout's status instead: changes there in one pass and 
 - A login page with a field to paste the Token into, besides `#token=` links (the first link lands in the history of the browser).
 - An `Origin` check for the endpoints that write; live connections have one already.
 - The capabilities of the Machine in `/api/info`.
+- Hardening a Machine shared with other users, who can reach 127.0.0.1 too: e.g. plain HTTP connections held open slowly, a request sent a byte at a time, which the Server sets no limit of its own on; WebSockets waiting for their token are limited already.

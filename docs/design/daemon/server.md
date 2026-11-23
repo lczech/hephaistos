@@ -38,6 +38,8 @@ The GUI keeps it in the browser's local storage for that origin, and takes it ou
 It does so also for a link opened in the page later, e.g. the Desktop's after a renewal.
 It forgets the token on a 401, unless a newer one came meanwhile.
 A live connection is a WebSocket, to which a browser cannot add headers, so it sends the token as its first message.
+At most 16 WebSockets, live connections and streams together, wait for their token at once (`MAX_UNAUTHENTICATED` in `guard.py`), each for up to 5 s; the Server refuses any more at once, before accepting them, as it refuses a foreign one, until one of them gives its token or ends.
+uvicorn limits no WebSockets (its `limit_concurrency` counts none), so this limit is ours; those with the token are not limited.
 Tokens are compared in constant time.
 Refusals are logged as warnings, never with the token.
 

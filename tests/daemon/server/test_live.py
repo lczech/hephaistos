@@ -1,10 +1,12 @@
 import asyncio
+import contextlib
 import logging
 import shutil
 import stat
 import sys
 import threading
 import time
+import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -21,7 +23,7 @@ from hephaistos.core.utils import logs
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon import status
 from hephaistos.daemon.errors import PartError
-from hephaistos.daemon.server import api, live, token
+from hephaistos.daemon.server import api, guard, live, streams, token
 from hephaistos.daemon.server.app import create_app
 from hephaistos.daemon.server.guard import Counts
 from hephaistos.daemon.server.server import Server
@@ -275,6 +277,75 @@ def test_needs_the_token_in_time(client: TestClient, monkeypatch: pytest.MonkeyP
     with _connect(client) as socket, pytest.raises(WebSocketDisconnect) as closed:
         socket.receive_json()
     assert closed.value.code == live.REFUSED
+
+
+def _stream() -> str:
+    return f"ws://127.0.0.1:8264/api/terminals/{uuid.uuid4()}/stream"
+
+
+def _waiting(client: TestClient, sockets: contextlib.ExitStack) -> list[WebSocketTestSession]:
+    """As many WebSockets as may wait for their token at once, live connections and streams."""
+    half = guard.MAX_UNAUTHENTICATED // 2
+    urls = [LIVE] * half + [_stream()] * (guard.MAX_UNAUTHENTICATED - half)
+    return [sockets.enter_context(client.websocket_connect(url)) for url in urls]
+
+
+@pytest.fixture
+def patient(monkeypatch: pytest.MonkeyPatch) -> None:
+    """WebSockets wait for their token for longer than a test runs."""
+    monkeypatch.setattr(live, "TOKEN_TIME", 60.0)
+    monkeypatch.setattr(streams, "TOKEN_TIME", 60.0)
+
+
+@pytest.mark.usefixtures("patient")
+@pytest.mark.parametrize("url", [LIVE, _stream()])
+@pytest.mark.parametrize("freed", ["token", "wrong token", "gone"])
+def test_refuses_websockets_past_those_waiting_for_their_token(
+    client: TestClient, paths: Paths, counts: Counts, url: str, freed: str
+) -> None:
+    """Until one of them gives its token, or leaves; those with the token are not limited."""
+    with contextlib.ExitStack() as sockets:
+        first, *_ = _waiting(client, sockets)
+        with pytest.raises(WebSocketDisconnect) as closed, client.websocket_connect(url):
+            pass
+        assert closed.value.code == live.REFUSED
+        assert counts.refused == 1
+        if freed == "gone":
+            first.close()
+        else:
+            given = token.token(paths) if freed == "token" else "wrong"
+            first.send_json({"token": given})
+        deadline = time.monotonic() + 10
+        while True:  # once the Server took what it sent
+            try:
+                with client.websocket_connect(url):
+                    break
+            except WebSocketDisconnect:
+                assert time.monotonic() < deadline, "no WebSocket accepted again"
+                time.sleep(0.01)
+        live_before = counts.live
+        for admitted in range(1, 4):  # in the one place left, each, as they give their token
+            sockets.enter_context(_connect(client)).send_json({"token": token.token(paths)})
+            while counts.live < live_before + admitted:
+                assert time.monotonic() < deadline, "the WebSocket with the token was not admitted"
+                time.sleep(0.01)
+
+
+def test_websockets_that_give_no_token_in_time_wait_no_longer(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(live, "TOKEN_TIME", 0.2)
+    monkeypatch.setattr(streams, "TOKEN_TIME", 0.2)
+    with contextlib.ExitStack() as sockets:
+        _waiting(client, sockets)
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                with client.websocket_connect(LIVE):
+                    break
+            except WebSocketDisconnect:
+                assert time.monotonic() < deadline, "no WebSocket accepted again"
+                time.sleep(0.05)
 
 
 @pytest.mark.parametrize(

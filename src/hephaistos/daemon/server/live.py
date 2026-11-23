@@ -234,8 +234,9 @@ class Live:
             self._guard.refused("live connection", where, reason)
             await websocket.close(REFUSED, reason)  # before accepting: the handshake fails
             return
-        await websocket.accept()
-        given = await _token(websocket)
+        with self._guard.waiting_for_token():
+            await websocket.accept()
+            given = await _token(websocket)
         if given is None:
             return  # gone
         if (reason := self._guard.token_refusal(given)) is not None:
