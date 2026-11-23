@@ -1193,7 +1193,7 @@
           "type": "object"
         },
         "ErrorJson": {
-          "description": "An answer other than success (400, 401, 403, 404, 410, 500, 503), with the CLI's message.",
+          "description": "An answer other than success, with the message of the CLI.\n\nIts status: 400, 401, 403, 404, 409, 410, 500 or 503.",
           "properties": {
             "checkout": {
               "anyOf": [
@@ -3154,6 +3154,17 @@
           "title": "TablesJson",
           "type": "object"
         },
+        "TerminalCloseJson": {
+          "description": "How to close a Terminal: `only_at_prompt`, refused with 409 if a program runs in it.",
+          "properties": {
+            "only_at_prompt": {
+              "title": "Only At Prompt",
+              "type": "boolean"
+            }
+          },
+          "title": "TerminalCloseJson",
+          "type": "object"
+        },
         "TerminalCreateJson": {
           "description": "A Terminal to create, as `terminal create` does.\n\nIn `directory`, absolute, else the home directory; named `name`, else by it; running\n`command`, else the login shell; at the size of the View about to show it, else that of tmux.",
           "properties": {
@@ -3194,6 +3205,10 @@
             "active_at": {
               "title": "Active At",
               "type": "string"
+            },
+            "at_prompt": {
+              "title": "At Prompt",
+              "type": "boolean"
             },
             "attached": {
               "title": "Attached",
@@ -3316,6 +3331,17 @@
               "title": "Program",
               "type": "string"
             },
+            "program_pid": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Program Pid"
+            },
             "started_at": {
               "title": "Started At",
               "type": "string"
@@ -3332,6 +3358,8 @@
             "directory",
             "current_directory",
             "program",
+            "program_pid",
+            "at_prompt",
             "command",
             "attached",
             "panes",
@@ -5921,7 +5949,7 @@
       },
       "/api/terminals/{terminal_id}/close": {
         "post": {
-          "description": "Closes a Terminal, as `terminal close` does: its processes get SIGHUP.",
+          "description": "Closes a Terminal, as `terminal close` does: its processes get SIGHUP.\n\nWith `only_at_prompt`, one open whose shell is not at its prompt as it is about to close,\ne.g. running vim, or a command Terminal, is refused with 409, naming the program.",
           "operationId": "terminal_close_api_terminals__terminal_id__close_post",
           "parameters": [
             {
@@ -5935,6 +5963,23 @@
               }
             }
           ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TerminalCloseJson"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Body"
+                }
+              }
+            }
+          },
           "responses": {
             "204": {
               "description": "Successful Response"

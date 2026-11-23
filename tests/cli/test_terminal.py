@@ -9,6 +9,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
 import pytest
+import typer
 from typer.testing import CliRunner
 
 from hephaistos.cli import terminal as terminal_cli
@@ -18,7 +19,8 @@ from hephaistos.core.db.sessions import write_session
 from hephaistos.core.observers import terminals as observer
 from hephaistos.core.observers.terminals import Result
 from hephaistos.core.state import terminals
-from hephaistos.core.terminals.keeper import Session
+from hephaistos.core.terminals import actions
+from hephaistos.core.terminals.keeper import TERMINAL_VARIABLE, Session
 from hephaistos.core.terminals.tmux import SIZED, TmuxKeeper, installation
 from hephaistos.core.utils.paths import Paths
 from support import clone, create, eventually, git, slow_scopes
@@ -153,6 +155,66 @@ def test_rename_close_and_kill(tmp_path: Path) -> None:
     ok("create", "-n", "stubborn", "-d", str(tmp_path), "--", "sh", "-c", "trap '' HUP; sleep 600")
     assert ok("kill", "stubborn") == ["Killed terminal stubborn"]
     assert ok("list") == ["name  status  repository  directory  program  attached  active"]
+
+
+@pytest.mark.parametrize(("answer", "closed"), [("y\n", True), ("\n", False)])
+def test_close_asks_in_a_terminal_while_a_program_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: str,
+    closed: bool,  # noqa: FBT001
+) -> None:
+    ok("create", "-n", "api", "-d", str(tmp_path), "--", "sleep", "600")
+    monkeypatch.setattr(tty, "attachable", lambda: True)
+    result = runner.invoke(app, ["terminal", "close", "api"], input=answer)
+    assert result.output.startswith("sleep is running in api. Close it? [y/N]: ")
+    assert result.output.endswith("Closed terminal api\n" if closed else "Aborted.\n")
+    assert result.exit_code == (0 if closed else 1)
+    assert len(ok("list")) == (1 if closed else 2)  # the header, and the Terminal if kept
+
+
+def test_close_asks_nothing_inside_the_terminal_it_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """There, the command itself runs in the foreground: so it would always ask."""
+    ok("create", "-n", "api", "-d", str(tmp_path), "--", "sleep", "600")
+    ok("create", "-n", "web", "-d", str(tmp_path), "--", "sleep", "600")
+    api = json.loads("\n".join(ok("show", "api", "--json")))["id"]
+    monkeypatch.setattr(tty, "attachable", lambda: True)
+    monkeypatch.setenv(TERMINAL_VARIABLE, api)
+    assert ok("close", "api") == ["Closed terminal api"]
+    result = runner.invoke(app, ["terminal", "close", "web"], input="\n")  # another one asks
+    assert result.output.startswith("sleep is running in web. Close it? [y/N]: ")
+
+
+def test_close_closes_the_terminal_it_asked_about(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """By its ID: renamed while asking, another one taking its name, it still closes."""
+    ok("create", "-n", "api", "-d", str(tmp_path), "--", "sleep", "600")
+    monkeypatch.setattr(tty, "attachable", lambda: True)
+
+    def renamed_meanwhile(text: str, **_: object) -> bool:
+        assert text == "sleep is running in api. Close it?"
+        paths = Paths.from_environment()  # not by the CLI, which would attach in a terminal
+        actions.rename(paths, "api", "old")
+        actions.create(paths, tmp_path, name="api", command=["sleep", "600"])
+        return True
+
+    monkeypatch.setattr(typer, "confirm", renamed_meanwhile)
+    assert ok("close", "api") == ["Closed terminal old"]
+    assert [line.split()[0] for line in ok("list")] == ["name", "api"]
+
+
+def test_close_asks_nothing_at_its_prompt_or_from_a_script(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ok("create", "-n", "api", "-d", str(tmp_path))
+    ok("create", "-n", "job", "-d", str(tmp_path), "--", "sleep", "600")
+    monkeypatch.setattr(tty, "attachable", lambda: True)
+    assert ok("close", "api") == ["Closed terminal api"]  # at its prompt
+    monkeypatch.setattr(tty, "attachable", lambda: False)
+    assert ok("close", "job") == ["Closed terminal job"]
 
 
 @pytest.mark.parametrize("command", ["close", "kill"])

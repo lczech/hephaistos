@@ -17,6 +17,7 @@ from hephaistos.core.terminals.keeper import (
     KeeperError,
     NameTakenError,
     NoSuchSessionError,
+    ProgramRunningError,
     Session,
 )
 from hephaistos.core.terminals.tmux import (
@@ -32,6 +33,7 @@ from hephaistos.core.terminals.tmux import (
     scope_of,
     socket_name,
 )
+from hephaistos.core.utils import processes
 from support import eventually
 
 pytestmark = pytest.mark.tmux
@@ -360,6 +362,43 @@ def test_a_split_session_counts_its_panes(keeper: TmuxKeeper, tmp_path: Path) ->
     tmux(keeper, "new-window", "-t", "=api:")
     [session] = keeper.sessions()
     assert session.panes == 3
+
+
+def test_only_a_listing_asks_the_os_what_runs(
+    keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One ps for all panes, and none where what runs is not needed."""
+    new(keeper, "api", tmp_path, SHELL="/bin/sh")
+    tmux(keeper, "split-window", "-d", "-t", "=api:")
+    asked: list[set[int]] = []
+    groups = processes.foreground_groups
+
+    def counted(pids: set[int]) -> dict[int, int]:
+        asked.append(pids)
+        return groups(pids)
+
+    monkeypatch.setattr(processes, "foreground_groups", counted)
+    keeper.sessions()
+    keeper.session("api")
+    assert asked == []
+    [listed] = keeper.listing().sessions
+    assert [len(pids) for pids in asked] == [2]
+    assert (listed.panes, listed.program_pid, listed.in_foreground) == (2, listed.pid, True)
+
+
+def test_kill_only_at_its_prompt_by_what_runs_right_then(
+    keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    new(keeper, "api", tmp_path, SHELL="/bin/sh")
+    eventually(lambda: keeper.listing().sessions[0].in_foreground)
+    tmux(keeper, "send-keys", "-t", "=api:", "sleep 60", "Enter")
+    eventually(lambda: keeper.listing().sessions[0].running == "sleep")
+    with pytest.raises(ProgramRunningError, match=r"^sleep is running in api$"):
+        keeper.kill("api", only_at_prompt=True)
+    tmux(keeper, "send-keys", "-t", "=api:", "C-c", "")
+    eventually(lambda: keeper.listing().sessions[0].in_foreground)
+    keeper.kill("api", only_at_prompt=True)
+    assert keeper.sessions() == []
 
 
 def test_many_terminals_list_quickly(keeper: TmuxKeeper, tmp_path: Path) -> None:
@@ -815,7 +854,7 @@ def test_a_session_gone_between_listing_and_acting(
     listed = keeper.session("api")
     tmux(keeper, "kill-session", "-t", listed.key)  # by another process, meanwhile
 
-    def as_listed_before(_: str) -> Session:
+    def as_listed_before(_: str, **__: bool) -> Session:
         return listed
 
     monkeypatch.setattr(keeper, "session", as_listed_before)

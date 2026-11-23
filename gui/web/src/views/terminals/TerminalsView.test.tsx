@@ -20,6 +20,8 @@ function terminal(name: string, fields: Partial<Terminal> = {}): Terminal {
     directory: "/home/me/proj",
     current_directory: "/home/me/proj/src",
     program: "bash",
+    program_pid: 4242,
+    at_prompt: true,
     command: null,
     attached: 0,
     panes: 1,

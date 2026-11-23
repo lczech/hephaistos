@@ -131,6 +131,10 @@ CREATE TABLE state_terminals (
     active_at         INTEGER NOT NULL,  -- likewise: its last input or output
     current_directory TEXT,  -- of its foreground process; NULL if unknown
     program           TEXT NOT NULL,  -- in its foreground, e.g. bash; last known while lost
+    pid               INTEGER CHECK (pid > 0),  -- of the process it started; NULL unless open
+    program_pid       INTEGER CHECK (program_pid > 0),  -- its foreground process group; likewise
+    -- 1 while in each pane the process started there is in the foreground, as `pid` of the first
+    in_foreground     INTEGER NOT NULL DEFAULT 0 CHECK (in_foreground IN (0, 1)),
     attached          INTEGER NOT NULL CHECK (attached >= 0),  -- clients, e.g. Terminal emulators
     panes             INTEGER NOT NULL CHECK (panes >= 1),  -- more if split outside hephaistos
     exit_status       INTEGER,  -- of an ended one that exited; NULL if a signal ended it
@@ -145,7 +149,8 @@ CREATE TABLE state_terminals (
     CHECK (exit_status IS NULL OR exit_signal IS NULL),
     CHECK ((noticed_at IS NULL) = (lost_because IS NULL)),
     CHECK (status <> 'lost' OR noticed_at IS NOT NULL),
-    CHECK (status <> 'open' OR noticed_at IS NULL)
+    CHECK (status <> 'open' OR noticed_at IS NULL),
+    CHECK (status = 'open' OR (pid IS NULL AND program_pid IS NULL AND in_foreground = 0))
 ) STRICT;
 CREATE UNIQUE INDEX state_terminals_name ON state_terminals (observed_by, name);
 

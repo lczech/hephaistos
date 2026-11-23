@@ -17,10 +17,11 @@ from hephaistos.core import config
 from hephaistos.core.db.sessions import read_session, write_session
 from hephaistos.core.registry import machines
 from hephaistos.core.state import terminals
-from hephaistos.core.state.terminals import NoSuchTerminalError, TerminalStatus
+from hephaistos.core.state.terminals import NoSuchTerminalError, TerminalState, TerminalStatus
 from hephaistos.core.terminals import actions
 from hephaistos.core.terminals.keeper import Session
 from hephaistos.core.terminals.tmux import TmuxKeeper
+from hephaistos.core.utils import processes
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import Timestamp
 from hephaistos.core.utils.paths import Paths
@@ -310,9 +311,9 @@ def test_close_one_lost_meanwhile(
     actions.create(set_up, proj, name="api")
     kill = keeper.kill
 
-    def crashed_first(name: str, *, force: bool = False) -> None:
+    def crashed_first(name: str, **how: bool) -> None:
         tmux(keeper, "kill-server")  # the server ends after the first observation
-        kill(name, force=force)
+        kill(name, **how)
 
     monkeypatch.setattr(keeper, "kill", crashed_first)
     actions.close(set_up, "api", keeper=keeper)
@@ -330,6 +331,150 @@ def test_kill(set_up: Paths, proj: Path, tmp_path: Path) -> None:
     script = f'trap "" HUP TERM; echo $$ > {tmp_path}/pid; exec sleep 60'
     actions.create(set_up, proj, name="stubborn", command=["sh", "-c", script])
     actions.close(set_up, "stubborn", force=True)
+    assert stored(set_up) == {}
+
+
+def observed_running(paths: Paths, keeper: TmuxKeeper, name: str, program: str) -> TerminalState:
+    """The Terminal `name` once observed with `program` in its foreground."""
+
+    def running() -> TerminalState | None:
+        actions.observer.observe(paths, keeper)
+        state = stored(paths)[name]
+        return state if state.program == program else None
+
+    found = eventually(running)
+    assert found is not None
+    return found
+
+
+def test_at_its_prompt_by_the_foreground_process(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path
+) -> None:
+    actions.create(set_up, proj, name="api", environment={"SHELL": "/bin/sh"})
+    prompted(keeper, "api")
+    actions.observer.observe(set_up, keeper)
+    shell = stored(set_up)["api"]
+    assert shell.at_prompt
+    assert shell.program_pid == shell.pid == keeper.session("api").pid
+    tmux(keeper, "send-keys", "-t", "=api:", "sleep 60", "Enter")
+    running = observed_running(set_up, keeper, "api", "sleep")
+    assert not running.at_prompt
+    assert running.program_pid not in {None, running.pid}
+    tmux(keeper, "send-keys", "-t", "=api:", "C-c", "sh", "Enter")  # a shell in the shell
+    nested = observed_running(set_up, keeper, "api", "sh")
+    assert (nested.at_prompt, nested.pid) == (False, shell.pid)
+
+
+def test_close_only_at_its_prompt(set_up: Paths, keeper: TmuxKeeper, proj: Path) -> None:
+    actions.create(set_up, proj, name="api", environment={"SHELL": "/bin/sh"})
+    prompted(keeper, "api")
+    tmux(keeper, "send-keys", "-t", "=api:", "sleep 60", "Enter")
+    observed_running(set_up, keeper, "api", "sleep")
+    with pytest.raises(actions.ProgramRunningError, match=r"^sleep is running in api$") as refused:
+        actions.close(set_up, "api", only_at_prompt=True)
+    assert refused.value.terminal_id == stored(set_up)["api"].id
+    assert keeper.session("api").ending is None  # left running
+    tmux(keeper, "send-keys", "-t", "=api:", "C-c", "")
+    observed_running(set_up, keeper, "api", "sh")
+    actions.close(set_up, "api", only_at_prompt=True)
+    assert stored(set_up) == {}
+
+
+def children(pid: int) -> list[str]:
+    """The programs of the children of a process."""
+    found = subprocess.run(
+        ["ps", "-o", "comm=", "--ppid", str(pid)], capture_output=True, text=True, check=False
+    )
+    return found.stdout.split()
+
+
+def test_at_its_prompt_only_in_every_pane(set_up: Paths, keeper: TmuxKeeper, proj: Path) -> None:
+    """Closing ends every pane, so one split off running a command keeps it from its prompt."""
+    actions.create(set_up, proj, name="api", environment={"SHELL": "/bin/sh"})
+    prompted(keeper, "api")
+    tmux(keeper, "split-window", "-d", "-t", "=api:", "sleep 60")
+
+    def split() -> TerminalState | None:
+        actions.observer.observe(set_up, keeper)
+        state = stored(set_up)["api"]
+        return state if state.panes == 2 else None
+
+    found = eventually(split)
+    assert found is not None
+    assert not found.at_prompt
+    assert (found.program, found.program_pid) == ("sh", found.pid)  # of the first pane
+    with pytest.raises(actions.ProgramRunningError, match=r"^sleep is running in api$"):
+        actions.close(set_up, "api", only_at_prompt=True)
+    assert keeper.session("api").panes == 2  # left running
+
+
+def test_at_its_prompt_after_exec(set_up: Paths, keeper: TmuxKeeper, proj: Path) -> None:
+    """`exec` keeps the process, whichever shell then waits at the prompt."""
+    actions.create(set_up, proj, name="api", environment={"SHELL": "/bin/sh"})
+    prompted(keeper, "api")
+    actions.observer.observe(set_up, keeper)
+    before = stored(set_up)["api"]
+    tmux(keeper, "send-keys", "-t", "=api:", "exec bash --norc --noprofile", "Enter")
+    after = observed_running(set_up, keeper, "api", "bash")
+    assert (after.at_prompt, after.pid) == (True, before.pid)
+
+
+def test_at_its_prompt_where_the_shell_does_not_say(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path
+) -> None:
+    """Known limits: a shell without job control keeps what it runs in its own process group, so
+    in the foreground; a job in the background is not in the foreground either way."""
+    actions.create(set_up, proj, name="api", environment={"SHELL": "/bin/sh"})
+    prompted(keeper, "api")
+    pid = keeper.session("api").pid
+    assert pid is not None
+    tmux(keeper, "send-keys", "-t", "=api:", "sleep 61 &", "Enter")
+    eventually(lambda: "sleep" in children(pid))
+    actions.observer.observe(set_up, keeper)
+    assert stored(set_up)["api"].at_prompt
+    tmux(keeper, "send-keys", "-t", "=api:", "set +m; sleep 62", "Enter")
+    eventually(lambda: children(pid).count("sleep") == 2)
+    actions.observer.observe(set_up, keeper)
+    assert stored(set_up)["api"].at_prompt
+
+
+def test_close_only_at_its_prompt_where_the_os_does_not_say(
+    set_up: Paths, proj: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """E.g. without ps: what runs is unknown, so it is not at its prompt, and its shell is not
+    blamed."""
+    actions.create(set_up, proj, name="api")
+
+    def unknown(_: object) -> dict[int, int]:
+        return {}
+
+    monkeypatch.setattr(processes, "foreground_groups", unknown)
+    with pytest.raises(actions.ProgramRunningError, match=r"^cannot tell what runs in api$"):
+        actions.close(set_up, "api", only_at_prompt=True)
+    assert stored(set_up)["api"].program_pid is None
+
+
+def test_close_only_at_its_prompt_refuses_a_command(set_up: Paths, proj: Path) -> None:
+    """Its program is no shell, so it never waits at a prompt: closing ends it."""
+    actions.create(set_up, proj, name="job", command=["sleep", "60"])
+    with pytest.raises(actions.ProgramRunningError, match=r"^sleep is running in job$"):
+        actions.close(set_up, "job", only_at_prompt=True)
+    actions.close(set_up, "job")
+    assert stored(set_up) == {}
+
+
+def test_close_only_at_its_prompt_closes_ended_and_lost_ones(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path
+) -> None:
+    ended_one(set_up, keeper, proj)
+    actions.create(set_up, proj, name="api")
+    observed = stored(set_up)
+    assert (observed["build"].program_pid, observed["build"].at_prompt) == (None, False)
+    actions.close(set_up, "build", only_at_prompt=True)
+    lose_all(keeper, set_up)
+    lost = stored(set_up)["api"]
+    assert (lost.pid, lost.program_pid, lost.at_prompt) == (None, None, False)
+    actions.close(set_up, "api", only_at_prompt=True)
     assert stored(set_up) == {}
 
 

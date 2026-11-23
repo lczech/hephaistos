@@ -126,6 +126,7 @@ Hidden ones come unless `hidden=false`; what git ignores only with `ignored=true
 
 `POST /api/terminals` creates a Terminal, `PATCH /api/terminals/{id}` renames it, and `close`, `kill` and `restore` below it do as their commands do ([actions](../core/terminals.md#actions)), by the same Core functions, which find it by its ID once they observed, as a name may have changed by hand.
 A new Terminal starts in an absolute `directory`, else the home directory, with the variables tmux takes from the Daemon, i.e. from the systemd user manager (no SSH agent, for one), and at the size of the View about to show it, if given, from 2 to 1000 columns and rows, as a stream takes.
+`close` with `{"only_at_prompt": true}` closes an open Terminal only at its prompt, as the Core finds it right before closing it ([actions](../core/terminals.md#actions)); else it answers 409, its message naming the program, e.g. `make is running in build` for a command Terminal, and the GUI asks, then closes without it.
 `restore` starts a lost Terminal again, as attaching from the CLI does; one open or ended stays as it is.
 
 `/api/terminals/{id}/stream` is a WebSocket per Terminal View, which shows the Terminal until either side closes ([streaming](../core/terminals.md#streaming)).
@@ -139,8 +140,9 @@ The Server closes the streams still open as it stops, so that their clients deta
 
 ## Errors
 
-Errors are `{"error": "<the CLI's message>", "checkout": …}` with 400, 401, 403, 404, 410 or 503.
+Errors are `{"error": "<the message of the CLI>", "checkout": …}` with 400, 401, 403, 404, 409, 410 or 503.
 What the Core refuses is 400, a fault of the request.
+A close only at its prompt of a Terminal running a program is 409, the status alone telling it apart.
 Where the Keeper fails, e.g. tmux is missing or does not answer, or its server ends as a Terminal starts, it is 503, a fault of this Machine.
 A name taken, a session missing, or arguments for tmux longer than the kernel takes, e.g. a long command, is 400.
 Unexpected ones are 500, with their traceback only in the log.

@@ -24,6 +24,7 @@ from hephaistos.core.terminals.keeper import (
     KeeperError,
     NameTakenError,
     NoSuchSessionError,
+    ProgramRunningError,
 )
 from hephaistos.core.terminals.tmux import TmuxKeeper, listable, login_shell
 from hephaistos.core.utils.errors import HephaistosError
@@ -356,21 +357,31 @@ def attach_created(
 
 
 def close(
-    paths: Paths, terminal: str | uuid.UUID, *, force: bool = False, keeper: Keeper | None = None
+    paths: Paths,
+    terminal: str | uuid.UUID,
+    *,
+    force: bool = False,
+    only_at_prompt: bool = False,
+    keeper: Keeper | None = None,
 ) -> TerminalState:
     """Closes a Terminal, by name or ID: SIGHUP, or with `force` SIGKILL first.
 
     Returns it as last known. One ended closes, its last screen with it. The row of one whose
     session is gone is removed, also of one whose session went meanwhile with its server; one
-    that closed meanwhile counts as closed.
+    that closed meanwhile counts as closed. With `only_at_prompt`, one open that is not at its
+    prompt, as the Keeper finds it right before ending it, is refused with ProgramRunningError,
+    which names what runs, and the Terminal: a command Terminal always is.
     """
     keeper = keeper or TmuxKeeper.from_settings(paths)
     _observed(paths, keeper)
     with read_session(paths) as session:
         found = _looked_up(session, terminal)
+    only_at_prompt = only_at_prompt and found.status is TerminalStatus.OPEN
+    if only_at_prompt and found.command is not None:
+        raise ProgramRunningError(found.name, found.program, found.id)
     if not found.session_gone:
         with contextlib.suppress(NoSuchSessionError):  # closed meanwhile
-            keeper.kill(found.name, force=force)
+            keeper.kill(found.name, force=force, only_at_prompt=only_at_prompt)
         _observed(paths, keeper)
         with read_session(paths) as session:
             found_now = state.by_id(session, found.id)

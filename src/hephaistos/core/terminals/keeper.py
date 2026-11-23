@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Protocol
 
 from hephaistos.core.utils.errors import HephaistosError
+from hephaistos.core.utils.text import escaped
 
 #: The variable that tells the programs in a Terminal which Terminal they run in: its ID.
 TERMINAL_VARIABLE = "HEPHAISTOS_TERMINAL"
@@ -29,6 +30,22 @@ class NameTakenError(KeeperError):
 
 class NoSuchSessionError(KeeperError):
     """No session has that name."""
+
+
+class ProgramRunningError(HephaistosError):
+    """A Terminal asked to close only at its prompt runs a program, which closing would end.
+
+    Not a fault of the Keeper: the caller may ask, then close it by `terminal_id`, the ID of the
+    Terminal refused.
+    """
+
+    def __init__(self, name: str, program: str, terminal_id: uuid.UUID | None) -> None:
+        """Creates the error, naming the Terminal and its program; empty where none is known."""
+        if program:
+            super().__init__(f"{escaped(program)} is running in {escaped(name)}")
+        else:
+            super().__init__(f"cannot tell what runs in {escaped(name)}")
+        self.terminal_id = terminal_id
 
 
 @dataclass(frozen=True)
@@ -53,12 +70,25 @@ class Session:
     # What runs in the foreground, e.g. `bash` or `vim`; while it starts, or once ended, what it
     # started. Empty where neither is known, e.g. for a session started by hand.
     program: str
-    pid: int | None  # of the process it started, e.g. the shell; None once ended, if not said
+    # Of the process it started, e.g. the shell; None once ended, if not said. Kept while its
+    # pane is dead, as tmux before 3.8 keeps it: processes that program left may still run.
+    pid: int | None
     attached: int  # clients attached to it, e.g. Terminal emulators showing it
     created_at: datetime
     active_at: datetime  # when it last had input or output
     panes: int  # more than 1 if someone split it outside hephaistos; the first one counts
     ending: Ending | None = None  # how its program ended; None while it runs
+    alive: bool = True  # whether its program runs: its pane may be dead before `ending` says how
+    # What runs in it, from the OS, only in a `Keeper.listing`. The process group in the
+    # foreground of its terminal, e.g. that of vim, whose ID is that of its first process; that
+    # of `pid` while a shell waits at its prompt. None once dead, or where the OS does not say.
+    program_pid: int | None = None
+    # Whether, in each pane alive, the process it started is in the foreground of its terminal,
+    # as a shell waiting at its prompt is, and a command in the first pane as it runs; one split
+    # off with a command runs it. False where the OS does not say for one. Else `running` names
+    # the program of the first pane that is not, e.g. vim; empty where the OS does not say.
+    in_foreground: bool = False
+    running: str = ""
 
 
 @dataclass(frozen=True)
@@ -176,11 +206,15 @@ class Keeper(Protocol):
         ...
 
     def sessions(self) -> list[Session]:
-        """All sessions, of every Terminal; empty if none run, e.g. after a reboot."""
+        """All sessions, of every Terminal; empty if none run, e.g. after a reboot.
+
+        Without what runs in them (`program_pid`, `in_foreground`, `running`), which takes asking
+        the OS.
+        """
         ...
 
     def listing(self) -> Listing:
-        """All sessions, as `sessions`, and the IDs of those it could not read."""
+        """All sessions, as `sessions`, with what runs in them; and the IDs of those not read."""
         ...
 
     def create(  # noqa: PLR0913 - `size` keyword-only
@@ -220,11 +254,13 @@ class Keeper(Protocol):
         """Renames a session; raises NoSuchSessionError, or NameTakenError for `new_name`."""
         ...
 
-    def kill(self, name: str, *, force: bool = False) -> None:
+    def kill(self, name: str, *, force: bool = False, only_at_prompt: bool = False) -> None:
         """Ends a session, its processes getting SIGHUP; raises NoSuchSessionError.
 
         With `force`, they get SIGKILL first, which also ends those that ignore SIGHUP. One that
-        ended closes.
+        ended closes. With `only_at_prompt`, one whose program runs and is not `in_foreground`,
+        as listed right before, is left as it is: raises ProgramRunningError. A command is in the
+        foreground as it runs, so the caller refuses a command Terminal itself.
         """
         ...
 

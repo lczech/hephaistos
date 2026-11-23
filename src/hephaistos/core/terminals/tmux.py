@@ -29,10 +29,11 @@ from hephaistos.core.terminals.keeper import (
     Listing,
     NameTakenError,
     NoSuchSessionError,
+    ProgramRunningError,
     Session,
 )
 from hephaistos.core.terminals.tmux_stream import ENDED_OPTION, TmuxStream, ending, tmux_time
-from hephaistos.core.utils import logs
+from hephaistos.core.utils import logs, processes
 from hephaistos.core.utils import scopes as scopes_module
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import HOME_VARIABLE, Paths
@@ -114,6 +115,7 @@ _FIELDS = (
     "#{pane_dead_status}",  # empty if a signal ended it
     "#{pane_dead_signal}",  # since 3.3; empty before
     "#{pane_dead_time}",  # since 3.3; empty before
+    "#{?pane_start_command,1,0}",  # whether started with a command, e.g. by `split-window vim`
     f"#{{{CONFIG_OPTION}}}",
 )
 _SEPARATOR = "\t\x1f\t"
@@ -250,6 +252,44 @@ def scope_of(pid: int | None) -> str | None:
             unit = line.rsplit("/", 1)[-1]
             return unit if unit.endswith(".scope") else None
     return None
+
+
+def _with_programs(panes: Mapping[str, Sequence[tuple[Session, bool]]]) -> dict[str, Session]:
+    """The first pane of each session, by key, with what runs in its panes, from one ps for all.
+
+    Each pane comes with whether it was started with a command of its own: one split off so runs
+    that command in the foreground of its terminal, as a shell at its prompt would be, so it
+    counts as running; in the first pane, which hephaistos starts with one, the State tells a
+    shell from a command.
+    `program_pid` is that of the first pane; `in_foreground` and `running` count every pane, as
+    closing ends them all. A dead pane has no group, as its process is gone: tmux before 3.8
+    keeps its ID, which another may have by then.
+    """
+    pids = {pane.pid for each in panes.values() for pane, _ in each if pane.alive and pane.pid}
+    groups = processes.foreground_groups(pids)
+    found: dict[str, Session] = {}
+    for key, each in panes.items():
+        first = each[0][0]
+        # Of each pane alive: whether its own process is in the foreground; None if unknown.
+        waiting: list[bool | None] = []
+        running = ""
+        for index, (pane, command) in enumerate(each):
+            if not pane.alive:
+                continue
+            group = groups.get(pane.pid) if pane.pid else None
+            if index and command:  # a command split off runs while its pane lives
+                waiting.append(False)
+            else:
+                waiting.append(None if group is None else group == pane.pid)
+            if waiting[-1] is False and not running:
+                running = pane.program
+        found[key] = dataclasses.replace(
+            first,
+            program_pid=groups.get(first.pid) if first.alive and first.pid else None,
+            in_foreground=bool(waiting) and all(waiting),
+            running=running,
+        )
+    return found
 
 
 def socket_name(setting: str, env: Mapping[str, str] = os.environ) -> str:
@@ -498,8 +538,10 @@ class TmuxKeeper:
 
     # Sessions.
 
-    def _parsed(self, record: str) -> tuple[Session, str] | uuid.UUID | None:
-        """The session of a pane and the config marker its server has.
+    def _parsed(self, record: str) -> tuple[Session, bool, str] | uuid.UUID | None:
+        """The session of a pane, as that pane, whether it started with a command, and a marker.
+
+        The marker is that of the config its server has.
 
         If malformed, logged, the ID of its Terminal, if it reads; else None. The ID reads
         whatever a name or path holds, as it comes before them, after the key, e.g. `$3`.
@@ -525,6 +567,7 @@ class TmuxKeeper:
             dead_status,
             dead_signal,
             dead_time,
+            command,
             marker,
         ) = fields
         if not name:  # e.g. one made by hand as `#`, which tmux 3.8 expands to nothing
@@ -552,25 +595,31 @@ class TmuxKeeper:
                 active_at=tmux_time(active),
                 panes=1,
                 ending=ending(dead, kept, dead_status, dead_signal, dead_time),
+                alive=dead != "1",
             )
         except ValueError:
             log.warning("skipped a tmux session we cannot read: %r", record[: logs.QUOTED])
             return parsed_id
-        return session, marker
+        return session, command == "1", marker
 
     def sessions(self) -> list[Session]:
-        """All sessions, each as its first pane, with the number of its panes."""
-        return self.listing().sessions
+        """All sessions, each as its first pane, with the number of its panes; see `Keeper`."""
+        return self._listing(programs=False).sessions
 
     def listing(self) -> Listing:
-        """All sessions, as `sessions`, and the IDs of those it could not read."""
+        """All sessions, as `sessions`, with what runs in them; and the IDs of those not read."""
+        return self._listing(programs=True)
+
+    def _listing(self, *, programs: bool) -> Listing:
+        """All sessions, with what runs in them, which takes a ps, only with `programs`."""
         self.check()
         result = self._client("list-panes", "-a", "-F", _FORMAT)
         if result.returncode != 0:
             if not self.running() or not self._keys():  # no server, or one without sessions
                 return Listing([])
             raise self._failed(["list-panes"], result)
-        found: dict[str, Session] = {}
+        # By key, each with whether it started with a command; more than one if split by hand.
+        panes: dict[str, list[tuple[Session, bool]]] = {}
         unreadable: set[uuid.UUID] = set()
         markers: set[str] = set()
         output = result.stdout
@@ -582,17 +631,18 @@ class TmuxKeeper:
             if isinstance(parsed, uuid.UUID):
                 unreadable.add(parsed)
                 continue
-            session, marker = parsed
+            session, command, marker = parsed
             markers.add(marker)
-            if (first := found.get(session.key)) is None:
-                found[session.key] = session
-            else:  # a later pane of a session split outside hephaistos: counted only
-                found[session.key] = dataclasses.replace(first, panes=first.panes + 1)
+            panes.setdefault(session.key, []).append((session, command))
         if markers - {config_digest(self.config)}:
             self._load_config()
+        found = (
+            _with_programs(panes) if programs else {key: each[0][0] for key, each in panes.items()}
+        )
+        sessions = [dataclasses.replace(found[key], panes=len(each)) for key, each in panes.items()]
         # A pane read, of a session with another pane that is not, still lists it.
-        readable = {session.terminal_id for session in found.values()}
-        return Listing(list(found.values()), frozenset(unreadable - readable))
+        readable = {session.terminal_id for session in sessions}
+        return Listing(sessions, frozenset(unreadable - readable))
 
     def _load_config(self) -> None:
         """Loads our config into a running server that lacks it, e.g. one started by hand."""
@@ -633,9 +683,9 @@ class TmuxKeeper:
         """Whether a session is named `name`, other than the one with the ID `by_other_than`."""
         return any(s.name == name and s.key != by_other_than for s in self.sessions())
 
-    def session(self, name: str) -> Session:
-        """The session named `name`; raises NoSuchSessionError."""
-        for session in self.sessions():
+    def session(self, name: str, *, programs: bool = False) -> Session:
+        """The session named `name`, what runs in it if `programs`; raises NoSuchSessionError."""
+        for session in self._listing(programs=programs).sessions:
             if session.name == name:
                 return session
         raise NoSuchSessionError(f"no terminal named {name}")
@@ -792,14 +842,18 @@ class TmuxKeeper:
         self.check()
         return TmuxStream([self.binary, *self._options()], self.version, session, size)
 
-    def kill(self, name: str, *, force: bool = False) -> None:
+    def kill(self, name: str, *, force: bool = False, only_at_prompt: bool = False) -> None:
         """Ends a session; see `Keeper.kill`.
 
         With `force`, its scope and the processes in the session of its pane get SIGKILL first, as
         far as tmux still names its process: e.g. those a command left running when it ended.
+        With `only_at_prompt`, what runs is read from the same listing that finds the session,
+        right before ending it; a program started in between still ends with it.
         """
         self.check()
-        session = self.session(name)
+        session = self.session(name, programs=only_at_prompt)
+        if only_at_prompt and session.ending is None and not session.in_foreground:
+            raise ProgramRunningError(session.name, session.running, session.terminal_id)
         if force:
             self._kill_hard(session)
         result = self._client("kill-session", "-t", session.key)

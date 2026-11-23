@@ -56,6 +56,9 @@ DECODERS = {
     "active_at": values.milliseconds,
     "current_directory": values.plain,
     "program": values.plain,
+    "pid": values.plain,
+    "program_pid": values.plain,
+    "in_foreground": values.plain,
     "attached": values.plain,
     "panes": values.plain,
     "exit_status": values.plain,
@@ -102,6 +105,14 @@ class TerminalState:
     panes: int
     observed_at: Timestamp
     observed_by: uuid.UUID
+    # While open: the process it started, e.g. its shell, and the process group in the foreground
+    # of its terminal, e.g. that of vim, which is that of `pid` while the shell waits at its
+    # prompt; None where the OS does not say. Both of its first pane, as `program`.
+    pid: int | None = None
+    program_pid: int | None = None
+    # While open: whether, in each of its panes, the process started there is in the foreground
+    # of its terminal (`Session.in_foreground`); False where the OS does not say.
+    in_foreground: bool = False
     # How its program ended, while ended: an exit status, or the signal, if the Keeper says which.
     exit_status: int | None = None
     exit_signal: int | None = None
@@ -109,6 +120,15 @@ class TerminalState:
     # When its session was found gone, and why: while lost, or ended with its last screen gone.
     noticed_at: datetime | None = None
     lost_because: LostBecause | None = None
+
+    @property
+    def at_prompt(self) -> bool:
+        """Whether it is open, its shell waiting for a command: its own process in the foreground.
+
+        In every pane, if split. Not for a command Terminal, nor for a shell started in the shell,
+        e.g. `bash` typed in `bash`, which closing would end, as it would an ssh or sudo shell.
+        """
+        return self.status is TerminalStatus.OPEN and self.command is None and self.in_foreground
 
     @property
     def session_gone(self) -> bool:
@@ -132,6 +152,9 @@ class TerminalState:
                 None if row["current_directory"] is None else Path(row["current_directory"])
             ),
             program=row["program"],
+            pid=row["pid"],
+            program_pid=row["program_pid"],
+            in_foreground=bool(row["in_foreground"]),
             attached=row["attached"],
             panes=row["panes"],
             observed_at=Timestamp(row["observed_at"]),
@@ -282,6 +305,9 @@ def _write(session: WriteSession, state: TerminalState) -> None:
         if state.current_directory is None
         else utf8(str(state.current_directory)),
         "program": utf8(state.program),
+        "pid": state.pid,
+        "program_pid": state.program_pid,
+        "in_foreground": state.in_foreground,
         "attached": state.attached,
         "panes": state.panes,
         "exit_status": state.exit_status,
@@ -391,6 +417,9 @@ def _close_or_lose(
             state,
             status=TerminalStatus.LOST if state.status is TerminalStatus.OPEN else state.status,
             attached=0,
+            pid=None,
+            program_pid=None,
+            in_foreground=False,
             noticed_at=observed_at.datetime,
             lost_because=because,
             observed_at=observed_at,
@@ -556,6 +585,7 @@ def _found(  # noqa: PLR0913 - keyword-only after the first two: what one observ
     name of the program of its command.
     """
     ending = item.ending
+    running = ending is None and item.alive
     run = old.command if old else command
     ended_at = None
     program, current = item.program, item.current_directory
@@ -577,6 +607,10 @@ def _found(  # noqa: PLR0913 - keyword-only after the first two: what one observ
         active_at=item.active_at,
         current_directory=current,
         program=program,
+        # None for a dead pane, even before its ending reads: its process is gone.
+        pid=item.pid if running else None,
+        program_pid=item.program_pid if running else None,
+        in_foreground=item.in_foreground and running,
         attached=item.attached,
         panes=item.panes,
         observed_at=observed_at,

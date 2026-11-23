@@ -202,6 +202,39 @@ def test_close_or_kill_a_terminal(client: TestClient, tmp_path: Path, how: str) 
     assert client.post(f"{path}/{how}").status_code == 404
 
 
+def test_close_only_at_its_prompt(
+    client: TestClient, paths: Paths, keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    shell = created(client, tmp_path, name="api")
+    path = f"/api/terminals/{shell['id']}"
+    assert (shell["at_prompt"], shell["program_pid"]) == (True, keeper.session("api").pid)
+    tmux(keeper, "send-keys", "-t", "=api:", "sleep 600", "Enter")
+
+    def running() -> dict[str, Any] | None:
+        observer.observe(paths, keeper)
+        found = client.get(path).json()
+        return found if found["program"] == "sleep" else None
+
+    found = eventually(running)
+    assert found is not None
+    assert found["at_prompt"] is False
+    assert found["program_pid"] not in {None, keeper.session("api").pid}
+    answer = client.post(f"{path}/close", json={"only_at_prompt": True})
+    assert (answer.status_code, answer.json()) == (
+        409,
+        {"error": "sleep is running in api", "checkout": None},
+    )
+    assert client.post(f"{path}/close", json={"only_at_prompt": False}).status_code == 204
+    assert client.get(path).status_code == 404
+
+
+def test_close_only_at_its_prompt_closes_a_shell_there(client: TestClient, tmp_path: Path) -> None:
+    shell = created(client, tmp_path)
+    path = f"/api/terminals/{shell['id']}"
+    assert client.post(f"{path}/close", json={"only_at_prompt": True}).status_code == 204
+    assert client.get(path).status_code == 404
+
+
 def test_actions_go_by_id_also_once_renamed_by_hand(
     client: TestClient, keeper: TmuxKeeper, tmp_path: Path
 ) -> None:

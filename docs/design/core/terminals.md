@@ -9,7 +9,8 @@ The Core uses it through a small interface (`core/terminals/keeper.py`): check t
 It knows nothing of the database.
 tmux is the only Keeper (`core/terminals/tmux.py`).
 
-The snapshot of a session has the ID of its Terminal (none until adopted), its name, where it started, the current directory and program of its foreground process, the clients attached, when it was created and last active, how many panes it has, and how its program ended, if it did.
+The snapshot of a session has the ID of its Terminal (none until adopted), its name, where it started, the current directory and program of its foreground process, the process it started, the clients attached, when it was created and last active, how many panes it has, and how its program ended, if it did.
+A listing for an observation also has what runs in it, from the OS: the process group in the foreground of its terminal, whether in each pane the process started there is in the foreground, and else the program of the first pane that is not; other callers, e.g. one looking up a session by name, go without, as that takes a `ps`.
 
 ## tmux
 
@@ -105,6 +106,14 @@ A pane whose fields do not add up is skipped and logged, never misread; so is a 
 Its Terminal still runs, so where its ID reads, as it comes before any name or path, its row stays as it was, e.g. after a `cd` into a directory whose name holds the separator.
 Without a server, or with one whose socket refuses connections, e.g. left by a crash, there are no sessions.
 
+The process group in the foreground of the terminal of each pane comes from the OS, not from tmux, which gives no format for it: one `ps -o pid=,tpgid= -p <pids>` for every pane of every session, by the process tmux started in it (`pane_pid`), in each listing for an observation and in the check of a close only at its prompt, and in no other.
+procps on Linux and the ps of BSD and macOS both give `tpgid`; macOS is not checked yet.
+One `ps` takes about 25 ms on a laptop, which reading `/proc/<pid>/stat` for each pane would save, but only on Linux; one way serves every system, so that a check on macOS checks the same code.
+`pane_current_command`, the program tmux gives, names the process whose ID is that of the same group: on Linux, tmux finds the group by `tcgetpgrp` on the pty of the pane (`osdep-linux.c`).
+`program_pid` is that group for the first pane, as `program` is its program.
+A pane split off with a command of its own (`pane_start_command`), e.g. `split-window vim`, runs it as the process tmux started, which is then in the foreground, as a shell at its prompt is: so it counts as running that command; in the first pane, which hephaistos starts with a command, its shell too, the State tells a shell from a command.
+A dead pane has no group, as tmux before 3.8 keeps the ID of its process, which another may have by then, and the State keeps no ID for it; neither has a process gone meanwhile, nor any where ps is missing or fails, which is logged once for each way; procps exits with 1, saying nothing, where it finds none of the processes, which is no failure.
+
 ### Closing and killing
 
 Closing a Terminal ends its session (`Keeper.kill`), and its processes get SIGHUP, as when a terminal emulator closes a tab.
@@ -179,6 +188,14 @@ A Terminal is **open** while its program runs, **ended** once its pane stays end
 - the server gone in the same boot: it crashed or was killed, so its Terminals are lost;
 - another boot (by the Linux boot ID): they are lost too.
 
+An open one is **at its prompt** while its shell waits for a command: it is no command Terminal, and the process group in the foreground of its terminal is that of the process it started (`program_pid` is `pid`), as a shell with job control puts each command it runs in a group of its own, and itself back in the foreground after.
+A Terminal split by hand into several panes is at its prompt only while each pane alive is, as closing it ends them all: vim in a pane split off makes it running; `program` and `program_pid` stay those of the first pane, and `in_foreground` is stored for all of them.
+No list of shells is needed: a shell started in it, e.g. `bash` typed in `bash`, `ssh` or `sudo -s`, counts as a program running, as closing it ends that shell; `exec bash` keeps the process, so it is at its prompt.
+A session started by hand with another program, e.g. `tmux new vim` on our socket, counts as a shell at its prompt, as the Keeper does not say what it started.
+Where the OS does not say, it is not at its prompt.
+Two cases count as at its prompt, though closing ends something, and are left so: a shell without job control (`set +m`) keeps what it runs in its own process group, so it counts as at its prompt while a command runs; and a job in the background, e.g. `sleep 30 &`, is never in the foreground, though closing ends it where the shell passes SIGHUP on to its jobs, as bash does (dash leaves it running).
+Looking at the children of the shell instead would count a long-lived helper of its prompt, e.g. gitstatusd of powerlevel10k, as a program running.
+Both IDs are stored while it is open, and none once it ended or is lost; an Agent observer may match the process of an Agent to its Terminal by `program_pid`, the group the Agent runs in.
 An ended one keeps its exit status, or the signal that ended it, if tmux says which, and when it ended, or was first seen ended where tmux does not say.
 Lost ones keep their row and name, to be restored with both, or removed by closing them.
 So do ended ones whose session went with the server: they stay ended, with how, their last screen gone.
@@ -205,6 +222,8 @@ Creating, attaching, renaming and closing a Terminal (`core/terminals/actions.py
 Each observes first, so that it acts on what the Keeper holds now, then acts on the Keeper, then observes again: State comes from the one comparison.
 A Terminal whose session is gone, lost or ended, has none, so renaming or closing one changes its row alone; closing removes it, also one whose session went while being closed, as its server ended meanwhile.
 Closing an ended one with its session closes that, its last screen with it.
+Closing only at its prompt (`only_at_prompt`), as the GUI and `terminal close` in a terminal do, refuses an open one that is not at its prompt, naming what runs and carrying its ID, so that the caller can ask, then close that Terminal plainly: "vim is running in api", or "cannot tell what runs in api" where the OS does not say.
+A command Terminal is refused at once; for a shell, the Keeper checks what runs on the same listing that finds its session to end (`Keeper.kill`), right before ending it, so only a program started between that listing and the end ends with it.
 
 A new Terminal starts in an existing directory we can enter, stored with symlinks resolved, whose path is UTF-8, as text in the database is, and holds no separator of our listing (`\x1e`, `\x1f`), as its session would not read back.
 Names and paths only observed, e.g. after a `cd`, are stored with U+FFFD (�) for bytes that are not UTF-8, so that they never stop an observation.

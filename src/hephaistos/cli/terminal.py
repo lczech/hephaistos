@@ -30,6 +30,7 @@ from hephaistos.core.registry.clones import CheckoutDetails
 from hephaistos.core.state import terminals
 from hephaistos.core.state.terminals import TerminalState
 from hephaistos.core.terminals import actions
+from hephaistos.core.terminals.keeper import TERMINAL_VARIABLE, ProgramRunningError
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths, short_path
 from hephaistos.core.utils.text import escaped
@@ -286,9 +287,22 @@ def rename(
 def _closed(name: str, *, force: bool) -> None:
     """Closes a Terminal, or with `force` kills it, and says which it did.
 
-    What is left of a Terminal whose session is gone is removed.
+    What is left of a Terminal whose session is gone is removed. Run in a terminal, closing asks
+    first if a program runs in it, e.g. vim; scripts close it without asking, and so does this
+    command where it runs in the Terminal it closes, as it is then what runs there. Once asked,
+    it closes the Terminal it asked about, by its ID, also if renamed meanwhile.
     """
-    closed = actions.close(Paths.from_environment(), name, force=force)
+    paths = Paths.from_environment()
+    try:
+        closed = actions.close(
+            paths, name, force=force, only_at_prompt=not force and tty.attachable()
+        )
+    except ProgramRunningError as running:
+        refused = running.terminal_id
+        inside = refused is not None and os.environ.get(TERMINAL_VARIABLE) == str(refused)
+        if not inside and not typer.confirm(f"{running}. Close it?", default=False):
+            raise typer.Abort from None
+        closed = actions.close(paths, name if refused is None else refused)
     if closed.session_gone:
         done = "Removed"
     elif closed.status is terminals.TerminalStatus.OPEN and force:

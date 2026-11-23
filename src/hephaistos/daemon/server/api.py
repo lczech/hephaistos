@@ -322,6 +322,12 @@ class TerminalSizeJson(TypedDict, total=False):
     rows: Cells
 
 
+class TerminalCloseJson(TypedDict, total=False):
+    """How to close a Terminal: `only_at_prompt`, refused with 409 if a program runs in it."""
+
+    only_at_prompt: bool
+
+
 def _size(body: TerminalCreateJson | TerminalSizeJson | None) -> tuple[int, int] | None:
     if body and "columns" in body and "rows" in body:
         return body["columns"], body["rows"]
@@ -366,9 +372,17 @@ def terminal_rename(
 
 
 @router.post("/terminals/{terminal_id}/close", status_code=204)
-def terminal_close(paths: PathsOf, terminal_id: uuid.UUID) -> None:
-    """Closes a Terminal, as `terminal close` does: its processes get SIGHUP."""
-    _closed(paths, terminal_id, force=False)
+def terminal_close(
+    paths: PathsOf, terminal_id: uuid.UUID, body: TerminalCloseJson | None = None
+) -> None:
+    """Closes a Terminal, as `terminal close` does: its processes get SIGHUP.
+
+    With `only_at_prompt`, one open whose shell is not at its prompt as it is about to close,
+    e.g. running vim, or a command Terminal, is refused with 409, naming the program.
+    """
+    _closed(
+        paths, terminal_id, force=False, only_at_prompt=(body or {}).get("only_at_prompt", False)
+    )
 
 
 @router.post("/terminals/{terminal_id}/kill", status_code=204)
@@ -377,9 +391,11 @@ def terminal_kill(paths: PathsOf, terminal_id: uuid.UUID) -> None:
     _closed(paths, terminal_id, force=True)
 
 
-def _closed(paths: Paths, terminal_id: uuid.UUID, *, force: bool) -> None:
+def _closed(
+    paths: Paths, terminal_id: uuid.UUID, *, force: bool, only_at_prompt: bool = False
+) -> None:
     try:
-        terminal_actions.close(paths, terminal_id, force=force)
+        terminal_actions.close(paths, terminal_id, force=force, only_at_prompt=only_at_prompt)
     except terminals.NoSuchTerminalError:
         raise _not_found("terminal", terminal_id) from None
 

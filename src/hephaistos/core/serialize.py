@@ -193,6 +193,10 @@ class TerminalJson(TypedDict):
     directory: str  # where it started
     current_directory: str | None
     program: str
+    # The process group in the foreground of its terminal, e.g. that of vim, while open; None
+    # where the OS does not say. At its prompt, that of its shell.
+    program_pid: int | None
+    at_prompt: bool  # open, a shell waiting for a command; never for a command Terminal
     command: list[str] | None  # None for a shell
     attached: int
     panes: int
@@ -282,6 +286,8 @@ def terminal_json(
         directory=str(state.directory),
         current_directory=None if current is None else str(current),
         program=state.program,
+        program_pid=state.program_pid,
+        at_prompt=state.at_prompt,
         command=None if state.command is None else list(state.command),
         attached=state.attached,
         panes=state.panes,

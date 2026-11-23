@@ -21,8 +21,8 @@ BOOT = "boot-1"
 STARTED = datetime(2026, 11, 6, 9, 0, tzinfo=UTC)
 #: Marks a row lost, as if its server had died, by its ID.
 LOSE = (
-    "UPDATE state_terminals SET status = 'lost', noticed_at = 0, lost_because = 'server'"
-    " WHERE id = ?"
+    "UPDATE state_terminals SET status = 'lost', noticed_at = 0, lost_because = 'server',"
+    " pid = NULL, program_pid = NULL WHERE id = ?"
 )
 
 
@@ -372,6 +372,9 @@ def test_commands_are_kept(set_up: Paths) -> None:
         ("command", "not json"),
         ("attached", -1),
         ("panes", 0),
+        ("pid", 0),
+        ("program_pid", -1),
+        ("in_foreground", 2),
         ("id", b"short"),
     ],
 )
@@ -449,6 +452,50 @@ def ended(
 ) -> Session:
     """A session whose program ended: by default, exited with status 1 at ENDED_AT."""
     return session(name, terminal_id, ending=Ending(status=status, signal=signal, at=at))
+
+
+def test_at_its_prompt_while_its_own_process_is_in_the_foreground(set_up: Paths) -> None:
+    api, job = new_id(), new_id()
+    shell = {"program_pid": 4242, "in_foreground": True}
+    update(set_up, session("api", api, **shell), session("job", job, **shell))
+    with write_session(set_up) as written:
+        terminals.update(
+            written,
+            [session("api", api, **shell), session("job", job, **shell)],
+            running=True,
+            boot_id=BOOT,
+            started=written.clock_value,
+            command={job: ("bash", "build.sh")},
+        )
+    found = stored(set_up)
+    assert (found["api"].pid, found["api"].program_pid, found["api"].at_prompt) == (
+        4242,
+        4242,
+        True,
+    )
+    assert not found["job"].at_prompt  # a command, never at a prompt
+    update(set_up, session("api", api, program="vim", program_pid=4250), session("job", job))
+    assert not stored(set_up)["api"].at_prompt
+    update(set_up, session("api", api, program_pid=None), ended("job", job))  # the OS says none
+    found = stored(set_up)
+    assert not found["api"].at_prompt
+    assert (found["job"].pid, found["job"].program_pid) == (None, None)
+    update(set_up, running=False)
+    lost = stored(set_up)["api"]
+    assert (lost.status, lost.pid, lost.program_pid, lost.at_prompt) == ("lost", None, None, False)
+
+
+def test_a_dead_pane_keeps_no_process(set_up: Paths) -> None:
+    """Before tmux 3.8, a dead pane keeps the ID of its process, which another may have by now."""
+    api = new_id()
+    update(set_up, session("api", api, alive=False, in_foreground=True))
+    found = stored(set_up)["api"]
+    assert (found.status, found.pid, found.program_pid, found.at_prompt) == (
+        "open",
+        None,
+        None,
+        False,
+    )
 
 
 def test_an_ended_one_keeps_how(set_up: Paths) -> None:
@@ -577,6 +624,8 @@ def test_only_running_ones_count_as_open(set_up: Paths) -> None:
         "noticed_at = 1, lost_because = 'server'",  # while open
         "status = 'lost', noticed_at = 1, lost_because = 'moon'",
         "status = 'gone'",
+        "status = 'ended', ended_at = 1, exit_status = 1",  # its processes kept
+        "status = 'ended', ended_at = 1, exit_status = 1, pid = NULL, in_foreground = 1",
     ],
 )
 def test_the_schema_refuses_endings_that_cannot_be(set_up: Paths, assignments: str) -> None:
