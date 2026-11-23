@@ -147,6 +147,7 @@ Errors are `{"error": "<the message of the CLI>", "checkout": …}` with 400, 40
 What the Core refuses is 400, a fault of the request.
 A close only at its prompt of a Terminal running a program is 409, the status alone telling it apart.
 Where the Keeper fails, e.g. tmux is missing or does not answer, or its server ends as a Terminal starts, it is 503, a fault of this Machine.
+So is a database another process keeps busy for longer than the Server waits: 503 says that it may pass (RFC 9110, 15.6.4), so the GUI says that it could not load, rather than that it cannot show it.
 A name taken, a session missing, or arguments for tmux longer than the kernel takes, e.g. a long command, is 400.
 Unexpected ones are 500, with their traceback only in the log.
 An error about a Clone or Worktree names it in `checkout`, and its Clone too, with which of them is `gone`.

@@ -16,7 +16,7 @@ from hephaistos.core.terminals.keeper import (
     NoSuchSessionError,
     ProgramRunningError,
 )
-from hephaistos.core.utils.errors import HephaistosError
+from hephaistos.core.utils.errors import DatabaseBusyError, HephaistosError
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon.server import api, live, streams, web
 from hephaistos.daemon.server.api import Observe, RecordChecks
@@ -53,8 +53,8 @@ async def _program_running(_: Request, error: Exception) -> Response:
     return error_response(str(error), 409)
 
 
-async def _keeper_failed(_: Request, error: Exception) -> Response:
-    """The Keeper failed, e.g. tmux is missing or does not answer: a fault of this Machine."""
+async def _unavailable(_: Request, error: Exception) -> Response:
+    """A fault of this Machine, e.g. tmux missing, or the database busy: maybe only for now."""
     return error_response(str(error), 503)
 
 
@@ -96,7 +96,8 @@ def create_app(  # noqa: PLR0913 - what the Daemon gives its Server
     # Starlette takes the handler of the closest class: of the Keeper, a session taken or
     # missing is a fault of the request, the rest one of this Machine.
     app.add_exception_handler(HephaistosError, _refused_by_core)
-    app.add_exception_handler(KeeperError, _keeper_failed)
+    app.add_exception_handler(DatabaseBusyError, _unavailable)
+    app.add_exception_handler(KeeperError, _unavailable)
     app.add_exception_handler(NameTakenError, _refused_by_core)
     app.add_exception_handler(NoSuchSessionError, _refused_by_core)
     app.add_exception_handler(ProgramRunningError, _program_running)

@@ -19,6 +19,7 @@ from hephaistos.core.db import sessions
 from hephaistos.core.db.sessions import write_session
 from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils import commit_graph, files, logs
+from hephaistos.core.utils.errors import DatabaseBusyError
 from hephaistos.core.utils.paths import Paths, short_path
 from hephaistos.daemon.server import token, web
 from hephaistos.daemon.server.app import create_app
@@ -807,6 +808,20 @@ def test_an_unexpected_error_is_logged_not_shown(
     assert record.getMessage() == "failed: GET /api/machines"
     assert record.exc_info is not None
     assert {name: response.headers[name] for name in web.HEADERS} == web.HEADERS
+
+
+def test_a_busy_database_is_503_as_it_may_pass(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def busy(*_: object) -> None:
+        raise DatabaseBusyError(5)
+
+    monkeypatch.setattr(serialize, "machines_json", busy)
+    response = client.get("/api/machines")
+    assert (response.status_code, response.json()) == (
+        503,
+        {"error": str(DatabaseBusyError(5)), "checkout": None},
+    )
 
 
 def test_api_answers_have_the_security_headers(client: TestClient) -> None:
