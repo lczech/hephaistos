@@ -9,6 +9,7 @@ of each Terminal in another one; see `scopes`.
 import dataclasses
 import errno
 import hashlib
+import json
 import logging
 import os
 import pwd
@@ -21,6 +22,7 @@ import uuid
 from collections.abc import Callable, Mapping, Sequence
 from functools import cached_property
 from pathlib import Path
+from typing import cast
 
 from hephaistos.core import config
 from hephaistos.core.terminals.keeper import (
@@ -254,6 +256,29 @@ def scope_of(pid: int | None) -> str | None:
     return None
 
 
+def _own_scope(session: Session) -> bool:
+    """Whether the process of a session runs in the scope hephaistos starts its Terminal in."""
+    unit = f"{TERMINAL_UNIT}-{session.terminal_id}.scope"
+    return session.alive and session.terminal_id is not None and scope_of(session.pid) == unit
+
+
+def daemon_pid(status_file: Path) -> int | None:
+    """The process of the Daemon, as its status file says while it runs; None if none says so.
+
+    One that crashed leaves its process named, which another may have taken since.
+    """
+    try:
+        found: object = json.loads(status_file.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(found, dict):
+        return None
+    said = cast("dict[str, object]", found)
+    pid = said.get("pid")
+    running = said.get("stopped_at") is None
+    return pid if running and isinstance(pid, int) and pid > 0 else None
+
+
 def _with_programs(panes: Mapping[str, Sequence[tuple[Session, bool]]]) -> dict[str, Session]:
     """The first pane of each session, by key, with what runs in its panes, from one ps for all.
 
@@ -263,7 +288,8 @@ def _with_programs(panes: Mapping[str, Sequence[tuple[Session, bool]]]) -> dict[
     shell from a command.
     `program_pid` is that of the first pane; `in_foreground` and `running` count every pane, as
     closing ends them all. A dead pane has no group, as its process is gone: tmux before 3.8
-    keeps its ID, which another may have by then.
+    keeps its ID, which another may have by then. `scoped` is that of the first pane, from its
+    cgroup.
     """
     pids = {pane.pid for each in panes.values() for pane, _ in each if pane.alive and pane.pid}
     groups = processes.foreground_groups(pids)
@@ -288,6 +314,7 @@ def _with_programs(panes: Mapping[str, Sequence[tuple[Session, bool]]]) -> dict[
             program_pid=groups.get(first.pid) if first.alive and first.pid else None,
             in_foreground=bool(waiting) and all(waiting),
             running=running,
+            scoped=_own_scope(first),
         )
     return found
 
@@ -426,8 +453,12 @@ class TmuxKeeper:
         history: int,
         detect_scopes: Callable[[], Scopes | None] = scopes_module.detect,
         timeout: float = TIMEOUT,
+        daemon_status: Path | None = None,
     ) -> None:
-        """A Keeper running `binary` on `socket`, its config written to `config_file`."""
+        """A Keeper running `binary` on `socket`, its config written to `config_file`.
+
+        `daemon_status` is the status file of the Daemon of its Machine, which names its process.
+        """
         self.binary = binary
         self.socket = socket
         self.config_file = config_file
@@ -435,6 +466,7 @@ class TmuxKeeper:
         self.config = config_text(history)  # until `check` knows the version of tmux
         self.timeout = timeout
         self._detect_scopes = detect_scopes
+        self.daemon_status = daemon_status
         self._checked = False
         self.version: tuple[int, int] | None = None  # once `check` found it
 
@@ -447,6 +479,7 @@ class TmuxKeeper:
             socket=socket_name(settings.tmux.socket, env),
             config_file=paths.state_dir / CONFIG_NAME,
             history=settings.history,
+            daemon_status=paths.daemon_status,
         )
 
     @cached_property
@@ -873,35 +906,66 @@ class TmuxKeeper:
                 raise NoSuchSessionError(f"no terminal named {name}")
             # With `force`: gone with its processes, as it should.
 
-    def _scope_left(self, terminal_id: uuid.UUID) -> tuple[str, list[int]] | None:
-        """The scope of a Terminal and the processes in it; None without one, e.g. ended."""
-        if not self.scopes:
+    def _spared(self) -> set[int]:
+        """The processes of no Terminal, nor what they start, besides the one asking: the Daemon.
+
+        Its Watcher asks from a process of its own. Else a Daemon started in a Terminal, e.g. by
+        `daemon run`, would keep it closing, and Kill would kill the Daemon.
+        """
+        pid = None if self.daemon_status is None else daemon_pid(self.daemon_status)
+        return set() if pid is None else {pid}
+
+    def _in_scope(self, terminal_id: uuid.UUID, *, scoped: bool) -> tuple[str, list[int]] | None:
+        """The scope of a Terminal that ran in one, and the processes in it, none once it is gone.
+
+        None for one that never did, or where systemd cannot be asked here, e.g. failing.
+        """
+        if not scoped or not self.scopes:
             return None
         unit = f"{TERMINAL_UNIT}-{terminal_id}.scope"
-        cgroup = self.scopes.cgroup(unit)
-        return None if cgroup is None else (unit, scopes_module.processes(cgroup))
+        try:
+            cgroup = self.scopes.cgroup(unit)
+        except scopes_module.UnansweredError:
+            return None
+        return unit, [] if cgroup is None else scopes_module.processes(cgroup)
 
-    def left(self, terminal_id: uuid.UUID) -> list[str]:
+    def left(self, terminal_id: uuid.UUID, *, scoped: bool) -> list[str]:
         """What still runs of a Terminal whose session is gone; see `Keeper.left`.
 
-        With systemd, the processes in its scope, as long as it has one; without, those whose
-        environment names it (`TERMINAL_VARIABLE`), which the Terminal sets for its program: each
-        passes it on to what it starts, unless it removes it, which hides what it starts then.
+        For one that ran in a scope, the processes in it, none once it is gone: one started in
+        another scope from inside, e.g. by `systemd-run --scope`, is no longer of it. For one that
+        never did, or where systemd cannot be asked, those whose environment names it
+        (`TERMINAL_VARIABLE`), which the Terminal sets for its program: each passes it on to what
+        it starts, unless it removes it, which hides what it starts then.
         """
-        scoped = self._scope_left(terminal_id)
-        if scoped is not None:
-            found = processes.named(scoped[1])
+        spared = self._spared()
+        scope = self._in_scope(terminal_id, scoped=scoped)
+        if scope is not None:
+            found = processes.named(processes.apart_from(scope[1], spared))
         else:
-            found = processes.with_variable(TERMINAL_VARIABLE, str(terminal_id))
+            found = processes.with_variable(TERMINAL_VARIABLE, str(terminal_id), spared=spared)
         return list(dict.fromkeys(process.name for process in found))
 
-    def kill_left(self, terminal_id: uuid.UUID) -> None:
-        """SIGKILL for what `left` finds: its scope, else each process naming it."""
-        scoped = self._scope_left(terminal_id)
-        if scoped is not None and self.scopes:
-            self.scopes.kill(scoped[0])
-        else:
-            processes.kill_with_variable(TERMINAL_VARIABLE, str(terminal_id))
+    def kill_left(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
+        """SIGKILL for what `left` finds: its scope, else each process naming it.
+
+        The whole scope at once, by systemd, unless it holds a process that never counts
+        (`left`): then each other one, checked to be in the scope still once held.
+        """
+        spared = self._spared()
+        scope = self._in_scope(terminal_id, scoped=scoped)
+        if scope is None:
+            processes.kill_with_variable(TERMINAL_VARIABLE, str(terminal_id), spared=spared)
+            return
+        unit, pids = scope
+        killed = processes.apart_from(pids, spared)
+        if not killed:
+            return
+        if killed == pids and self.scopes:
+            self.scopes.kill(unit)
+            return
+        for pid in killed:
+            processes.kill_checked(pid, lambda pid=pid: scope_of(pid) == unit)
 
     def _stop_empty_scopes(self) -> None:
         """Stops the scopes of Terminals that systemd keeps with no process, see `scopes`.

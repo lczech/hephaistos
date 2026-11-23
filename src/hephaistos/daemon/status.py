@@ -16,13 +16,13 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 from hephaistos.core.serialize import CodeJson, HephaistosPathsJson, PathJson
-from hephaistos.core.utils.paths import private_directory
+from hephaistos.core.utils.paths import DAEMON_STATUS_NAME, private_directory
 from hephaistos.daemon.errors import NotStartedError
 
 LOCK_NAME = "daemon.lock"
 LOCK_WAIT = 1.0  # seconds a starting Daemon waits for the lock, which `is_running` takes briefly
 LOCK_RETRY = 0.05  # seconds between attempts
-STATUS_NAME = "daemon.json"
+STATUS_NAME = DAEMON_STATUS_NAME
 
 Trigger = Literal["watcher", "api"]  # what asked for a pass: the timer, or a request
 

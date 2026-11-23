@@ -21,12 +21,12 @@ from hephaistos.core.state import terminals
 from hephaistos.core.state.terminals import NoSuchTerminalError, TerminalState, TerminalStatus
 from hephaistos.core.terminals import actions
 from hephaistos.core.terminals.keeper import Session
-from hephaistos.core.terminals.tmux import TmuxKeeper
+from hephaistos.core.terminals.tmux import TERMINAL_UNIT, TmuxKeeper, scope_of
 from hephaistos.core.utils import processes
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import Timestamp, new_id
 from hephaistos.core.utils.paths import Paths
-from support import eventually, slow_scopes
+from support import eventually, kill_nothing, slow_scopes
 
 pytestmark = pytest.mark.tmux
 
@@ -1078,3 +1078,131 @@ def test_the_server_counts_as_left_in_no_terminal(
     keeper = TmuxKeeper.from_settings(set_up)
     actions.create(set_up, proj, name="api", keeper=keeper)
     assert processes.with_variable("HEPHAISTOS_TERMINAL", str(inside)) == []
+
+
+def test_a_closing_one_names_programs_as_tmux_does(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+) -> None:
+    """A script by its interpreter, as its `#!` line runs it, not by the 15 characters of its
+    file the kernel keeps."""
+    kill_after(0.0)
+    script = proj / "a-very-long-training-script.py"
+    script.write_text(f"#!/usr/bin/python3\n{STUBBORN.format(600)}\n")
+    script.chmod(0o755)
+    actions.create(set_up, proj, name="stub", command=[str(script)], keeper=keeper)
+    found = observed_running(set_up, keeper, "stub", "python3")
+    assert found.pid is not None
+    reaped.append(found.pid)
+    closed = actions.close(set_up, "stub", keeper=keeper, wait=0)
+    assert closed.closing is not None
+    shown = eventually(lambda: closing_looked_at(set_up, keeper))
+    assert shown is not None
+    assert shown.still_running == ("python3",)
+    actions.close(set_up, "stub", keeper=keeper, force=True)
+
+
+def test_a_kill_that_leaves_processes_fails(
+    set_up: Paths,
+    keeper: TmuxKeeper,
+    proj: Path,
+    reaped: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """E.g. a process of root in its scope: it says what is left, and stays closing."""
+    stubborn(set_up, keeper, proj, reaped)
+    assert actions.close(set_up, "stub", keeper=keeper).closing is not None
+
+    monkeypatch.setattr(TmuxKeeper, "kill_left", kill_nothing)
+    with pytest.raises(
+        actions.NotKilledError,
+        match=r"^terminal stub is closing, and python3 is still running in it, which could not be"
+        " killed$",
+    ):
+        actions.close(set_up, "stub", keeper=keeper, force=True)
+    assert stored(set_up)["stub"].status is TerminalStatus.CLOSING
+    monkeypatch.undo()
+    actions.close(set_up, "stub", keeper=keeper, force=True)
+    assert stored(set_up) == {}
+
+
+#: A script for a pane: what `Keeper.left` finds of its own Terminal, written to the file `$1`;
+#: `$2` says whether by its scope. The Keeper runs no tmux for it.
+LEFT_OF_ITSELF = """
+import os, sys, time, uuid
+from pathlib import Path
+from hephaistos.core.terminals.tmux import TmuxKeeper
+from hephaistos.core.utils import scopes
+
+scoped = sys.argv[2] == "scoped"
+keeper = TmuxKeeper(
+    binary="tmux",
+    socket="unused",
+    config_file=Path("/nonexistent"),
+    history=0,
+    detect_scopes=scopes.detect if scoped else lambda: None,
+)
+left = keeper.left(uuid.UUID(os.environ["HEPHAISTOS_TERMINAL"]), scoped=scoped)
+Path(sys.argv[1] + ".new").write_text(" ".join(left) or "-")
+os.replace(sys.argv[1] + ".new", sys.argv[1])
+time.sleep(600)  # until its server ends
+"""
+
+
+@pytest.mark.parametrize("scoped", [False, True], ids=["by its variable", "by its scope"])
+def test_the_process_asking_is_left_of_no_terminal(
+    set_up: Paths,
+    request: pytest.FixtureRequest,
+    proj: Path,
+    scoped: bool,  # noqa: FBT001
+) -> None:
+    """Not even of the one it runs in: e.g. the CLI closing the Terminal it runs in."""
+    keeper: TmuxKeeper = request.getfixturevalue("systemd_keeper" if scoped else "keeper")
+    said = proj / "left"
+    command = [sys.executable, "-c", LEFT_OF_ITSELF, str(said), "scoped" if scoped else "-"]
+    created = actions.create(set_up, proj, name="asks", command=command, keeper=keeper)
+    if scoped:
+        assert scope_of(keeper.session("asks").pid) == f"{TERMINAL_UNIT}-{created.id}.scope"
+    assert eventually(said.exists)
+    assert said.read_text() == "-"
+
+
+def test_one_started_in_another_scope_from_inside_is_left_of_none(
+    set_up: Paths, systemd_keeper: TmuxKeeper, proj: Path, reaped: list[int]
+) -> None:
+    """Its scope gone, nothing is left of a Terminal that ran in one, though a process that
+    went into another scope, by `systemd-run --scope`, keeps its environment."""
+    keeper = systemd_keeper
+    started = proj / "started"
+    script = (
+        f"systemd-run --user --scope --quiet --collect -- nohup sleep 600 >/dev/null 2>&1 &"
+        f" echo $! > {started}.new && mv {started}.new {started}; exec sleep 600"
+    )
+    actions.create(set_up, proj, name="out", command=["sh", "-c", script], keeper=keeper)
+    eventually(started.exists)
+    pid = int(started.read_text())
+    reaped.append(pid)
+    found = eventually(lambda: tmux_scope_of(pid))
+    assert found is not None
+    assert found.startswith("run-")
+    observed = observed_running(set_up, keeper, "out", "sleep")
+    assert observed.scoped
+    assert observed.pid is not None
+    reaped.append(observed.pid)
+    with_variable = processes.with_variable("HEPHAISTOS_TERMINAL", str(observed.id))
+    assert pid in [process.pid for process in with_variable]  # its environment says so
+    closed = actions.close(set_up, "out", keeper=keeper)
+    assert closed.closing is None
+    assert stored(set_up) == {}
+    assert alive(pid)
+    assert keeper.scopes is not None
+    scopes = keeper.scopes
+    unit = f"{TERMINAL_UNIT}-{observed.id}.scope"
+    assert eventually(lambda: scopes.cgroup(unit) is None)  # collected
+    assert keeper.left(observed.id, scoped=True) == []
+    assert keeper.left(observed.id, scoped=False) == ["sleep"]  # by its variable
+
+
+def tmux_scope_of(pid: int) -> str | None:
+    """The scope a process runs in, once systemd moved it there."""
+    unit = scope_of(pid)
+    return unit if unit is not None and not unit.startswith(TERMINAL_UNIT) else None

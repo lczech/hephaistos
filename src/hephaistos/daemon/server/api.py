@@ -392,7 +392,10 @@ def terminal_close(
 
 @router.post("/terminals/{terminal_id}/kill", status_code=204)
 def terminal_kill(paths: PathsOf, request: Request, terminal_id: uuid.UUID) -> None:
-    """Kills a Terminal, as `terminal kill` does: SIGKILL first; for a closing one, what is left."""
+    """Kills a Terminal, as `terminal kill` does: SIGKILL first; for a closing one, what is left.
+
+    What it cannot kill, e.g. a process of root, is refused with 400, naming it.
+    """
     _closed(paths, request, terminal_id, force=True)
 
 
@@ -404,14 +407,21 @@ def _closed(
     force: bool,
     only_at_prompt: bool = False,
 ) -> None:
-    """Closes a Terminal; one left closing, the Daemon looks at each second until it is gone."""
+    """Closes a Terminal; one left closing, the Daemon looks at each second until it is gone.
+
+    One killed with processes left that could not be killed is refused with what the CLI says.
+    """
+    closing = cast("Callable[[], None] | None", request.app.state.closing)
     try:
         closed = terminal_actions.close(
             paths, terminal_id, force=force, only_at_prompt=only_at_prompt
         )
     except terminals.NoSuchTerminalError:
         raise _not_found("terminal", terminal_id) from None
-    closing = cast("Callable[[], None] | None", request.app.state.closing)
+    except terminal_actions.NotKilledError:
+        if closing is not None:
+            closing()
+        raise
     if closed.closing is not None and closing is not None:
         closing()
 

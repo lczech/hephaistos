@@ -124,13 +124,15 @@ def test_stop_empty_where_systemctl_fails(tmp_path: Path, monkeypatch: pytest.Mo
     assert Scopes("systemd-run", {}, "/nonexistent/systemctl").stop_empty("ours-*.scope") == []
 
 
-#: A user manager whose units run in /m/app.slice, but `gone.scope`, which has no cgroup.
+#: A user manager whose units run in /m/app.slice, but `gone.scope`, which has no cgroup, and
+#: `failing.scope`, which it fails to show.
 UNITS_SYSTEMCTL = """#!/bin/sh
 shift  # --user
 echo "$*" >> "$0.log"
 for unit; do :; done  # the last argument
 case "$1 $unit" in
 "show gone.scope") echo ;;
+"show failing.scope") echo 'Failed to connect to bus' >&2; exit 1 ;;
 show*) echo "/m/app.slice/$unit" ;;
 esac
 """
@@ -152,6 +154,8 @@ def test_the_cgroup_and_processes_of_a_unit(
     assert scopes.processes(unit) == [10, 11, 12]
     assert found.cgroup("gone.scope") is None
     assert found.cgroup("other.scope") is None  # named, but its cgroup is gone already
+    with pytest.raises(scopes.UnansweredError):
+        found.cgroup("failing.scope")  # unknown, unlike one gone
     assert scopes.processes(tmp_path / "cgroup" / "nothing") == []
     found.kill("ours.scope")
     assert Path(f"{systemctl}.log").read_text().splitlines()[-1] == (

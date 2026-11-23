@@ -28,6 +28,10 @@ CGROUPS = Path("/sys/fs/cgroup")  # cgroup v2
 LITERAL_SINCE = 254  # the systemd that has `--expand-environment`
 
 
+class UnansweredError(Exception):
+    """systemctl failed, e.g. did not answer: what it would show is unknown, which is logged."""
+
+
 @dataclass(frozen=True)
 class Scopes:
     """The systemd user manager, reachable: its environment, and a way into scopes of it."""
@@ -90,10 +94,13 @@ class Scopes:
         """The cgroup of `unit`, by its `ControlGroup`; None where it has none, e.g. ended.
 
         systemd names the cgroup of a unit by that property: how it lays out its cgroups is no
-        API of it (systemd.io/CGROUP_DELEGATION).
+        API of it (systemd.io/CGROUP_DELEGATION). It shows none for a unit it does not know, e.g.
+        a scope collected once empty (`--collect`). Raises UnansweredError where systemctl fails.
         """
         shown = _systemctl(self.systemctl, "show", "--property=ControlGroup", "--value", "--", unit)
-        path = (shown or "").strip()
+        if shown is None:
+            raise UnansweredError(unit)
+        path = shown.strip()
         if not path:
             return None
         found = CGROUPS / path.lstrip("/")

@@ -6,7 +6,7 @@ import os
 import re
 import signal
 import subprocess
-from collections.abc import Collection, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -64,7 +64,7 @@ def foreground_groups(pids: Collection[int], *, ps: str = PS) -> dict[int, int]:
     return groups
 
 
-#: Where Linux shows each process: its environment, parent and name.
+#: Where Linux shows each process: its environment, parent, cgroup and program.
 PROC = Path("/proc")
 
 
@@ -76,34 +76,51 @@ class Process:
     name: str
 
 
+def program_name(argument: str) -> str:
+    """The name of a program as tmux gives it from the first argument of its process.
+
+    As `parse_window_name` of tmux: without quotes, `exec `, leading spaces and dashes (`-bash`
+    of a login shell), what follows a space, and what ends it that is neither a letter, a digit
+    nor punctuation of ASCII; a path, by its last part.
+    """
+    name = argument.removeprefix('"').partition('"')[0].removeprefix("exec ")
+    name = name.lstrip(" -").partition(" ")[0]
+    while len(name) > 1 and not _graphic(name[-1]):
+        name = name[:-1]
+    return Path(name).name if name.startswith("/") else name
+
+
+def _graphic(character: str) -> bool:
+    """Whether `character` is a letter, a digit or punctuation of ASCII, as `isgraph` of C."""
+    return character.isascii() and character.isprintable() and character != " "
+
+
+def _name(proc: Path, pid: int) -> str | None:
+    """The name of the program of a process, as tmux names that of a pane; None once gone.
+
+    By its first argument (`/proc/<pid>/cmdline`), as tmux reads it (`osdep_get_name`), so that a
+    script started by its `#!` line is named by its interpreter, e.g. `python3`, as tmux shows
+    it; by the name the kernel keeps (`/proc/<pid>/comm`, at most 15 characters) where it has
+    none, e.g. a kernel thread, or one that cleared its arguments.
+    """
+    directory = proc / str(pid)
+    try:
+        first = (directory / "cmdline").read_bytes().partition(b"\0")[0]
+        if first:
+            return program_name(first.decode(errors="replace"))
+        return (directory / "comm").read_text(errors="replace").strip()
+    except OSError:  # gone meanwhile
+        return None
+
+
 def named(pids: Iterable[int], *, proc: Path = PROC) -> list[Process]:
     """The processes in `pids` with the names of their programs, by pid; those gone left out.
 
-    By `/proc/<pid>/comm`, the name the kernel keeps, at most 15 characters, as `ps -o comm`
-    shows it; on Linux only.
+    Named as tmux names the program of a pane; on Linux only.
     """
-    found: list[Process] = []
-    for pid in sorted(set(pids)):
-        try:
-            name = (proc / str(pid) / "comm").read_text(errors="replace").strip()
-        except OSError:  # gone meanwhile
-            continue
-        found.append(Process(pid, name))
-    return found
-
-
-def with_variable(variable: str, value: str, *, proc: Path = PROC, ps: str = PS) -> list[Process]:
-    """The processes of this user whose environment sets `variable` to `value`, by pid.
-
-    As each started, or as it set them before it executed its program: a process cannot change
-    what the OS shows of its environment after that. Not this process, nor its children, e.g.
-    the tmux clients of a Daemon started where `variable` is set. On Linux by `/proc/<pid>/environ`,
-    which only the processes of this user show; elsewhere by `ps -E` (macOS, not checked yet).
-    A zombie shows no environment, so it is left out.
-    """
-    if (proc / "self" / "environ").exists():
-        return _with_variable_in_proc(variable, value, proc)
-    return _with_variable_by_ps(variable, value, ps)
+    return [
+        Process(pid, name) for pid in sorted(set(pids)) if (name := _name(proc, pid)) is not None
+    ]
 
 
 def _parent(proc: Path, pid: int) -> int | None:
@@ -116,6 +133,59 @@ def _parent(proc: Path, pid: int) -> int | None:
     return int(fields[1]) if len(fields) > 1 and fields[1].isdecimal() else None
 
 
+def _spared(pid: int, spared: Collection[int], parent: Callable[[int], int | None]) -> bool:
+    """Whether a process is one of `spared`, or descends from one, by the `parent` of each."""
+    seen: set[int] = set()
+    current: int | None = pid
+    while current is not None and current > 0 and current not in seen:
+        if current in spared:
+            return True
+        seen.add(current)
+        current = parent(current)
+    return False
+
+
+def _with_own(spared: Collection[int]) -> set[int]:
+    return {os.getpid(), *spared}
+
+
+def apart_from(pids: Iterable[int], spared: Collection[int], *, proc: Path = PROC) -> list[int]:
+    """The processes in `pids`, by pid, but this process, those in `spared`, and what they started.
+
+    What they started counts while it is their descendant: one whose parent ended, e.g. a job
+    left by a shell that exited, belongs to the process that took it as its child. On Linux only.
+    """
+    never = _with_own(spared)
+    return [
+        pid
+        for pid in sorted(set(pids))
+        if not _spared(pid, never, lambda each: _parent(proc, each))
+    ]
+
+
+def with_variable(
+    variable: str,
+    value: str,
+    *,
+    spared: Collection[int] = (),
+    proc: Path = PROC,
+    ps: str = PS,
+) -> list[Process]:
+    """The processes of this user whose environment sets `variable` to `value`, by pid.
+
+    As the OS shows their environment: as each started, or as it set it before it executed its
+    program; a process may still overwrite that memory, e.g. to change its title, or replace it
+    (`PR_SET_MM_ENV_START`), which hides it from this look.
+    Not this process, those in `spared`, nor their descendants (`apart_from`), e.g. the tmux
+    clients of a Daemon started where `variable` is set. On Linux by `/proc/<pid>/environ`, which
+    only the processes of this user show; elsewhere by `ps -E` (macOS, not checked yet).
+    A zombie shows no environment, so it is left out.
+    """
+    if (proc / "self" / "environ").exists():
+        return _with_variable_in_proc(variable, value, _with_own(spared), proc)
+    return _with_variable_by_ps(variable, value, _with_own(spared), ps)
+
+
 def _has_variable(proc: Path, pid: int, pair: bytes) -> bool:
     try:
         environment = (proc / str(pid) / "environ").read_bytes()
@@ -124,36 +194,41 @@ def _has_variable(proc: Path, pid: int, pair: bytes) -> bool:
     return pair in environment.split(b"\0")
 
 
-def _with_variable_in_proc(variable: str, value: str, proc: Path) -> list[Process]:
+def _with_variable_in_proc(
+    variable: str, value: str, spared: Collection[int], proc: Path
+) -> list[Process]:
     pair = os.fsencode(f"{variable}={value}")
-    own = os.getpid()
     pids = [
         pid
         for entry in proc.iterdir()
         if entry.name.isdecimal()
-        and (pid := int(entry.name)) != own
-        and _has_variable(proc, pid, pair)
-        and _parent(proc, pid) != own
+        and _has_variable(proc, pid := int(entry.name), pair)
+        and not _spared(pid, spared, lambda each: _parent(proc, each))
     ]
     return named(pids, proc=proc)
 
 
-def _with_variable_by_ps(variable: str, value: str, ps: str) -> list[Process]:
+def _with_variable_by_ps(
+    variable: str, value: str, spared: Collection[int], ps: str
+) -> list[Process]:
     """By `ps -E`, which BSD and macOS have: it adds the environment to the command shown.
 
     Not checked on macOS yet. The pair counts as a word of that text, so a value with spaces
-    is not found.
+    is not found. A process descends from one in `spared` by the parents of the processes it
+    lists, those of this user.
     """
     listed = _ps(ps, "-E", "-ww", "-x", "-U", str(os.getuid()), "-o", "pid=,ppid=,command=")
     word = re.compile(rf"(?:^|\s){re.escape(variable)}={re.escape(value)}(?:\s|$)")
-    own = os.getpid()
-    pids: list[int] = []
+    parents: dict[int, int] = {}
+    setting: list[int] = []
     for line in listed.splitlines():
         fields = line.split(None, 2)
         if len(fields) == 3 and fields[0].isdecimal() and fields[1].isdecimal():  # noqa: PLR2004 - the three asked for
-            pid, parent = int(fields[0]), int(fields[1])
-            if own not in (pid, parent) and word.search(fields[2]):
-                pids.append(pid)
+            pid = int(fields[0])
+            parents[pid] = int(fields[1])
+            if word.search(fields[2]):
+                setting.append(pid)
+    pids = [pid for pid in setting if not _spared(pid, spared, parents.get)]
     if not pids:
         return []
     names = _ps(ps, "-o", "pid=,comm=", "-p", ",".join(map(str, sorted(pids))))
@@ -194,29 +269,42 @@ def _ps(ps: str, *args: str) -> str:
     return result.stdout
 
 
+def kill_checked(pid: int, still: Callable[[], bool]) -> None:
+    """SIGKILL for a process, if `still` holds once it is held, e.g. still in a scope.
+
+    On Linux by a pidfd, so that a process that ended since and whose ID another took is never
+    hit; elsewhere by its ID. Best effort: one gone, or of another user, is left.
+    """
+    if not hasattr(os, "pidfd_open"):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, signal.SIGKILL)
+        return
+    try:
+        descriptor = os.pidfd_open(pid)
+    except OSError:  # gone meanwhile
+        return
+    try:
+        if still():
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                signal.pidfd_send_signal(descriptor, signal.SIGKILL)
+    finally:
+        os.close(descriptor)
+
+
 def kill_with_variable(
-    variable: str, value: str, *, proc: Path = PROC, ps: str = PS
+    variable: str,
+    value: str,
+    *,
+    spared: Collection[int] = (),
+    proc: Path = PROC,
+    ps: str = PS,
 ) -> list[Process]:
     """SIGKILL for the processes that `with_variable` finds; returns them.
 
-    On Linux each by a pidfd, checked again once open, so that a process that ended since and
-    whose ID another took is never hit; elsewhere by its ID.
+    Each checked again once held (`kill_checked`), for the variable.
     """
-    found = with_variable(variable, value, proc=proc, ps=ps)
+    found = with_variable(variable, value, spared=spared, proc=proc, ps=ps)
     pair = os.fsencode(f"{variable}={value}")
     for process in found:
-        if not hasattr(os, "pidfd_open"):
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.kill(process.pid, signal.SIGKILL)
-            continue
-        try:
-            descriptor = os.pidfd_open(process.pid)
-        except OSError:  # gone meanwhile
-            continue
-        try:
-            if _has_variable(proc, process.pid, pair):
-                with contextlib.suppress(ProcessLookupError, PermissionError):
-                    signal.pidfd_send_signal(descriptor, signal.SIGKILL)
-        finally:
-            os.close(descriptor)
+        kill_checked(process.pid, lambda pid=process.pid: _has_variable(proc, pid, pair))
     return found

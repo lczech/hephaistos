@@ -60,6 +60,7 @@ DECODERS = {
     "pid": values.plain,
     "program_pid": values.plain,
     "in_foreground": values.plain,
+    "scoped": values.plain,
     "attached": values.plain,
     "panes": values.plain,
     "exit_status": values.plain,
@@ -117,6 +118,9 @@ class TerminalState:
     # While open: whether, in each of its panes, the process started there is in the foreground
     # of its terminal (`Session.in_foreground`); False where the OS does not say.
     in_foreground: bool = False
+    # Whether its process ran in a scope of its own (`Session.scoped`): as last seen while open,
+    # kept once it ended or closes, as what is left of it is in that scope.
+    scoped: bool = False
     # How its program ended, while ended: an exit status, or the signal, if the Keeper says which.
     exit_status: int | None = None
     exit_signal: int | None = None
@@ -164,6 +168,7 @@ class TerminalState:
             pid=row["pid"],
             program_pid=row["program_pid"],
             in_foreground=bool(row["in_foreground"]),
+            scoped=bool(row["scoped"]),
             attached=row["attached"],
             panes=row["panes"],
             observed_at=Timestamp(row["observed_at"]),
@@ -326,6 +331,7 @@ def _write(session: WriteSession, state: TerminalState) -> None:
         "pid": state.pid,
         "program_pid": state.program_pid,
         "in_foreground": state.in_foreground,
+        "scoped": state.scoped,
         "attached": state.attached,
         "panes": state.panes,
         "exit_status": state.exit_status,
@@ -356,14 +362,21 @@ def _delete(session: WriteSession, terminal_id: uuid.UUID) -> None:
 def rename_lost(session: WriteSession, state: TerminalState, new_name: str) -> None:
     """Renames a Terminal whose session is gone, e.g. a lost one, as it has none to rename.
 
-    Raises HephaistosError if another Terminal took `new_name` meanwhile.
+    Its row alone changes, if still there: one that went meanwhile, e.g. closing until its last
+    process ended, raises NoSuchTerminalError. Raises HephaistosError if another Terminal took
+    `new_name` meanwhile.
     """
     try:
-        _write(session, replace(state, name=new_name, observed_at=session.tick()))
+        renamed = session.conn.execute(
+            "UPDATE state_terminals SET name = ?, observed_at = ? WHERE id = ?",
+            (utf8(new_name), session.tick(), state.id),
+        ).rowcount
     except sqlite3.IntegrityError:
         raise HephaistosError(
             f"a terminal named {escaped(new_name)} exists; choose another name"
         ) from None
+    if not renamed:
+        raise NoSuchTerminalError(state.name)
 
 
 def restored(session: WriteSession, state: TerminalState) -> None:
@@ -417,25 +430,25 @@ class Closing:
     kill_after: timedelta  # `terminals.kill_after_seconds`
     #: When a close was asked for, by the ID of its Terminal, if this process asked.
     asked: Mapping[uuid.UUID, datetime] = field(default_factory=dict[uuid.UUID, datetime])
+    #: The clock of the Machine as they were looked at, by which `kill_after` passes, and
+    #: `asked` and `closed_at` were taken.
+    now: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
-def _closing(
-    state: TerminalState, programs: Sequence[str], closing: Closing, now: Timestamp
-) -> TerminalState:
+def _closing(state: TerminalState, programs: Sequence[str], closing: Closing) -> TerminalState:
     """`state`, closing, as `programs` are left of it: since asked, or found so, the earlier.
 
-    Its programs show once `kill_after` passed since; nothing of what ran before stays.
+    Its programs show once `kill_after` passed since, by `closing.now`, the one clock all of it
+    is measured by: a clock set back holds them back, never shows them early. Nothing of what
+    ran before stays. When it was observed is that of `state`, for the caller to set.
     """
-    since = min(
-        moment
-        for moment in (state.closed_at, closing.asked.get(state.id), now.datetime)
-        if moment is not None
-    )
+    found = (state.closed_at, closing.asked.get(state.id))
+    since = min((moment for moment in found if moment is not None), default=closing.now)
     return replace(
         state,
         status=TerminalStatus.CLOSING,
         closed_at=since,
-        still_running=tuple(programs) if now.datetime - since >= closing.kill_after else (),
+        still_running=tuple(programs) if closing.now - since >= closing.kill_after else (),
         attached=0,
         pid=None,
         program_pid=None,
@@ -443,7 +456,6 @@ def _closing(
         exit_status=None,
         exit_signal=None,
         ended_at=None,
-        observed_at=now,
     )
 
 
@@ -452,38 +464,37 @@ def _changed(old: TerminalState, new: TerminalState) -> bool:
     return replace(new, observed_at=old.observed_at) != old
 
 
-def closing_changes(state: TerminalState, programs: Sequence[str], closing: Closing) -> bool:
-    """Whether a closing Terminal changes now, as `programs` are left: it closes, or they show."""
-    if not programs:
-        return True
-    since = state.closed_at or datetime.now(UTC)
-    shown = tuple(programs) if datetime.now(UTC) - since >= closing.kill_after else ()
-    return shown != state.still_running
+def closing_changes(state: TerminalState, closing: Closing) -> bool:
+    """Whether a closing Terminal changes as `closing` finds it: it closes, or its programs show.
+
+    As `update_closing` would store it, by the same clock.
+    """
+    programs = closing.left.get(state.id, ())
+    return not programs or _changed(state, _closing(state, programs, closing))
 
 
-def update_closing(session: WriteSession, closing: Closing, started: Timestamp) -> int:
+def update_closing(session: WriteSession, closing: Closing, started: Timestamp) -> bool:
     """Stores what is left of the closing Terminals in `closing.left`: each closes once none is.
 
     For the Daemon, each second while one closes; no Keeper listing is needed, as none has a
     session. A row observed after `started`, the clock before the Keeper was asked, stays.
-    Returns how many closed.
+    Returns whether any Terminal of this Machine is closing still, also one that stayed so.
     """
     observed_at = session.tick()
-    closed = 0
+    closing_still = False
     for state in on_this_machine(session):
-        if (
-            state.status is not TerminalStatus.CLOSING
-            or state.id not in closing.left
-            or state.observed_at > started
-        ):
+        if state.status is not TerminalStatus.CLOSING:
+            continue
+        if state.id not in closing.left or state.observed_at > started:
+            closing_still = True
             continue
         if programs := closing.left[state.id]:
-            if _changed(state, now := _closing(state, programs, closing, observed_at)):
-                _write(session, now)
+            closing_still = True
+            if _changed(state, now := _closing(state, programs, closing)):
+                _write(session, replace(now, observed_at=observed_at))
             continue
         _delete(session, state.id)
-        closed += 1
-    return closed
+    return closing_still
 
 
 def _close_or_lose(  # noqa: PLR0913 - keyword-only after the first two: what one observation found
@@ -510,8 +521,8 @@ def _close_or_lose(  # noqa: PLR0913 - keyword-only after the first two: what on
             continue
         if (running and state.boot_id == boot_id) or state.status is TerminalStatus.CLOSING:
             if programs := closing.left.get(state.id):
-                if _changed(state, now := _closing(state, programs, closing, observed_at)):
-                    _write(session, now)
+                if _changed(state, now := _closing(state, programs, closing)):
+                    _write(session, replace(now, observed_at=observed_at))
                 continue
             _delete(session, state.id)
             closed.add(state.id)
@@ -722,6 +733,8 @@ def _found(  # noqa: PLR0913 - keyword-only after the first two: what one observ
         pid=item.pid if running else None,
         program_pid=item.program_pid if running else None,
         in_foreground=item.in_foreground and running,
+        # Its process runs in a scope, or did, if it ended since: what it left runs in it.
+        scoped=item.scoped if running else old is not None and not old.session_gone and old.scoped,
         attached=item.attached,
         panes=item.panes,
         observed_at=observed_at,

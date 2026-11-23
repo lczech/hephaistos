@@ -387,17 +387,33 @@ class Closed:
     closing: TerminalState | None
 
 
-def _settled(keeper: Keeper, terminal_id: uuid.UUID, until: float, *, kill: bool) -> None:
+class NotKilledError(HephaistosError):
+    """A Terminal killed is closing still, as what is left of it could not be killed.
+
+    E.g. a process of root in its scope, which SIGKILL from its user does not reach.
+    """
+
+    def __init__(self, name: str, left: Sequence[str]) -> None:
+        """Creates the error, naming the Terminal, and the programs left of it, if known."""
+        super().__init__(
+            f"terminal {escaped(name)} is closing, and {state.still_running_text(left)} in it,"
+            " which could not be killed"
+        )
+
+
+def _settled(keeper: Keeper, terminal: TerminalState, until: float, *, kill: bool) -> list[str]:
     """Waits until nothing is left of a Terminal, or until `until` (monotonic seconds).
 
-    With `kill`, it kills what it finds, each time, also what that started meanwhile.
+    With `kill`, it kills what it finds, each time, also what that started meanwhile. Returns
+    the programs still running at the last look, none if none is.
     """
-    while keeper.left(terminal_id):
+    while left := keeper.left(terminal.id, scoped=terminal.scoped):
         if kill:
-            keeper.kill_left(terminal_id)
+            keeper.kill_left(terminal.id, scoped=terminal.scoped)
         if time.monotonic() >= until:
-            return
+            return left
         time.sleep(POLL)
+    return []
 
 
 def close(  # noqa: PLR0913 - all but the first two keyword-only
@@ -413,7 +429,8 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
 
     One ended closes, its last screen with it. Processes that ignore SIGHUP run on: it waits up to
     `wait` seconds for them, e.g. `terminals.kill_after_seconds`, after which they show; then it is
-    closing, until none is left. With `force`, a closing one gets SIGKILL for what is left.
+    closing, until none is left. With `force`, a closing one gets SIGKILL for what is left; what
+    is left of it after `wait` raises NotKilledError, once stored.
     The row of one whose session is gone is removed, also of one whose session went meanwhile
     with its server; one that closed meanwhile counts as closed. With `only_at_prompt`, one open
     that is not at its prompt, as the Keeper finds it right before ending it, is refused with
@@ -431,13 +448,17 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
         if found.status is not TerminalStatus.CLOSING:
             with contextlib.suppress(NoSuchSessionError):  # closed meanwhile
                 keeper.kill(found.name, force=force, only_at_prompt=only_at_prompt)
-        _settled(keeper, found.id, until, kill=force)
+        left = _settled(keeper, found, until, kill=force)
         _observed(paths, keeper, asked={found.id: asked})
         with read_session(paths) as session:
             found_now = state.by_id(session, found.id)
         if found_now is None or not found_now.session_gone:
-            closing = found_now is not None and found_now.status is TerminalStatus.CLOSING
-            return Closed(found, found_now if closing else None)
+            closing = (
+                found_now if found_now and found_now.status is TerminalStatus.CLOSING else None
+            )
+            if closing is not None and force:
+                raise NotKilledError(closing.name, left or closing.still_running)
+            return Closed(found, closing)
         found = found_now  # gone meanwhile, with its server: it is forgotten as well
     with write_session(paths) as session:
         state.forget(session, found)

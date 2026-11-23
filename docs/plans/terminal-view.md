@@ -188,6 +188,6 @@ Checked in headless Chromium against a scratch Daemon (`.agents/scratch/terminal
 - The API: 0.39 if the file-view branch merges first, as it takes 0.38 too.
 - The keys: those of the Terminal View as commands of the keymap of the file-view branch; the keys of all branches checked together.
 - macOS in CI, a branch of its own: it checks finding processes by `HEPHAISTOS_TERMINAL` there.
-- The State schema goes from 4 to 5 (`pid`, `program_pid`, `in_foreground`, `closed_at` and `still_running` in `state_terminals`, and the status `closing`): the database of the user needs `.agents/scratch/gui-verification/carry-over.py` from the main checkout before `hephaistos daemon restart`; if the file-view branch changes the schema too, the second to merge takes 6.
+- The State schema goes from 4 to 5 (`pid`, `program_pid`, `in_foreground`, `scoped`, `closed_at` and `still_running` in `state_terminals`, and the status `closing`): the database of the user needs `.agents/scratch/gui-verification/carry-over.py` from the main checkout before `hephaistos daemon restart`; if the file-view branch changes the schema too, the second to merge takes 6.
 - The roadmap (on master): this step done; Terminals on other Machines moved into "Other Machines and Sync".
 - This plan is deleted, once its decisions are in the ADRs and design docs.

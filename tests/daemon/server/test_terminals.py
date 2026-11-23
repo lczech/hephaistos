@@ -31,7 +31,7 @@ from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon.server import streams, token
 from hephaistos.daemon.server.app import create_app
 from hephaistos.daemon.server.guard import Counts
-from support import FakeWatcher, eventually
+from support import FakeWatcher, eventually, kill_nothing
 
 pytestmark = pytest.mark.tmux
 
@@ -228,9 +228,18 @@ def test_a_terminal_whose_program_ignores_sighup_is_closing(paths: Paths, tmp_pa
             assert (closing["status"], closing["still_running"]) == ("closing", [])
             assert closing["closed_at"] is not None
             assert woken == [True]
+            with pytest.MonkeyPatch.context() as unkillable:  # e.g. a process of root
+                unkillable.setattr(TmuxKeeper, "kill_left", kill_nothing)
+                refused = client.post(f"/api/terminals/{terminal['id']}/kill")
+            assert refused.status_code == 400
+            assert refused.json()["error"] == (
+                "terminal api is closing, and python3 is still running in it, which could not be"
+                " killed"
+            )
+            assert woken == [True, True]  # still closing
             assert client.post(f"/api/terminals/{terminal['id']}/kill").status_code == 204
             assert client.get(f"/api/terminals/{terminal['id']}").status_code == 404
-            assert woken == [True]  # nothing left to look at
+            assert woken == [True, True]  # nothing left to look at
         finally:
             with contextlib.suppress(ProcessLookupError):
                 os.kill(found, signal.SIGKILL)

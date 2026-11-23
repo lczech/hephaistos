@@ -119,14 +119,19 @@ A dead pane has no group, as tmux before 3.8 keeps the ID of its process, which 
 
 Closing a Terminal ends its session (`Keeper.kill`), and its processes get SIGHUP, as when a terminal emulator closes a tab.
 tmux removes the session at once, also while a process ignores SIGHUP; that one runs on, its parent gone.
-So the Keeper finds what is left of a Terminal (`Keeper.left`), by its ID: with systemd, the processes in its scope, `hephaistos-terminal-<id>.scope`, while it has one; elsewhere, or once its scope is gone, those of the user whose environment sets `HEPHAISTOS_TERMINAL` to its ID, as Jenkins finds what a build left by `BUILD_ID`.
+So the Keeper finds what is left of a Terminal (`Keeper.left`), by its ID.
+One that ran in a scope of its own, `hephaistos-terminal-<id>.scope` with systemd, as the State records while it is open (`scoped`, by the cgroup of its process), has the processes in that scope, and none once it is gone: systemd collects it once empty (`--collect`), and shows no cgroup for it then.
+One started in another scope from inside, e.g. by `systemd-run --user --scope`, is no longer of it, though it keeps the environment of the Terminal.
+One that never ran in a scope, e.g. without systemd, or adopted, has the processes of the user whose environment sets `HEPHAISTOS_TERMINAL` to its ID, as Jenkins finds what a build left by `BUILD_ID`; so has one whose scope systemd cannot be asked about here, e.g. as systemctl fails.
 The cgroup of the scope is the `ControlGroup` systemd gives it (`systemctl show`), as how systemd lays out its cgroups is no API of it; its processes, and those of any cgroup below it, are in `cgroup.procs`, which any program may read ([systemd](https://systemd.io/CGROUP_DELEGATION/)), and which lists no zombie ([cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)).
-The environment comes from `/proc/<pid>/environ` on Linux, which shows only the processes of the user, and from `ps -E` on macOS, not checked yet; either shows it as each process started, and a zombie shows none.
-The process asking, and its children, never count: e.g. the CLI closing the Terminal it runs in, or the tmux clients of a Daemon started in one.
-A program that removes the variable hides what it starts from that look, and one started in another scope from inside, e.g. by `systemd-run`, is found only once the scope of the Terminal is gone.
-Programs are named as the kernel names them (`/proc/<pid>/comm`, at most 15 characters), as `ps -o comm` does; each once.
+The environment comes from `/proc/<pid>/environ` on Linux, which shows only the processes of the user, and from `ps -E` on macOS, not checked yet; either shows the memory that held it as each process started, and a zombie shows none.
+A process may overwrite that memory, e.g. to change its title (`setproctitle`), or point it elsewhere (`PR_SET_MM_ENV_START`), and a program that removes the variable hides what it starts then: either hides it from that look.
+Neither way counts the process asking, the Daemon, by the process its status file names (`daemon.json`), nor what either started, as long as it descends from them: e.g. the CLI closing the Terminal it runs in, a Daemon started in one, its Watcher, which runs in a process of its own, or their tmux clients.
+Programs are named as tmux names that of a pane (`osdep-linux.c`, `parse_window_name`): by the first argument of the process (`/proc/<pid>/cmdline`), its last part if a path, so that a script started by its `#!` line is named by its interpreter, e.g. `python3`; by the name the kernel keeps (`/proc/<pid>/comm`, at most 15 characters) where it has none; each once.
 
 Killing it (`force`) sends SIGKILL first, to the scope the process of the Terminal runs in, never that of the server, and to every process in the session of its pane; what is left then is killed as `Keeper.kill_left` kills it, by its scope (`systemctl kill`), else each process found by its variable, on Linux by a pidfd, looked at again once open, so that a process whose ID another took meanwhile is never hit.
+A scope that holds a process that never counts, e.g. the Daemon, is killed by each other process in it, by a pidfd, checked to be in it still.
+What is left after half a second of that, e.g. a process of root, which SIGKILL of the user does not reach, makes the kill fail, naming it (`NotKilledError`); the Terminal stays closing.
 Closing an ended Terminal closes its pane; killing it also ends what its command left running, where tmux still names its process, which it forgets since 3.8.
 
 ### Streaming

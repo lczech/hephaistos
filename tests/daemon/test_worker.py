@@ -5,15 +5,23 @@ import shutil
 import signal
 import subprocess
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+from hephaistos.core.db.sessions import read_session
 from hephaistos.core.observers import clones as observer
 from hephaistos.core.observers import terminals
+from hephaistos.core.state import terminals as state
+from hephaistos.core.terminals import actions
+from hephaistos.core.terminals.keeper import TERMINAL_VARIABLE
+from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils import logs
 from hephaistos.core.utils.errors import DatabaseBusyError
 from hephaistos.core.utils.paths import Paths
+from hephaistos.daemon import status
+from hephaistos.daemon.status import Status
 from hephaistos.daemon.watcher import worker
 from hephaistos.daemon.watcher.worker import Done, PassFailed, Worker, WorkerDiedError
 from support import SlowGit, git
@@ -245,3 +253,35 @@ def test_a_failing_ionice_only_warns(
     worker._lower_priority()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage] - as the worker starts
     assert lowered == [(os.PRIO_PROCESS, 0, worker.NICENESS)]
     assert "git runs at normal I/O priority: ionice failed: " in caplog.text
+
+
+@pytest.mark.tmux
+def test_a_daemon_started_in_a_terminal_is_left_of_none(
+    paths: Paths, repo: Path, keeper: TmuxKeeper, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its Watcher, a process of its own, started where `HEPHAISTOS_TERMINAL` names a Terminal,
+    as the Daemon was, counts neither itself nor the Daemon, which its status file names."""
+    api = actions.create(paths, repo, name="api", keeper=keeper)
+    actions.create(paths, repo, name="web", keeper=keeper)  # so that its server runs on
+    named = {**os.environ, TERMINAL_VARIABLE: str(api.id)}
+    daemon = subprocess.Popen(["sleep", "60"], env=named)  # stands in for the Daemon
+    try:
+        status.write(paths.state_dir, Status(daemon.pid, "0.1.0", datetime.now(UTC)))
+        monkeypatch.setenv(TERMINAL_VARIABLE, str(api.id))
+        subprocess.run(
+            [keeper.binary, "-L", keeper.socket, "kill-session", "-t", "api"], check=True
+        )
+
+        async def one_pass() -> Done | PassFailed:
+            started = await Worker.started(paths)
+            try:
+                return await started.run_pass()
+            finally:
+                started.stop()
+
+        assert isinstance(asyncio.run(one_pass()), Done)
+        with read_session(paths) as session:
+            assert [found.name for found in state.on_this_machine(session)] == ["web"]
+    finally:
+        daemon.kill()
+        daemon.wait()

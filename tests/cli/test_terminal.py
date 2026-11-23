@@ -26,7 +26,7 @@ from hephaistos.core.terminals import actions
 from hephaistos.core.terminals.keeper import TERMINAL_VARIABLE, Session
 from hephaistos.core.terminals.tmux import SIZED, TmuxKeeper, installation
 from hephaistos.core.utils.paths import Paths
-from support import clone, create, eventually, git, slow_scopes
+from support import clone, create, eventually, git, kill_nothing, slow_scopes
 
 pytestmark = pytest.mark.tmux
 
@@ -823,6 +823,12 @@ def test_close_names_what_is_still_running(tmp_path: Path, monkeypatch: pytest.M
         shown = fields_of(ok("show", "api")[1:])
         assert shown["status"] == "closing (python3 is still running)"
         assert shown["next"] == "`hephaistos terminal kill api` kills what still runs in it"
+        with monkeypatch.context() as unkillable:  # e.g. a process of root in its scope
+            unkillable.setattr(TmuxKeeper, "kill_left", kill_nothing)
+            assert failed("kill", "api") == (
+                "terminal api is closing, and python3 is still running in it, which could not be"
+                " killed"
+            )
         assert ok("kill", "api") == ["Killed terminal api"]
         assert len(ok("list")) == 1
     finally:

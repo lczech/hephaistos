@@ -99,11 +99,47 @@ def test_with_a_variable(tagged: tuple[str, int]) -> None:
     assert processes.with_variable("HEPHAISTOS_TEST_TAG", f"{value}-other") == []
 
 
-def test_with_a_variable_leaves_out_this_process_and_its_children() -> None:
+def test_with_a_variable_leaves_out_this_process_and_its_descendants() -> None:
     value = f"tag-{os.getpid()}-{time.monotonic_ns()}"
-    child = subprocess.Popen(["sleep", "60"], env={**os.environ, "HEPHAISTOS_TEST_TAG": value})
+    # Its shell waits for sleep, which is not its last command: a grandchild.
+    child = subprocess.Popen(
+        ["sh", "-c", "sleep 60; :"], env={**os.environ, "HEPHAISTOS_TEST_TAG": value}
+    )
     try:
+        eventually(lambda: _children(child.pid))
         assert processes.with_variable("HEPHAISTOS_TEST_TAG", value) == []
+    finally:
+        for pid in _children(child.pid):
+            os.kill(pid, signal.SIGKILL)
+        child.kill()
+        child.wait()
+
+
+def _children(pid: int) -> list[int]:
+    """The children of a process, by `/proc/<pid>/task/<pid>/children`."""
+    try:
+        text = Path(f"/proc/{pid}/task/{pid}/children").read_text()
+    except OSError:
+        return []
+    return [int(each) for each in text.split()]
+
+
+def test_with_a_variable_leaves_out_those_spared(tagged: tuple[str, int]) -> None:
+    """E.g. the Daemon, asked about by a process of its Watcher."""
+    value, pid = tagged
+    assert processes.with_variable("HEPHAISTOS_TEST_TAG", value, spared=[pid]) == []
+    assert processes.kill_with_variable("HEPHAISTOS_TEST_TAG", value, spared=[pid]) == []
+    assert _state(pid) not in ("", "Z")
+
+
+def test_apart_from(tagged: tuple[str, int]) -> None:
+    """Not this process, those spared, nor their descendants."""
+    _, pid = tagged
+    child = subprocess.Popen(["sleep", "60"])
+    try:
+        assert processes.apart_from([os.getpid(), child.pid, pid], ()) == [pid]
+        assert processes.apart_from([pid, pid], [os.getppid()]) == [pid]  # not a descendant
+        assert processes.apart_from([pid], [pid]) == []
     finally:
         child.kill()
         child.wait()
@@ -141,19 +177,56 @@ def test_with_a_variable_by_ps(tmp_path: Path) -> None:
     printf ' 202 1 sh HEPHAISTOS_TERMINAL=t1x\\n'
     printf ' {own} 1 me HEPHAISTOS_TERMINAL=t1\\n'
     printf ' 203 {own} child HEPHAISTOS_TERMINAL=t1\\n'
-    printf ' 204 1 sleep HEPHAISTOS_TERMINAL=t1\\n' ;;
+    printf ' 205 203 grandchild HEPHAISTOS_TERMINAL=t1\\n'
+    printf ' 204 1 sleep HEPHAISTOS_TERMINAL=t1\\n'
+    printf ' 206 204 its child HEPHAISTOS_TERMINAL=t1\\n' ;;
 *) printf '  201 /usr/bin/python3\\n  204 /bin/sleep\\n' ;;
 esac""",
     )
     found = processes.with_variable("HEPHAISTOS_TERMINAL", "t1", proc=tmp_path / "no-proc", ps=ps)
     assert found == [processes.Process(201, "python3"), processes.Process(204, "sleep")]
+    spared = processes.with_variable(
+        "HEPHAISTOS_TERMINAL", "t1", spared=[204], proc=tmp_path / "no-proc", ps=ps
+    )
+    assert spared == [processes.Process(201, "python3")]
 
 
 def test_named_leaves_out_those_gone() -> None:
     gone = subprocess.Popen(["true"])
     gone.wait()
-    assert processes.named([os.getpid(), gone.pid]) == [processes.Process(os.getpid(), _comm())]
+    first = Path("/proc/self/cmdline").read_bytes().partition(b"\0")[0].decode()
+    own = processes.program_name(first)  # as started, e.g. `python3`
+    assert processes.named([os.getpid(), gone.pid]) == [processes.Process(os.getpid(), own)]
 
 
-def _comm() -> str:
-    return Path("/proc/self/comm").read_text().strip()
+def test_named_as_tmux_names_programs(tmp_path: Path) -> None:
+    """By the first argument, so a script by its interpreter, not by the name the kernel keeps,
+    15 characters of its file."""
+    script = tmp_path / "a-very-long-training-script.py"
+    script.write_text("#!/usr/bin/python3\nimport time\ntime.sleep(60)\n")
+    script.chmod(0o755)
+    started = subprocess.Popen([str(script)])
+    try:
+        comm = Path(f"/proc/{started.pid}/comm")
+        eventually(lambda: comm.read_text().strip() == "a-very-long-tra")  # once it executed it
+        assert processes.named([started.pid]) == [processes.Process(started.pid, "python3")]
+    finally:
+        started.kill()
+        started.wait()
+
+
+@pytest.mark.parametrize(
+    ("argument", "name"),
+    [
+        ("/usr/bin/python3", "python3"),
+        ("-bash", "bash"),  # a login shell
+        ("exec vim", "vim"),
+        ('"my tool" --flag', "my"),
+        ("sleep 60", "sleep"),  # one that wrote its arguments over its first
+        ("./run.sh", "./run.sh"),
+        ("vim\x01", "vim"),  # neither a letter, a digit nor punctuation
+    ],
+)
+def test_program_names(argument: str, name: str) -> None:
+    """As `parse_window_name` of tmux."""
+    assert processes.program_name(argument) == name

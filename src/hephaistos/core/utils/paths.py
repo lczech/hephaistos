@@ -17,6 +17,7 @@ HOME_VARIABLE = "HEPHAISTOS_HOME"  # puts all our files under one directory
 # Variables that choose where our config, database and logs are.
 PATH_VARIABLES = (HOME_VARIABLE, "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME")
 TOKEN_NAME = "server.token"  # noqa: S105 - the file's name, not a token
+DAEMON_STATUS_NAME = "daemon.json"  # how the Daemon is doing, written by it (`daemon/status.py`)
 DESKTOP_PROFILE_NAME = "desktop"  # the Chromium profile of the Desktop: storage, Layout, caches
 DESKTOP_LOG_NAME = "desktop.log"  # the output of Electron, for when it fails
 PRIVATE_MODE = 0o700  # our data and state directories: only their user may enter them
@@ -152,6 +153,11 @@ class Paths:
     def token(self) -> Path:
         """The Server's token, which its clients read: the Desktop, `daemon token`."""
         return self.data_dir / TOKEN_NAME
+
+    @property
+    def daemon_status(self) -> Path:
+        """The status file of the Daemon, which says its process, e.g. to the Keeper."""
+        return self.state_dir / DAEMON_STATUS_NAME
 
     @property
     def desktop_profile(self) -> Path:

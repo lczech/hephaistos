@@ -95,7 +95,7 @@ def _left(
     """
     listed = {session.terminal_id for session in listing.sessions} | listing.unreadable
     return {
-        terminal.id: keeper.left(terminal.id)
+        terminal.id: keeper.left(terminal.id, scoped=terminal.scoped)
         for terminal in stored
         if terminal.id not in listed
         and not terminal.session_gone
@@ -158,15 +158,17 @@ def observe_closing(paths: Paths, keeper: Keeper) -> bool:
 
     Without a listing of the Keeper, as none of them has a session: cheap enough for each second.
     Writes only what changed, so that a GUI hears of nothing else: one that closes, or whose
-    programs show once `terminals.kill_after_seconds` passed.
+    programs show once `terminals.kill_after_seconds` passed. One that another process wrote
+    meanwhile still closes, until looked at again.
     """
     with read_session(paths) as session:
         started = session.clock_value
         closing = [t for t in state.on_this_machine(session) if t.status is TerminalStatus.CLOSING]
     if not closing:
         return False
-    found = state.Closing({t.id: keeper.left(t.id) for t in closing}, _kill_after())
-    if any(state.closing_changes(t, found.left[t.id], found) for t in closing):
-        with write_session(paths) as session:
-            state.update_closing(session, found, started)
-    return any(found.left.values())
+    left = {t.id: keeper.left(t.id, scoped=t.scoped) for t in closing}
+    found = state.Closing(left, _kill_after())
+    if not any(state.closing_changes(t, found) for t in closing):
+        return True  # each as stored, with programs left
+    with write_session(paths) as session:
+        return state.update_closing(session, found, started)

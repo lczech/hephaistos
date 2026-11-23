@@ -89,6 +89,9 @@ class Session:
     # the program of the first pane that is not, e.g. vim; empty where the OS does not say.
     in_foreground: bool = False
     running: str = ""
+    # Whether the process it started runs in a scope of its own, as one hephaistos starts with
+    # systemd does; from the OS, only in a `Keeper.listing`, False once dead.
+    scoped: bool = False
 
 
 @dataclass(frozen=True)
@@ -264,15 +267,17 @@ class Keeper(Protocol):
         """
         ...
 
-    def left(self, terminal_id: uuid.UUID) -> list[str]:
+    def left(self, terminal_id: uuid.UUID, *, scoped: bool) -> list[str]:
         """The programs still running of a Terminal whose session is gone, each named once.
 
         E.g. one that ignores SIGHUP, which outlives closing its session. Empty once none is.
+        `scoped` says whether it ran in a scope of its own (`Session.scoped`). Never the process
+        asking, nor the Daemon, nor what they started.
         """
         ...
 
-    def kill_left(self, terminal_id: uuid.UUID) -> None:
-        """SIGKILL for what `left` finds of a Terminal, which none can ignore."""
+    def kill_left(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
+        """SIGKILL for what `left` finds of a Terminal, which none can ignore; best effort."""
         ...
 
     def shows(self, session: Session, tty: str) -> bool:

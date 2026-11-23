@@ -1,18 +1,22 @@
 import sqlite3
 import uuid
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import cast
 
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from hephaistos.core.db.sessions import read_session, write_session
+from hephaistos.core.observers import terminals as observer
 from hephaistos.core.registry import machines
 from hephaistos.core.state import terminals
 from hephaistos.core.state.terminals import Changes, TerminalStatus
-from hephaistos.core.terminals.keeper import Ending, Session
+from hephaistos.core.terminals.keeper import Ending, Keeper, Session
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import MAX_DRIFT_MS, Timestamp, new_id, wall_ms
 from hephaistos.core.utils.paths import Paths
@@ -628,6 +632,7 @@ def test_only_running_ones_count_as_open(set_up: Paths) -> None:
         "status = 'ended', ended_at = 1, exit_status = 1, pid = NULL, in_foreground = 1",
         "pid = NULL, program_pid = NULL, status = 'closing'",  # when it closed, missing
         "closed_at = 1",  # while open
+        "scoped = 2",
         "still_running = '[\"python3\"]'",  # while open
         (
             "pid = NULL, program_pid = NULL, status = 'closing', closed_at = 1,"
@@ -866,19 +871,142 @@ def test_closing_ones_change_only_when_their_programs_do(set_up: Paths) -> None:
     update_closing(set_up, left={api: ["python3"]})
     before = stored(set_up)["api"]
     found = terminals.Closing({api: ["python3"]}, timedelta(seconds=5))
-    assert not terminals.closing_changes(before, ["python3"], found)
+    assert not terminals.closing_changes(before, found)
     with write_session(set_up) as written:
-        assert terminals.update_closing(written, found, clock(set_up)) == 0
+        assert terminals.update_closing(written, found, clock(set_up))  # closing still
     assert stored(set_up)["api"] == before
     shown = terminals.Closing({api: ["python3"]}, timedelta(0))
-    assert terminals.closing_changes(before, ["python3"], shown)
+    assert terminals.closing_changes(before, shown)
     with write_session(set_up) as written:
         terminals.update_closing(written, shown, clock(set_up))
     assert stored(set_up)["api"].still_running == ("python3",)
     gone = terminals.Closing({api: []}, timedelta(0))
-    assert terminals.closing_changes(stored(set_up)["api"], [], gone)
+    assert terminals.closing_changes(stored(set_up)["api"], gone)
     with write_session(set_up) as written:
-        assert terminals.update_closing(written, gone, clock(set_up)) == 1
+        assert not terminals.update_closing(written, gone, clock(set_up))
+    assert stored(set_up) == {}
+
+
+class LeftKeeper:
+    """Stands in for a Keeper as the Daemon asks it each second: what is left of each Terminal.
+
+    `meanwhile`, if given, runs as it is asked, as another process may write then.
+    """
+
+    def __init__(
+        self, left: dict[uuid.UUID, list[str]], meanwhile: Callable[[], None] | None = None
+    ) -> None:
+        self.left_of = left
+        self.meanwhile = meanwhile
+        self.asked: list[tuple[uuid.UUID, bool]] = []
+
+    def left(self, terminal_id: uuid.UUID, *, scoped: bool) -> list[str]:
+        self.asked.append((terminal_id, scoped))
+        if self.meanwhile is not None:
+            self.meanwhile()
+        return self.left_of.get(terminal_id, [])
+
+
+def observe_closing(paths: Paths, keeper: LeftKeeper) -> bool:
+    return observer.observe_closing(paths, cast("Keeper", keeper))
+
+
+@contextmanager
+def unwritten(paths: Paths) -> Generator[None]:
+    """Asserts that nothing commits to the database meanwhile, by its `PRAGMA data_version`."""
+    connection = sqlite3.connect(paths.database)
+    try:
+        before = connection.execute("PRAGMA data_version").fetchone()[0]
+        yield
+        assert connection.execute("PRAGMA data_version").fetchone()[0] == before
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize("ahead", [0, 10_000], ids=["closed now", "closed 10 s ahead"])
+def test_looking_at_closing_ones_writes_nothing_unchanged(set_up: Paths, ahead: int) -> None:
+    """Also where it closed after now by the clock of the Machine, e.g. set back since: its
+    programs show only once `terminals.kill_after_seconds` passed since, by that clock."""
+    api = new_id()
+    update(set_up, session("api", api))
+    update_closing(set_up, left={api: ["python3"]})
+    with write_session(set_up) as written:
+        written.conn.execute(
+            "UPDATE state_terminals SET closed_at = closed_at + ? WHERE id = ?", (ahead, api)
+        )
+    before = stored(set_up)["api"]
+    keeper = LeftKeeper({api: ["python3"]})
+    with unwritten(set_up):
+        assert observe_closing(set_up, keeper)
+        assert observe_closing(set_up, keeper)
+    assert stored(set_up)["api"] == before
+    assert keeper.asked == [(api, False)] * 2
+
+
+def test_closing_goes_by_the_clock_of_the_machine_alone(set_up: Paths) -> None:
+    """Not by the hybrid clock, which may run ahead of it, e.g. after a Peer ahead: programs show
+    no earlier, and a look writes only what changed, not each second."""
+    with write_session(set_up) as written:
+        written.clock.receive(Timestamp.of(wall_ms() + MAX_DRIFT_MS - 60_000))
+    api = new_id()
+    update(set_up, session("api", api))
+    update_closing(set_up, left={api: ["python3"]}, kill_after=timedelta(minutes=5))
+    assert stored(set_up)["api"].still_running == ()  # not yet
+    with write_session(set_up) as written:  # shown, as by the hybrid clock
+        written.conn.execute(
+            "UPDATE state_terminals SET still_running = '[\"python3\"]' WHERE id = ?", (api,)
+        )
+    keeper = LeftKeeper({api: ["python3"]})
+    assert observe_closing(set_up, keeper)
+    assert stored(set_up)["api"].still_running == ()  # by the clock of the Machine
+    with unwritten(set_up):
+        assert observe_closing(set_up, keeper)
+
+
+def test_one_written_meanwhile_closes_still(set_up: Paths) -> None:
+    """A look skips a row written after it started, which another look then takes."""
+    api = new_id()
+    update(set_up, session("api", api))
+    update_closing(set_up, left={api: ["python3"]})
+
+    def meanwhile() -> None:  # e.g. a pass of the Watcher, once it showed its programs
+        if not stored(set_up)["api"].still_running:
+            update_closing(set_up, left={api: ["python3"]}, kill_after=timedelta(0))
+
+    assert observe_closing(set_up, LeftKeeper({}, meanwhile))  # nothing left, but newer
+    assert statuses(set_up) == {"api": "closing"}
+    assert not observe_closing(set_up, LeftKeeper({}))
+    assert stored(set_up) == {}
+
+
+def test_a_closing_one_keeps_its_scope(set_up: Paths) -> None:
+    """As last seen while it ran: once ended, a pane says none, but what it left runs there."""
+    api = new_id()
+    update(set_up, session("api", api, scoped=True))
+    assert stored(set_up)["api"].scoped
+    update(set_up, session("api", api, ending=Ending(1, None, ENDED_AT), alive=False))
+    assert stored(set_up)["api"].scoped
+    update_closing(set_up, left={api: ["sleep"]})
+    assert stored(set_up)["api"].scoped
+    keeper = LeftKeeper({api: ["sleep"]})
+    observe_closing(set_up, keeper)
+    assert keeper.asked == [(api, True)]
+    update(set_up, session("web", new_id()))
+    assert not stored(set_up)["web"].scoped
+
+
+def test_renaming_one_gone_meanwhile_brings_it_not_back(set_up: Paths) -> None:
+    """E.g. one closing, deleted by the Daemon as its last process ended."""
+    api = new_id()
+    update(set_up, session("api", api))
+    update_closing(set_up, left={api: ["python3"]})
+    closing = stored(set_up)["api"]
+    update_closing(set_up, left={api: []})
+    with (
+        pytest.raises(terminals.NoSuchTerminalError, match="no terminal named api"),
+        write_session(set_up) as written,
+    ):
+        terminals.rename_lost(written, closing, "old")
     assert stored(set_up) == {}
 
 

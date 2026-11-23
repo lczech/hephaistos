@@ -9,6 +9,7 @@ import re
 import socket
 import subprocess
 import time
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -239,3 +240,8 @@ def slow_scopes(directory: Path) -> Scopes:
     wrapper.write_text(f"#!/bin/sh\n{script}\n")
     wrapper.chmod(0o755)
     return Scopes(str(wrapper), dict(os.environ))
+
+
+def kill_nothing(_: object, terminal_id: uuid.UUID, *, scoped: bool) -> None:
+    """Stands in for `TmuxKeeper.kill_left` where nothing can be killed, e.g. a process of root."""
+    del terminal_id, scoped

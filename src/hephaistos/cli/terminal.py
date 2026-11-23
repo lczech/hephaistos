@@ -300,7 +300,8 @@ def _closed(name: str, *, force: bool) -> None:
     it closes the Terminal it asked about, by its ID, also if renamed meanwhile.
 
     Closing waits up to `terminals.kill_after_seconds` for what ignores SIGHUP, then names what
-    is still running, and the command that kills it.
+    is still running, and the command that kills it. Killing what cannot be killed fails, naming
+    it (NotKilledError).
     """
     paths = Paths.from_environment()
     wait = actions.SETTLE if force else config.settings().terminals.kill_after_seconds

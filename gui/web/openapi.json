@@ -6020,7 +6020,7 @@
     },
     "/api/terminals/{terminal_id}/kill": {
       "post": {
-        "description": "Kills a Terminal, as `terminal kill` does: SIGKILL first; for a closing one, what is left.",
+        "description": "Kills a Terminal, as `terminal kill` does: SIGKILL first; for a closing one, what is left.\n\nWhat it cannot kill, e.g. a process of root, is refused with 400, naming it.",
         "operationId": "terminal_kill_api_terminals__terminal_id__kill_post",
         "parameters": [
           {

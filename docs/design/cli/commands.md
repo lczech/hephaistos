@@ -113,6 +113,7 @@ From a script, it closes without asking; so it does in the Terminal it closes, b
 What ignores SIGHUP runs on: `close` waits up to `terminals.kill_after_seconds` (5) for it to end, then says what is still running and how to end it: ``Closed terminal api; python3 is still running in it; `hephaistos terminal kill api` kills it``.
 The Terminal stays, closing, until nothing of it is left: `list` shows it as `closing (python3 is still running)`, `show` with when its session closed and the command that kills it.
 `kill` is for one that does not close: what runs in it gets SIGKILL first, which none can ignore (`Killed terminal api`); so does what is left of one closing.
+What it cannot kill, e.g. a process of root in its scope, it names, and fails: `terminal api is closing, and python3 is still running in it, which could not be killed`.
 Either closes an ended one, its last screen with it (`Closed ended terminal build`), and removes what is left of one whose session is gone (`Removed lost terminal api`, `Removed ended terminal build`).
 A name that an ended, closing or lost Terminal holds stays taken until then, and the message says so: ``run `hephaistos terminal close build` to close it``, ``run `hephaistos terminal kill api` to kill it``.
 Attaching to a closing one is refused, as nothing of it is left to show.
