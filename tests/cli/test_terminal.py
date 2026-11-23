@@ -473,10 +473,18 @@ def test_a_terminal_takes_the_size_of_the_client_used_last(
     assert eventually(lambda: width() == "120")
 
 
-def test_attach_restores_a_lost_one(keeper: TmuxKeeper, outer: Outer, proj: Path) -> None:
+def test_attach_restores_a_lost_one(
+    keeper: TmuxKeeper, outer: Outer, proj: Path, tmp_path: Path
+) -> None:
     ok("create", "-d", str(proj), "-n", "api", "--", "sleep", "600")
     subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
-    outer.run("terminal", "attach", "api")
+    # The login shell it starts again: one with a short prompt. A tmux that ignores the size it
+    # is started at, 3.2a, starts it at 80x24, then widens it; a prompt of readline over two of
+    # those rows, as CI's long one, is drawn again a row too high, over the line's last row.
+    shell = tmp_path / "shell"
+    shell.write_text("#!/bin/sh\nprintf '$ '\nexec sleep 600\n")
+    shell.chmod(0o755)
+    outer.run("terminal", "attach", "api", variables={"SHELL": str(shell)})
     said = "hephaistos restored this terminal as a new shell, as the tmux server ended (noticed"
     ended = "; earlier output is gone; it ran sleep 600, which does not start again"
     eventually(lambda: ended in outer.screen())  # its end: the line takes three rows
