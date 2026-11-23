@@ -4,9 +4,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { Schemas } from "../../api/client";
 import { forgetKept } from "../../kept";
 import { noticeAtom } from "../../notice";
+import { exactRequests } from "../../test/fuzz";
 import { listRows, ownRow } from "../../test/list";
 import {
   clone,
+  failing,
   fileEntry,
   info,
   json,
@@ -397,13 +399,14 @@ describe("the Explorer View", () => {
     await waitFor(() => expect(git()).not.toBeNull());
     fireEvent.contextMenu(screen.getByText(/^name/));
     await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "size" }));
-    await waitFor(() => expect(asked.at(-1)).toBe("git,size"));
+    // Refetches may ask for the names after it.
+    await waitFor(() => expect(asked).toContain("git,size"));
     expect(git()).toHaveAttribute("data-git", "modified"); // while the sizes are asked for
     answer();
     await expectSettled();
     expect(git()).toHaveAttribute("data-git", "modified");
     await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "modified" }));
-    await waitFor(() => expect(asked.at(-1)).toBe("git,size,modified"));
+    await waitFor(() => expect(asked).toContain("git,size,modified"));
     await expectSettled();
     expect(screen.getByText("notes.md")).toBeInTheDocument(); // by the names asked for first
   });
@@ -437,7 +440,31 @@ describe("the Explorer View", () => {
     expect(icon("gone")).not.toHaveClass("lucide-folder-lock"); // by its status, not its words
   });
 
+  it("keeps a folder's lock and why, while asking again", async () => {
+    const closed = failing("not allowed to list /home/x/closed", 403);
+    serve({
+      "GET /api/info": () => json(info()),
+      "GET /api/repositories": () => json([]),
+      "GET /api/files": (request) => {
+        const path = new URL(request.url).searchParams.get("path") ?? "";
+        if (path === "/home/x/closed") return closed.route();
+        const entries = [entry("closed", { kind: "directory" })];
+        return json({ path, top: null, entries, count: entries.length });
+      },
+    });
+    const { client } = renderWithQueries(<Explorer initial={{ path: "/home/x" }} />);
+    await userEvent.click(await screen.findByText("closed"));
+    await screen.findByText(/^Could not load/);
+    const icon = () => screen.getByText("closed").closest("[data-column]")?.querySelector("svg");
+    await closed.askAgain(client);
+    expect(screen.getByText(/^Could not load/)).toBeInTheDocument();
+    expect(icon()).toHaveClass("lucide-folder-lock");
+    await closed.answer();
+    expect(icon()).toHaveClass("lucide-folder-lock");
+  });
+
   it("asks for what a folder holds once, both ways, when focused or pointed at", async () => {
+    exactRequests(); // counts what it asks: after a refetch, pointing at it asks again
     const requests = serveDisk();
     renderWithQueries(<Explorer initial={{ path: "/home/me" }} />);
     const proj = await screen.findByText("proj");

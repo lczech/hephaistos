@@ -202,7 +202,8 @@ describe("the History View", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "history?clone=clone-proj&ref=refs%2Fremotes%2Forigin%2Fmain",
     );
-    expect(screen.getByRole("heading")).toHaveTextContent("History: proj, origin/main");
+    // Once the name came, which may be after the commits.
+    expect(await screen.findByRole("heading")).toHaveTextContent("History: proj, origin/main");
     // Its own: the picker asks for commits too, and refetches may come after it.
     const walked = requests.map((request) => new URL(request.url).searchParams.get("ref"));
     expect(walked).toContain("refs/remotes/origin/main");

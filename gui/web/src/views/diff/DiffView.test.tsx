@@ -76,7 +76,7 @@ const ASIDE = {
 
 /** The Server, answering for the diff and the settings; returns the requests asked. */
 function serveDiff(
-  diff: Schemas["DiffJson"] | (() => Response | Promise<Response>), // the answer, or how to give it
+  diff: Schemas["DiffJson"] | ((request: Request) => Response | Promise<Response>), // the answer, or how to give it
   {
     theme = "github-dark",
     changes = [] as Schemas["ChangeGroupJson"][],
@@ -85,7 +85,7 @@ function serveDiff(
 ): Request[] {
   return serve({
     ...ASIDE,
-    "GET /api/diff": () => (typeof diff === "function" ? diff() : json(diff)),
+    "GET /api/diff": (request) => (typeof diff === "function" ? diff(request) : json(diff)),
     "GET /api/diff/files": () => json({ old: "a\n", new: "b\n" }),
     "GET /api/changes": () => json({ branch: null, groups: changes, commit }),
     "GET /api/config": () =>
@@ -194,9 +194,12 @@ describe("the Diff View", () => {
   });
 
   it("dims the patch of the comparison before while that of another loads", async () => {
-    let asked = 0;
-    serveDiff(() =>
-      asked++ === 0 ? json({ change: change(), patch: PATCH }) : new Promise<Response>(() => {}),
+    // That before answered, also when asked again; the other never.
+    const to = (request: Request) => new URL(request.url).searchParams.get("to");
+    const requests = serveDiff((request) =>
+      to(request) === "index"
+        ? json({ change: change(), patch: PATCH })
+        : new Promise<Response>(() => {}),
     );
     const view = (params: Params) => (
       <DiffView
@@ -216,7 +219,9 @@ describe("the Diff View", () => {
         {view({ ...STAGED, from: "index", to: "working-tree" })}
       </QueryClientProvider>,
     );
-    await waitFor(() => expect(asked).toBe(2));
+    await waitFor(() =>
+      expect(requests.some((request) => to(request) === "working-tree")).toBe(true),
+    );
     expect(screen.getByText(/^diff --git/)).toBeInTheDocument(); // kept, as it does not jump
     expect(container.querySelector("[data-stale]")).not.toBeNull();
   });
