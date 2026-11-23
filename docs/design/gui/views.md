@@ -60,26 +60,31 @@ A row opens its Terminal View.
 
 ## Terminal
 
-The Terminal View shows a Terminal by its ID (`terminal?id=…`) in xterm.js, from its stream ([Server](../daemon/server.md#terminals)), with WebGL where it can, else xterm.js's own renderer, Unicode 11's widths, and 11,000 rows above the screen: tmux's history (`terminals.history`) and a tenth more, as tmux drops a tenth of a full one at once.
+The Terminal View shows a Terminal by its ID (`terminal?id=…`) in xterm.js, from its stream ([Server](../daemon/server.md#terminals)), with WebGL where it can, else xterm.js's own renderer, Unicode 11's widths, and as many rows above the screen as the history of tmux (`terminals.history`) and a tenth more, as tmux drops a tenth of a full one at once, following the setting as it changes.
+It shows the Terminal once the settings are known, or could not be read, then keeping the rows for the default history (`DEFAULT_HISTORY`, as `core/defaults.toml` has it): xterm.js would else cut a Screen that came first to its own 1000.
 It sends the size of its Panel, and keeps the size of the pane, which the output was written for.
 A Screen resets it, then shows all again.
 tmux answers the queries of programs, so xterm.js answers none (`views/terminal/queries.ts`): device attributes, reports of the cursor, the size, modes and settings, colours asked for, and the clipboard, which is never read.
-It gives tmux the colours of the theme, for programs that ask, and again with xterm.js's own when the theme switches.
-It connects again at once when the page gains focus, e.g. after a suspend, and says why a Restore or close failed.
-While it connects, it says so; an ended one says how, and Ctrl+D closes it, as attached from the CLI; a lost one offers Restore, then shows it; a closed one, or one ended with its last screen gone, says so.
+Its colours are those of the theme, and its font that of code (`gui.code.font`, `gui.code.size`); both follow as they change, the size of the Panel in cells sent again.
+It gives tmux the colours of the theme, for programs that ask, and again with those of xterm.js when the theme switches.
+It connects again as the live connection does, after 1, 2, 4 … 30 s, and at once when the page is shown or gains focus, e.g. after a suspend, or the network comes back (`focusManager` and `onlineManager` of TanStack Query); output comes whether it has focus or not.
+It connects at once too as the user types or clicks in it while it waits; the keys typed meanwhile are lost.
+It says why a Restore or close failed.
+While it connects, it says so; an ended one says how, and Ctrl+D closes it and its Panel, as `terminal attach` exits then; a lost one offers Restore, then shows it; a closed one, or one ended with its last screen gone, says so, its Panel staying.
 Closing its Panel only detaches.
 Its bar closes its Terminal, asking first while a program runs, then offers Kill once it is still open 5 s later.
 Every key goes to the program, Ctrl+W, Ctrl+F and Alt+← and Alt+→ included, but Ctrl+Shift+W, which closes the Panel, Ctrl+Shift+C, which copies the selection, and Ctrl+Shift+V, which pastes, by the browser's own paste.
 A double click selects a word, a triple click a line, and Shift selects also where a program takes the mouse, e.g. htop, as xterm.js does.
 The right-click menu copies, pastes, selects all, and opens the link clicked on.
 Ctrl+click opens links in a new tab: plain URLs, and those programs mark (OSC 8), http and https only.
-Programs may write to the clipboard (OSC 52), e.g. vim over SSH, but never read it: anything printed in a Terminal could read it otherwise.
+Programs may write to the clipboard (OSC 52), e.g. vim over SSH, but only while the View has focus, its xterm.js in the page that has it, and never read it: anything printed in a Terminal could read it otherwise; writes at other times are dropped.
+While its right-click menu or a dialog has the focus, the View has not, so writes are dropped then too.
 The title a program sets (OSC 0 and 2) shows in the tooltip of its tab, below the name of the Terminal, which the tab keeps.
 Files dropped onto it, e.g. from the file manager, paste their paths, quoted where a shell needs it, from the `file://` URIs a drag carries, as the page has no paths of files otherwise; never a path with control characters, which pasted could end the paste and run what follows.
 Programs write only to the clipboard (OSC 52 `c`), not to the selection clipboard; the target of a link they mark shows while pointed at.
 An action that fails says so a while, as the page's notices do; a lost Terminal restores itself at most once a page.
 In the Desktop, links open in the browser of the user, as other links of the page do; on Linux, a selection goes to the selection clipboard and a middle click pastes it, as xterm.js does there with Chromium.
-The menu's Paste reads the clipboard, which browsers ask the user for once; the Desktop refuses it, and there the menu says to use Ctrl+Shift+V.
+The menu's Paste reads the clipboard, which browsers ask the user for once, and the Desktop allows for the page of its Server; where it is refused, the menu says to use Ctrl+Shift+V.
 One lost restores itself at once if the saved Layout held its View as the page opened (`layout/restored.ts`), as opening the GUI restores the lost Terminals of its Layout and only those; opened otherwise, it offers Restore.
 
 ## Events

@@ -1,4 +1,4 @@
-import { QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,10 +6,8 @@ import { FakeSocket, lastSocket } from "../test/live";
 import { renderWithQueries, serve } from "../test/server";
 import { takeTokenFromUrl, token } from "../token";
 import {
-  FIRST_DELAY,
   FOCUS_GAP,
   HINTED,
-  LAST_DELAY,
   ON_CONNECT,
   ON_FOCUS,
   ON_FOCUS_GAP,
@@ -18,6 +16,7 @@ import {
   useLiveUpdates,
 } from "./live";
 import { KEYS, type KeyName, listingsAskedAgain } from "./queries";
+import { FIRST_DELAY, LAST_DELAY } from "./sockets";
 
 function Live() {
   useLiveUpdates();
@@ -217,6 +216,16 @@ describe("the live connection", () => {
     act(() => lastSocket().drop());
     const lost = lastSocket();
     act(() => window.dispatchEvent(new Event("focus")));
+    expect(lastSocket()).not.toBe(lost);
+  });
+
+  it("reconnects at once when the network comes back", () => {
+    start();
+    act(() => lastSocket().drop());
+    const lost = lastSocket();
+    act(() => onlineManager.setOnline(false));
+    expect(lastSocket()).toBe(lost); // offline: still waiting
+    act(() => onlineManager.setOnline(true));
     expect(lastSocket()).not.toBe(lost);
   });
 

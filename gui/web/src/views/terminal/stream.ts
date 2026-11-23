@@ -1,7 +1,9 @@
 // The stream of a Terminal: one WebSocket per Terminal View, to the Server of its Machine
 // (`/api/terminals/{id}/stream`, docs/design/daemon/server.md#terminals).
 
+import { focusManager, onlineManager } from "@tanstack/react-query";
 import type { Schemas } from "../../api/client";
+import { AGAIN, Backoff, FIRST_DELAY, REFUSED } from "../../api/sockets";
 import { forgetToken, token } from "../../token";
 
 export type Size = Schemas["SizeJson"];
@@ -25,11 +27,6 @@ export interface Shown {
   state(state: StreamState): void;
 }
 
-const REFUSED = 4401; // the Server's close code for a wrong or renewed token
-const AGAIN = 4000; // the stream ended while its Terminal is still there: at once again
-export const FIRST_DELAY = 500; // before connecting again; doubles with each failure
-export const LAST_DELAY = 15_000;
-
 type Socket = Pick<WebSocket, "send" | "close"> & {
   binaryType: BinaryType;
   onopen: ((event: Event) => void) | null;
@@ -37,12 +34,18 @@ type Socket = Pick<WebSocket, "send" | "close"> & {
   onclose: ((event: CloseEvent) => void) | null;
 };
 
-/** A Terminal's stream: connects again until stopped or gone, ever later after each failure. */
+/**
+ * The stream of a Terminal: connects again until stopped or gone, ever later after each failure,
+ * but at once as the page is shown or gains focus, e.g. after a suspend, or the network comes
+ * back, as the `focusManager` and `onlineManager` of TanStack Query tell, which the live connection
+ * follows too. Output goes on whether the page has focus or not.
+ */
 export class TerminalStream {
   private socket: Socket | null = null;
   private open = false;
-  private delay = FIRST_DELAY;
+  private readonly backoff = new Backoff();
   private retry: ReturnType<typeof setTimeout> | undefined;
+  private unsubscribe: (() => void)[] = [];
   private screen: Size | null = null; // a Screen's size, while its bytes are to come
   private written: Promise<void> = Promise.resolve(); // what is shown, in order
   private finished = false; // stopped, or gone
@@ -58,12 +61,17 @@ export class TerminalStream {
 
   start(): void {
     this.shown.state("connecting");
+    this.unsubscribe = [
+      focusManager.subscribe((focused) => focused && this.reconnectNow()),
+      onlineManager.subscribe((online) => online && this.reconnectNow()),
+    ];
     this.connect();
   }
 
   stop(): void {
     this.finished = true;
     this.stopped = true;
+    for (const unsubscribe of this.unsubscribe) unsubscribe();
     clearTimeout(this.retry);
     this.drop();
     this.shown.state("stopped");
@@ -73,7 +81,7 @@ export class TerminalStream {
   reconnectNow(): void {
     if (this.finished || this.socket !== null) return;
     clearTimeout(this.retry);
-    this.delay = FIRST_DELAY;
+    this.backoff.reset();
     this.connect();
   }
 
@@ -131,7 +139,7 @@ export class TerminalStream {
       const bytes = new Uint8Array(data as ArrayBuffer);
       const size = this.screen;
       this.screen = null;
-      if (size) this.delay = FIRST_DELAY; // shown: so it may fail again as soon as the first time
+      if (size) this.backoff.reset(); // shown: so it may fail again as soon as the first time
       this.shownThen(async () => {
         await (size ? this.shown.screen(size, bytes) : this.shown.output(bytes));
         if (socket === this.socket) socket.send(JSON.stringify({ ack: bytes.length }));
@@ -158,8 +166,7 @@ export class TerminalStream {
   /** Connects again: soon for a stream that ended while its Terminal is there, else ever later. */
   private later(soon: boolean): void {
     this.shown.state("reconnecting");
-    const delay = soon ? FIRST_DELAY : this.delay;
-    if (!soon) this.delay = Math.min(this.delay * 2, LAST_DELAY);
+    const delay = soon ? FIRST_DELAY : this.backoff.next();
     this.retry = setTimeout(() => this.connect(), delay);
   }
 

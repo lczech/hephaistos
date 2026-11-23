@@ -68,6 +68,7 @@ export function PanelView({ api, containerApi, params }: IDockviewPanelProps) {
                   endTyping={endTyping}
                   setTitle={setTitle}
                   setTooltip={setTabTooltip}
+                  close={() => api.close()}
                 />
               </KeyTargetContext>
             </RestoredContext>

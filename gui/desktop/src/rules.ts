@@ -15,8 +15,9 @@ export function destination(url: string, server: string | null): "window" | "bro
   return parsed.protocol === "https:" || parsed.protocol === "http:" ? "browser" : "none";
 }
 
-// What the page may ask for, each for a feature that needs it: copying, e.g. About in the Status View.
-const ALLOWED = new Set(["clipboard-sanitized-write"]);
+// What the page may ask for, each for a feature that needs it: copying, e.g. About in the Status
+// View; reading the clipboard, for Paste in the right-click menu of the Terminal View.
+const ALLOWED = new Set(["clipboard-sanitized-write", "clipboard-read"]);
 
 /** Whether the page from `origin` gets a permission; only ours, and only what a feature needs. */
 export function allowed(permission: string, origin: string, server: string | null): boolean {

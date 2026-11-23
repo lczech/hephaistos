@@ -1,7 +1,9 @@
+import { focusManager, onlineManager } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FIRST_DELAY } from "../../api/sockets";
 import { FakeStreamSocket as FakeSocket } from "../../test/terminal";
 import { forgetToken, takeTokenFromUrl } from "../../token";
-import { FIRST_DELAY, type Shown, TerminalStream } from "./stream";
+import { type Shown, TerminalStream } from "./stream";
 
 const last = () => FakeSocket.opened.at(-1) as FakeSocket;
 const decoded = (data: Uint8Array) => new TextDecoder().decode(data);
@@ -22,6 +24,8 @@ function recording(): { shown: Shown; seen: string[] } {
   return { shown, seen };
 }
 
+const streams: TerminalStream[] = []; // stopped after each test, which else would act on focus
+
 function started(shown: Shown): TerminalStream {
   const stream = new TerminalStream(
     "T1",
@@ -30,6 +34,7 @@ function started(shown: Shown): TerminalStream {
     (url) => new FakeSocket(url),
   );
   stream.start();
+  streams.push(stream);
   return stream;
 }
 
@@ -40,6 +45,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const stream of streams.splice(0)) stream.stop();
   vi.useRealTimers();
   forgetToken();
 });
@@ -179,5 +185,57 @@ describe("connecting again after failing", () => {
     last().drop();
     stream.reconnectNow();
     expect(FakeSocket.opened).toHaveLength(2);
+  });
+
+  it("connects at once as the page gains focus or the network comes back, until stopped", () => {
+    const { shown } = recording();
+    const stream = started(shown);
+    last().drop(); // waiting to connect again
+    expect(FakeSocket.opened).toHaveLength(1);
+    focusManager.onFocus(); // shown, as the page is in jsdom
+    expect(FakeSocket.opened).toHaveLength(2);
+    last().drop();
+    onlineManager.setOnline(false);
+    expect(FakeSocket.opened).toHaveLength(2); // gone offline: still waiting
+    onlineManager.setOnline(true);
+    expect(FakeSocket.opened).toHaveLength(3);
+    last().drop();
+    stream.stop();
+    focusManager.onFocus();
+    expect(FakeSocket.opened).toHaveLength(3);
+  });
+
+  it("waits no longer after a stream that ended than before it", () => {
+    const { shown } = recording();
+    started(shown);
+    last().open();
+    last().drop(4000); // the stream ended; its Terminal is there
+    vi.advanceTimersByTime(FIRST_DELAY);
+    expect(FakeSocket.opened).toHaveLength(2);
+    last().drop(); // the first failure: the first wait
+    vi.advanceTimersByTime(FIRST_DELAY - 1);
+    expect(FakeSocket.opened).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    expect(FakeSocket.opened).toHaveLength(3);
+  });
+
+  it("listens to focus and the network no more once stopped", () => {
+    const { shown } = recording();
+    const stream = started(shown);
+    expect([focusManager.hasListeners(), onlineManager.hasListeners()]).toEqual([true, true]);
+    stream.stop();
+    expect([focusManager.hasListeners(), onlineManager.hasListeners()]).toEqual([false, false]);
+  });
+
+  it("waits again from the first wait once it connected at once", () => {
+    const { shown } = recording();
+    started(shown);
+    last().drop();
+    vi.advanceTimersByTime(FIRST_DELAY);
+    last().drop(); // the next wait is twice as long
+    focusManager.onFocus();
+    last().drop();
+    vi.advanceTimersByTime(FIRST_DELAY);
+    expect(FakeSocket.opened).toHaveLength(4);
   });
 });

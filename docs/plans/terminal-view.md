@@ -109,7 +109,7 @@ As in GNOME Terminal and Zed, and the terminal panels of VS Code and JetBrains:
   | New terminal, Terminal here | `square-terminal` open at a corner, with a +, drawn |
   | Close terminal | `square-power` |
   | Kill | `skull` |
-  | Restore | an arrow turning back in a square, drawn |
+  | Restore | `rotate-ccw-square` |
   | Rename | `square-pen` |
   | Open, at its prompt | `square-chevron-right` |
   | Open, a program runs | `square-chevrons-right` |

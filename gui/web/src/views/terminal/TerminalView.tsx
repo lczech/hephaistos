@@ -3,12 +3,12 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { type ITheme, Terminal } from "@xterm/xterm";
+import { type ITerminalOptions, type ITheme, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { ClipboardPaste, Copy, ExternalLink, Skull, SquarePower, TextSelect } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { letterOf } from "../../../../desktop/src/letters";
-import { useTerminalActions, useTerminals } from "../../api/queries";
+import { useConfig, useSetting, useTerminalActions, useTerminals } from "../../api/queries";
 import controls from "../../components/controls.module.css";
 import { cssVars } from "../../components/cssVars";
 import { IconButton } from "../../components/IconButton";
@@ -26,10 +26,18 @@ import { dropQueries } from "./queries";
 import { type Ending, type Gone, type Size, type StreamState, TerminalStream } from "./stream";
 import styles from "./TerminalView.module.css";
 
-/** Rows kept above the screen: those of tmux's history (`terminals.history`), and a tenth more,
- * as tmux drops a tenth of a full one at once. */
-const SCROLLBACK = 11_000;
+/** The colours tmux takes, as `_COLOUR` in src/hephaistos/core/terminals/tmux_stream.py checks. */
 const COLOUR = /^#[0-9a-f]{6}$/i;
+/** The sizes the Server takes, in columns and rows (`MIN_CELLS` and `MAX_CELLS` in
+ * src/hephaistos/daemon/server/streams.py). */
+const MIN_CELLS = 2;
+const MAX_CELLS = 1000;
+/** The size given while the Panel has none, e.g. hidden behind another tab: the `default-size`
+ * of tmux, which a session has with no client. */
+const UNSIZED: Size = { columns: 80, rows: 24 };
+/** The default of `terminals.history` (src/hephaistos/core/defaults.toml), for when the settings
+ * cannot be read, as the GUI has no other way to know it. */
+const DEFAULT_HISTORY = 10_000;
 
 const STATES: Partial<Record<StreamState, string>> = {
   connecting: "connecting…",
@@ -49,6 +57,22 @@ const AUTO_RESTORED = new Set<string>();
 /** A theme's value of a variable of `theme.css`, e.g. `--background`. */
 function themed(element: Element, name: string): string {
   return getComputedStyle(element).getPropertyValue(name).trim();
+}
+
+/** Rows kept above the screen for the history of tmux (`terminals.history`): as many, and a
+ * tenth more, as tmux drops a tenth of a full history at once; for its default if not known. */
+export function scrollbackFor(history: unknown): number {
+  const lines = typeof history === "number" ? history : DEFAULT_HISTORY;
+  return lines + Math.ceil(lines / 10);
+}
+
+/** The font of xterm.js: that of code, which theme.css holds until `gui.code.*` are known. A
+ * family or size the page does not give, or a size that is no number, is left out, keeping the
+ * one before, as xterm.js takes any. */
+function font(element: Element): Pick<ITerminalOptions, "fontFamily" | "fontSize"> {
+  const family = themed(element, "--font-mono");
+  const size = Number.parseFloat(themed(element, "--code-size"));
+  return { ...(family && { fontFamily: family }), ...(size > 0 && { fontSize: size }) };
 }
 
 /** The colours of xterm.js in the theme shown. */
@@ -75,10 +99,6 @@ function endingText(ending: Ending): string {
   return ending.status === null ? "ended" : `ended with status ${ending.status}`;
 }
 
-/**
- * A Terminal in a Panel, by its ID (`terminal?id=…`): xterm.js shows its stream, which takes its
- * keys. Closing the Panel only detaches; Ctrl+D in an ended one closes it, as attached from the CLI.
- */
 /** Whether a key is one the View takes rather than the program: Ctrl+Shift+W, C or V. */
 function ours(event: KeyboardEvent): boolean {
   const letter = letterOf(event); // by its place where the layout's letter is not Latin
@@ -110,7 +130,22 @@ function opened(event: MouseEvent | undefined, uri: string): void {
   window.open(uri, "_blank", "noopener,noreferrer");
 }
 
-export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
+/** Whether programs may write to the clipboard now: only while this View has focus, its
+ * xterm.js in the page that has it, as xterm.js itself counts focus. */
+function focused(terminal: Terminal): boolean {
+  return (
+    document.hasFocus() &&
+    terminal.textarea !== undefined &&
+    document.activeElement === terminal.textarea
+  );
+}
+
+/**
+ * A Terminal in a Panel, by its ID (`terminal?id=…`): xterm.js shows its stream, which takes its
+ * keys. Closing the Panel only detaches; Ctrl+D in an ended one closes it and its Panel, as
+ * attached from the CLI.
+ */
+export function TerminalView({ params, setTitle, setTooltip, close: closePanel }: ViewProps) {
   const id = typeof params.id === "string" ? params.id : undefined;
   const terminal = useTerminals().data?.find((each) => each.id === id);
   const actions = useTerminalActions();
@@ -120,8 +155,19 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
   const [ended, setEnded] = useState<Ending | null>(null);
   const [gone, setGone] = useState<Gone | null>(null);
   const [attempt, setAttempt] = useState(0); // a new stream, e.g. once restored
-  const shown = useRef<{ terminal: Terminal; stream: TerminalStream } | null>(null);
-  const scheme = useColorScheme();
+  const shown = useRef<{
+    terminal: Terminal;
+    restyle: (look: string) => void;
+    keep: (scrollback: number) => void;
+  } | null>(null);
+  // What the colours and font of xterm.js follow: the theme, and the font of code.
+  const [codeFont, codeSize] = [useSetting("gui.code.font"), useSetting("gui.code.size")];
+  const look = [useColorScheme(), codeFont, codeSize].join(" ");
+  // Shown once the settings are known, or could not be read: else xterm.js would keep the rows of
+  // its own default above the screen, and a Screen that came first would be cut to them.
+  const settled = useConfig().status !== "pending";
+  const scrollback = scrollbackFor(useSetting("terminals.history"));
+  const scrollbackNow = useEffectEvent(() => scrollback);
   const [asked, setAsked] = useState<Asked | null>(null);
   const [closing, setClosing] = useState<number | null>(null); // when a close was asked for
   const now = useNow(closing === null ? 60_000 : 1_000);
@@ -131,11 +177,12 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
   const hovered = useRef<string | null>(null); // the link under the mouse, for the menu
   const showTitle = useEffectEvent((title: string) => setTooltip?.(title || undefined));
 
-  function close(terminalId: string, force = false) {
+  function close(terminalId: string, force = false, onClosed?: () => void) {
     if (!force) setClosing(Date.now());
     actions.close.mutate(
       { id: terminalId, force },
       {
+        onSuccess: onClosed,
         onError: (error) => {
           setClosing(null); // nothing to kill after a close that failed
           notify(`Could not ${force ? "kill" : "close"} it: ${error.message}`);
@@ -158,7 +205,8 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
     });
   }
 
-  const closeEnded = useEffectEvent((terminalId: string) => close(terminalId));
+  // Ctrl+D, which the user typed: as `terminal attach` exits then, the Panel closes too.
+  const closeEnded = useEffectEvent((terminalId: string) => close(terminalId, false, closePanel));
   // Lost: restored at once if the saved Layout held this View as the GUI opened, and only then.
   const showGone = useEffectEvent((why: Gone) => {
     if (why === "lost" && id && restoredWithLayout && !AUTO_RESTORED.has(id)) {
@@ -169,29 +217,28 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
     setGone(why);
   });
 
-  // The theme switched: its colours, once the page shows them (after this effect).
+  // The theme switched, or the font of code: as the page shows them, once it does, as the App
+  // applies them in effects of its own, which run after those of its Views (`useTheme`, `useLook`).
   useEffect(() => {
-    if (!scheme) return;
-    const frame = requestAnimationFrame(() => {
-      const element = box.current;
-      if (element === null || shown.current === null) return;
-      const theme = colours(element);
-      shown.current.terminal.options.theme = theme;
-      giveColours(shown.current.stream, theme);
-    });
+    const frame = requestAnimationFrame(() => shown.current?.restyle(look));
     return () => cancelAnimationFrame(frame);
-  }, [scheme]);
+  }, [look]);
+
+  useEffect(() => {
+    shown.current?.keep(scrollback);
+  }, [scrollback]);
 
   useEffect(() => {
     const element = box.current;
-    if (id === undefined || element === null || attempt < 0) return;
+    if (id === undefined || element === null || attempt < 0 || !settled) return;
     const shownEnded = { current: false };
+    let streamState: StreamState = "connecting";
+    const theme = colours(element);
     const terminal = new Terminal({
       allowProposedApi: true, // for Unicode 11's widths
-      fontFamily: themed(element, "--font-mono") || "monospace",
-      fontSize: Number.parseFloat(themed(element, "--code-size")) || 13,
-      scrollback: SCROLLBACK,
-      theme: colours(element),
+      ...font(element),
+      scrollback: scrollbackNow(),
+      theme,
       // Links programs mark (OSC 8), http and https only, as plain ones.
       linkHandler: {
         activate: (event, uri) => opened(event, uri),
@@ -217,13 +264,15 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
     } catch {
       // Without WebGL, e.g. in a VM: xterm.js's own DOM renderer.
     }
-    // Programs may write to the clipboard (OSC 52), never read it: before dropQueries, whose
-    // handler, registered last, takes the queries first.
+    // Programs may write to the clipboard (OSC 52) while this View has focus, else nothing, and
+    // never read it: before dropQueries, whose handler, registered last, takes the queries first.
     terminal.loadAddon(
       new ClipboardAddon(undefined, {
         readText: () => "",
         writeText: (selection, text) =>
-          selection === "c" ? navigator.clipboard.writeText(text).catch(() => {}) : undefined,
+          selection === "c" && focused(terminal)
+            ? navigator.clipboard.writeText(text).catch(() => {})
+            : undefined,
       }),
     );
     terminal.loadAddon(
@@ -252,11 +301,12 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
     // None while hidden, e.g. behind another tab, where FitAddon finds no size (NaN).
     const size = (): Size | undefined => {
       const fits = fit.proposeDimensions();
-      const usable = fits && fits.cols >= 2 && fits.rows >= 2 && fits.cols <= 1000;
-      return usable ? { columns: fits.cols, rows: Math.min(fits.rows, 1000) } : undefined;
+      const usable =
+        fits && fits.cols >= MIN_CELLS && fits.rows >= MIN_CELLS && fits.cols <= MAX_CELLS;
+      return usable ? { columns: fits.cols, rows: Math.min(fits.rows, MAX_CELLS) } : undefined;
     };
     const written = (data: Uint8Array) => new Promise<void>((done) => terminal.write(data, done));
-    const stream = new TerminalStream(id, size() ?? { columns: 80, rows: 24 }, {
+    const stream = new TerminalStream(id, size() ?? UNSIZED, {
       screen: async (screen, data) => {
         terminal.reset();
         terminal.resize(screen.columns, screen.rows);
@@ -270,41 +320,64 @@ export function TerminalView({ params, setTitle, setTooltip }: ViewProps) {
         setEnded(ending);
       },
       gone: showGone,
-      state: setState,
+      state: (next) => {
+        streamState = next;
+        setState(next);
+      },
     });
+    // Typed or clicked in while waiting to connect again: at once, as the user is back, though
+    // keys typed meanwhile are lost.
+    const wake = () => {
+      if (streamState === "reconnecting") stream.reconnectNow();
+    };
     const encoder = new TextEncoder();
     const typed = terminal.onData((data) => {
       if (shownEnded.current && data === "\x04") closeEnded(id);
       else stream.keys(encoder.encode(data));
+      wake();
     });
-    const binary = terminal.onBinary((data) =>
-      stream.keys(Uint8Array.from(data, (character) => character.charCodeAt(0) & 0xff)),
-    );
-    giveColours(stream, colours(element));
+    const binary = terminal.onBinary((data) => {
+      stream.keys(Uint8Array.from(data, (character) => character.charCodeAt(0) & 0xff));
+      wake();
+    });
+    element.addEventListener("pointerdown", wake);
+    giveColours(stream, theme);
     stream.start();
-    shown.current = { terminal, stream };
-    const again = () => document.visibilityState === "visible" && stream.reconnectNow();
-    window.addEventListener("focus", again);
-    document.addEventListener("visibilitychange", again);
-    const resizing = new ResizeObserver(() => {
+    const refit = () => {
       const fits = size();
       if (fits) stream.resize(fits);
-    });
+    };
+    // The colours and font of a look as the page shows them, tmux given the colours again; once
+    // for each look, the first one too, as the App may apply it only after this effect.
+    let styledFor: string | null = null;
+    const restyle = (look: string) => {
+      if (look === styledFor) return;
+      styledFor = look;
+      const next = colours(element);
+      terminal.options.theme = next;
+      giveColours(stream, next);
+      Object.assign(terminal.options, font(element)); // xterm.js measures its cells again at once
+      refit();
+    };
+    const keep = (rows: number) => {
+      terminal.options.scrollback = rows;
+    };
+    shown.current = { terminal, restyle, keep };
+    const resizing = new ResizeObserver(refit);
     resizing.observe(element);
     return () => {
       titled.dispose();
       showTitle("");
       shown.current = null;
-      window.removeEventListener("focus", again);
-      document.removeEventListener("visibilitychange", again);
       resizing.disconnect();
+      element.removeEventListener("pointerdown", wake);
       stream.stop();
       typed.dispose();
       binary.dispose();
       queries.dispose();
       terminal.dispose();
     };
-  }, [id, attempt]);
+  }, [id, attempt, settled]);
 
   const note = gone ? GONE[gone] : STATES[state];
   const overdue = closing !== null && now - closing >= KILL_AFTER && terminal?.status === "open";

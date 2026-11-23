@@ -187,13 +187,3 @@ export const SquareTerminalPlus = createLucideIcon({
     ["path", { d: "M19 2v6", key: "plus-stem" }],
   ],
 });
-
-/** Restoring a Terminal: an arrow turning back, as Lucide's `rotate-ccw`, in a square. */
-export const SquareRestore = createLucideIcon({
-  name: "square-restore",
-  node: [
-    ["rect", { x: "3", y: "3", width: "18", height: "18", rx: "2", key: "square" }],
-    ["path", { d: "M7.5 12a4.5 4.5 0 1 0 1.3-3.2L7.5 10", key: "arrow" }],
-    ["path", { d: "M7.5 7v3h3", key: "head" }],
-  ],
-});

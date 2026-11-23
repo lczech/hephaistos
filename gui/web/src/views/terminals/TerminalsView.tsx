@@ -1,5 +1,5 @@
 import { functionalUpdate } from "@tanstack/react-table";
-import { Skull, SquarePen, SquarePower } from "lucide-react";
+import { RotateCcwSquare, Skull, SquarePen, SquarePower } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Schemas } from "../../api/client";
 import { useInfo, useTerminalActions, useTerminals } from "../../api/queries";
@@ -10,7 +10,7 @@ import { List } from "../../components/list/List";
 import type { RowAction } from "../../components/list/RowMenu";
 import { useList } from "../../components/list/table";
 import { BarEnd, BarGroup, ViewBar, ViewPage } from "../../components/ViewBar";
-import { SquareRestore, SquareTerminalPlus } from "../../drawnIcons";
+import { SquareTerminalPlus } from "../../drawnIcons";
 import { useNow } from "../../useNow";
 import { loadErrorText } from "../CheckoutError";
 import { columnFilters, filteredParams, filteredTitle } from "../filters";
@@ -129,7 +129,7 @@ export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
             {
               id: "restore",
               label: "Restore",
-              icon: SquareRestore,
+              icon: RotateCcwSquare,
               onAction: () => actions.restore.mutate(terminal.id, told(`restore ${terminal.name}`)),
             },
           ]

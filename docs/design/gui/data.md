@@ -27,7 +27,7 @@ A refetch with the same parameters, e.g. on a live hint, keeps what shows, the c
 
 ## Connection
 
-The live connection reconnects after 1, 2, 4 … 30 s, and at once on focus.
+The live connection reconnects after 1, 2, 4 … 30 s, as the streams of Terminals do (`api/sockets.ts`), and at once on focus or as the network comes back (`focusManager` and `onlineManager` of TanStack Query).
 25 s without a heartbeat count as lost.
 The status bar says live, or since when disconnected; the health icon turns lost, and the Status View says what to check.
 

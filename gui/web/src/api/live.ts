@@ -1,11 +1,18 @@
 // The live connection to this Machine's Server: it hints at what changed, and the queries that
 // show it are asked again. On connecting, everything shown is, as hints may have been missed.
 
-import { focusManager, type Query, type QueryClient, useQueryClient } from "@tanstack/react-query";
+import {
+  focusManager,
+  onlineManager,
+  type Query,
+  type QueryClient,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useSyncExternalStore } from "react";
 import { forgetToken, token } from "../token";
 import type { Schemas } from "./client";
 import { KEYS, type KeyName, listingsAskedAgain, observe } from "./queries";
+import { Backoff, REFUSED } from "./sockets";
 
 export type Hint = Schemas["LiveHintsJson"]["hints"][number];
 
@@ -47,11 +54,8 @@ export const ON_FOCUS_GAP: KeyName[] = ["history", "graph"];
 export const ON_CONNECT: KeyName[] = ["info", "eventKinds"];
 
 export const SILENCE = 25_000; // without any message, the connection counts as lost
-export const FIRST_DELAY = 1_000; // before reconnecting; doubles with each failure
-export const LAST_DELAY = 30_000;
 export const FOCUS_GAP = 10_000; // between passes asked for on gaining focus, with ON_FOCUS_GAP
 const WATCH_INTERVAL = 1_000;
-const REFUSED = 4401; // the Server's close code for a wrong or renewed token
 
 export type Connection =
   | { state: "connecting" } // never connected yet
@@ -131,7 +135,7 @@ class AskAgain {
 /** One live connection: reconnects until stopped, ever later after each failure. */
 class LiveConnection {
   private socket: WebSocket | null = null;
-  private delay = FIRST_DELAY;
+  private readonly backoff = new Backoff();
   private retry: ReturnType<typeof setTimeout> | undefined;
   private watch: ReturnType<typeof setInterval> | undefined;
   private heard = 0; // when a message last arrived
@@ -150,11 +154,12 @@ class LiveConnection {
     this.drop();
   }
 
-  /** Tries again at once, if disconnected; e.g. as the page gains focus after a suspend. */
+  /** Tries again at once, if disconnected; e.g. as the page gains focus after a suspend, or the
+   * network comes back. */
   reconnectNow(): void {
     if (connection.state !== "disconnected") return;
     clearTimeout(this.retry);
-    this.delay = FIRST_DELAY;
+    this.backoff.reset();
     this.drop(); // one still connecting, maybe stuck: else both would act
     this.connect();
   }
@@ -168,7 +173,7 @@ class LiveConnection {
     socket.onopen = () => {
       socket.send(JSON.stringify({ token: sent }));
       this.heard = Date.now();
-      this.delay = FIRST_DELAY;
+      this.backoff.reset();
       set({ state: "live", since: Date.now() });
       // As hints are asked again: what is shown, letting what loads end.
       this.asking.names(Object.keys(KEYS) as KeyName[]);
@@ -206,9 +211,9 @@ class LiveConnection {
 
   private lost(): void {
     const since = connection.state === "disconnected" ? connection.since : Date.now();
-    set({ state: "disconnected", since, retryAt: Date.now() + this.delay });
-    this.retry = setTimeout(() => this.connect(), this.delay);
-    this.delay = Math.min(this.delay * 2, LAST_DELAY);
+    const delay = this.backoff.next();
+    set({ state: "disconnected", since, retryAt: Date.now() + delay });
+    this.retry = setTimeout(() => this.connect(), delay);
   }
 }
 
@@ -227,7 +232,8 @@ focusManager.setEventListener((changed) => {
 /**
  * Keeps the live connection while mounted, and acts on the page gaining focus (TanStack's
  * `focusManager`): reconnects at once, asks again for what no hint covers, and, at most every
- * FOCUS_GAP, for the commits too and for a pass.
+ * FOCUS_GAP, for the commits too and for a pass. It reconnects at once too as the network comes
+ * back (`onlineManager`), as the streams of Terminals do.
  */
 export function useLiveUpdates(): void {
   const client = useQueryClient();
@@ -247,9 +253,12 @@ export function useLiveUpdates(): void {
       void observe().catch(() => undefined);
     };
     onFocus();
-    const unsubscribe = focusManager.subscribe(onFocus);
+    const unsubscribe = [
+      focusManager.subscribe(onFocus),
+      onlineManager.subscribe((online) => online && live.reconnectNow()),
+    ];
     return () => {
-      unsubscribe();
+      for (const each of unsubscribe) each();
       live.stop();
       asking.stop();
     };

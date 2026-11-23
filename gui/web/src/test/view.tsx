@@ -10,6 +10,7 @@ interface Props {
   params?: Params;
   fragment?: Params;
   onTitle?: (title: string) => void; // told each title the View gives its tab
+  onClose?: () => void; // told when the View closes its Panel
 }
 
 let commits = 0; // React's, of Views in Panels here
@@ -40,7 +41,7 @@ export async function expectSettled(quiet = 300, within = 3000): Promise<void> {
  * A View with its address, changed as the View changes it and shown as text (a status, before
  * the View's own), and its tab's title, as a heading once it has one.
  */
-export function InPanel({ view: View, kind, params = {}, fragment, onTitle }: Props) {
+export function InPanel({ view: View, kind, params = {}, fragment, onTitle, onClose }: Props) {
   const [address, setAddress] = useState<Address>({ kind, params, ...(fragment && { fragment }) });
   const [title, setTitle] = useState("");
   return (
@@ -58,6 +59,7 @@ export function InPanel({ view: View, kind, params = {}, fragment, onTitle }: Pr
             setTitle(next);
             onTitle?.(next);
           }}
+          close={onClose}
         />
       </Profiler>
     </>

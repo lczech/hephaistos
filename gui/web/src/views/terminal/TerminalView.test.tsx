@@ -1,15 +1,28 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Schemas } from "../../api/client";
+import { KEYS } from "../../api/queries";
+import { useLook } from "../../look";
 import { noticeAtom } from "../../notice";
-import { info, json, renderWithQueries, secondsAgo, serve } from "../../test/server";
+import { info, json, renderWithQueries, secondsAgo, serve, setting } from "../../test/server";
 import { FakeStreamSocket } from "../../test/terminal";
 import { InPanel } from "../../test/view";
 import { forgetToken, takeTokenFromUrl } from "../../token";
 import { RestoredContext } from "../opening";
-import { droppedPaths, quoted, TerminalView } from "./TerminalView";
+import { droppedPaths, quoted, scrollbackFor, TerminalView } from "./TerminalView";
+
+type Answer = () => Response | Promise<Response>;
+
+interface Clipboard {
+  writeText(selection: string, text: string): void;
+}
 
 /** What the fake xterm.js was shown, and the keys it can be given. */
 const xterm = vi.hoisted(() => ({
+  options: {} as Record<string, unknown>, // of the last one made
+  textarea: null as HTMLTextAreaElement | null, // where its keys go, as in xterm.js
+  clipboard: null as Clipboard | null, // what programs write to by OSC 52
+  fits: { cols: 100, rows: 30 }, // the size of the Panel, in its cells
   keys: (_event: KeyboardEvent): boolean => true,
   selection: "",
   selectedAll: false,
@@ -23,7 +36,13 @@ const xterm = vi.hoisted(() => ({
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     unicode = { activeVersion: "6" };
-    options = {};
+    options: Record<string, unknown> = {};
+    textarea = document.createElement("textarea");
+    constructor(options: Record<string, unknown>) {
+      Object.assign(this.options, options);
+      xterm.options = this.options;
+      xterm.textarea = this.textarea;
+    }
     parser = {
       registerCsiHandler: () => ({ dispose() {} }),
       registerDcsHandler: () => ({ dispose() {} }),
@@ -48,7 +67,9 @@ vi.mock("@xterm/xterm", () => ({
     paste(text: string) {
       xterm.pasted.push(text);
     }
-    open() {}
+    open(element: HTMLElement) {
+      element.append(this.textarea);
+    }
     reset() {
       xterm.written.push("(reset)");
     }
@@ -74,7 +95,7 @@ vi.mock("@xterm/xterm", () => ({
 vi.mock("@xterm/addon-fit", () => ({
   FitAddon: class {
     proposeDimensions() {
-      return { cols: 100, rows: 30 };
+      return xterm.fits;
     }
   },
 }));
@@ -84,13 +105,35 @@ vi.mock("@xterm/addon-webgl", () => ({
   },
 }));
 vi.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: class {} }));
-vi.mock("@xterm/addon-clipboard", () => ({ ClipboardAddon: class {} }));
+vi.mock("@xterm/addon-clipboard", () => ({
+  ClipboardAddon: class {
+    constructor(_base64: unknown, provider: Clipboard) {
+      xterm.clipboard = provider;
+    }
+  },
+}));
 vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
 
 const ID = "0199e000-0000-7000-8000-00000000aaaa";
 const last = () => FakeStreamSocket.opened.at(-1) as FakeStreamSocket;
 
-function serveTerminal(refusing = false): Request[] {
+/** Until the View connects, which it says, once the settings came. */
+async function connecting(): Promise<void> {
+  expect(await screen.findByText("connecting…")).toBeInTheDocument();
+  await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(1));
+}
+
+/** The Server of the Terminal; `settings` are those of the system theme unless given, and
+ * `answers` replace those by route. */
+function serveTerminal({
+  refusing = false,
+  settings = () => [],
+  answers = {},
+}: {
+  refusing?: boolean;
+  settings?: () => Schemas["SettingJson"][];
+  answers?: Record<string, Answer>;
+} = {}): Request[] {
   const terminal = {
     id: ID,
     name: "api",
@@ -102,11 +145,12 @@ function serveTerminal(refusing = false): Request[] {
   return serve({
     "GET /api/info": () => json(info()),
     "GET /api/terminals": () => json([terminal]),
-    "GET /api/config": () => json({ settings: [] }), // the theme of the system
+    "GET /api/config": () => json({ settings: settings() }),
     [`POST /api/terminals/${ID}/close`]: () => new Response(null, { status: 204 }),
     [`POST /api/terminals/${ID}/kill`]: () => new Response(null, { status: 204 }),
     [`POST /api/terminals/${ID}/restore`]: () =>
       refusing ? json({ error: "tmux is gone" }, 400) : json(terminal),
+    ...answers,
   });
 }
 
@@ -115,6 +159,7 @@ beforeEach(() => {
   xterm.written = [];
   xterm.sizes = [];
   xterm.disposed = false;
+  xterm.fits = { cols: 100, rows: 30 };
   vi.stubGlobal("WebSocket", FakeStreamSocket);
   vi.stubGlobal(
     "ResizeObserver",
@@ -135,7 +180,7 @@ describe("the Terminal View", () => {
     const { unmount } = renderWithQueries(
       <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />,
     );
-    expect(await screen.findByText("connecting…")).toBeInTheDocument();
+    await connecting();
     act(() => last().open());
     expect(last().messages).toEqual([{ token: "secret", columns: 100, rows: 30 }]);
     act(() => {
@@ -153,25 +198,84 @@ describe("the Terminal View", () => {
     expect(xterm.disposed).toBe(true);
   });
 
-  it("closes an ended Terminal on Ctrl+D", async () => {
+  it("closes an ended Terminal on Ctrl+D, and its Panel", async () => {
     const requests = serveTerminal();
-    renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
-    await screen.findByText("connecting…");
+    const closed = vi.fn();
+    renderWithQueries(
+      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} onClose={closed} />,
+    );
+    await connecting();
     act(() => last().open());
     act(() => last().json({ ended: { status: 3, signal: null, at: null } }));
     expect(
       await screen.findByText("Its program ended with status 3; Ctrl+D closes it."),
     ).toBeInTheDocument();
     act(() => xterm.type("\x04"));
-    await waitFor(() =>
-      expect(requests.some((request) => request.url.endsWith(`/${ID}/close`))).toBe(true),
+    await waitFor(() => expect(closed).toHaveBeenCalledOnce());
+    expect(requests.some((request) => request.url.endsWith(`/${ID}/close`))).toBe(true);
+  });
+
+  it("says so when Ctrl+D could not close it, and keeps its Panel", async () => {
+    serveTerminal({
+      answers: { [`POST /api/terminals/${ID}/close`]: () => json({ error: "tmux failed" }, 500) },
+    });
+    const closed = vi.fn();
+    renderWithQueries(
+      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} onClose={closed} />,
     );
+    await connecting();
+    act(() => last().open());
+    act(() => last().json({ ended: { status: 0, signal: null, at: null } }));
+    await screen.findByText(/Ctrl\+D closes it/);
+    act(() => xterm.type("\x04"));
+    await waitFor(() => expect(noticeAtom.get()).toBe("Could not close it: tmux failed"));
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it("connects at once as the user types or clicks in it while it waits to", async () => {
+    serveTerminal();
+    const { container } = renderWithQueries(
+      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />,
+    );
+    await connecting();
+    act(() => last().open());
+    act(() => last().drop());
+    await screen.findByText("reconnecting…");
+    act(() => xterm.type("x")); // lost, as no stream is open
+    expect(FakeStreamSocket.opened).toHaveLength(2);
+    act(() => xterm.type("y")); // connecting already: no other
+    expect(FakeStreamSocket.opened).toHaveLength(2);
+    act(() => last().drop());
+    const box = container.querySelector("[class*=terminal]") as HTMLElement;
+    act(() => {
+      box.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+    expect(FakeStreamSocket.opened).toHaveLength(3);
+    expect(FakeStreamSocket.opened.flatMap((socket) => socket.sent)).toEqual([
+      expect.any(String), // the token, by the first one only
+    ]);
+  });
+
+  it("keeps its Panel when its Terminal goes otherwise", async () => {
+    serveTerminal();
+    const closed = vi.fn();
+    renderWithQueries(
+      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} onClose={closed} />,
+    );
+    await connecting();
+    act(() => last().open());
+    act(() => {
+      last().json({ gone: "closed" });
+      last().drop(1000);
+    });
+    expect(await screen.findByText("This terminal is closed.")).toBeInTheDocument();
+    expect(closed).not.toHaveBeenCalled();
   });
 
   it("says when its Terminal is lost, and restores it to show it", async () => {
     const requests = serveTerminal();
     renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
-    await screen.findByText("connecting…");
+    await connecting();
     act(() => last().open());
     act(() => {
       last().json({ gone: "lost" });
@@ -184,9 +288,9 @@ describe("the Terminal View", () => {
   });
 
   it("says why a Restore failed", async () => {
-    serveTerminal(true);
+    serveTerminal({ refusing: true });
     renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
-    await screen.findByText("connecting…");
+    await connecting();
     act(() => last().open());
     act(() => {
       last().json({ gone: "lost" });
@@ -208,7 +312,7 @@ describe("the Terminal View", () => {
         <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />
       </RestoredContext>,
     );
-    await screen.findByText("connecting…");
+    await connecting();
     act(() => last().open());
     act(() => {
       last().json({ gone: "lost" });
@@ -222,7 +326,10 @@ describe("the Terminal View", () => {
   it("closes its Terminal from its bar, then offers to kill it once still open 5 s later", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const requests = serveTerminal(); // which goes on listing it
-    renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
+    const closed = vi.fn();
+    renderWithQueries(
+      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} onClose={closed} />,
+    );
     (await screen.findByRole("button", { name: "Close terminal" })).click();
     await waitFor(() =>
       expect(requests.some((request) => request.url.endsWith(`/${ID}/close`))).toBe(true),
@@ -232,7 +339,125 @@ describe("the Terminal View", () => {
     await waitFor(() =>
       expect(requests.some((request) => request.url.endsWith(`/${ID}/kill`))).toBe(true),
     );
+    expect(closed).not.toHaveBeenCalled(); // its Panel stays, saying what became of it
     vi.useRealTimers();
+  });
+
+  it("lets programs write to the clipboard only while it has focus", async () => {
+    serveTerminal();
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
+    await connecting();
+    const clipboard = xterm.clipboard as Clipboard;
+    const pageFocused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    clipboard.writeText("c", "unfocused");
+    act(() => xterm.textarea?.focus());
+    clipboard.writeText("c", "focused");
+    clipboard.writeText("p", "the selection clipboard"); // never
+    pageFocused.mockReturnValue(false); // e.g. another window has it
+    clipboard.writeText("c", "in a page without focus");
+    expect(writeText.mock.calls).toEqual([["focused"]]);
+    pageFocused.mockRestore();
+  });
+
+  it("follows the theme, the font of code and the history of tmux as they change", async () => {
+    let settings = [setting("terminals.history", 500), setting("gui.code.size", 13)];
+    serveTerminal({ settings: () => settings });
+    const { container, client } = renderWithQueries(
+      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />,
+    );
+    await connecting();
+    act(() => last().open());
+    await waitFor(() => expect(xterm.options.scrollback).toBe(550));
+    // What the App shows for the settings once they change, which the View reads from the page.
+    const box = container.querySelector("[class*=terminal]") as HTMLElement;
+    box.style.setProperty("--background", "#1e2024");
+    box.style.setProperty("--text", "#d0d0d0");
+    box.style.setProperty("--font-mono", "Iosevka");
+    box.style.setProperty("--code-size", "15px");
+    xterm.fits = { cols: 90, rows: 26 }; // larger cells
+    settings = [
+      setting("terminals.history", 2000),
+      setting("gui.code.size", 15),
+      setting("gui.theme", "dark"),
+    ];
+    await act(() => client.invalidateQueries({ queryKey: KEYS.config }));
+    await waitFor(() => expect(xterm.options.fontSize).toBe(15));
+    expect(xterm.options).toMatchObject({
+      scrollback: 2200,
+      fontFamily: "Iosevka",
+      theme: { background: "#1e2024", foreground: "#d0d0d0" },
+    });
+    expect(last().messages).toContainEqual({
+      colours: { foreground: "#d0d0d0", background: "#1e2024" },
+    });
+    expect(last().messages).toContainEqual({ resize: { columns: 90, rows: 26 } });
+  });
+
+  it("connects once the settings are known, with the rows for the history of tmux", async () => {
+    const asked: ((response: Response) => void)[] = []; // the settings, not answered yet
+    serveTerminal({
+      answers: { "GET /api/config": () => new Promise<Response>((done) => asked.push(done)) },
+    });
+    renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
+    await screen.findByText("connecting…");
+    await waitFor(() => expect(asked).not.toHaveLength(0));
+    expect(FakeStreamSocket.opened).toHaveLength(0);
+    await act(async () => {
+      for (const answer of asked) answer(json({ settings: [setting("terminals.history", 500)] }));
+    });
+    await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(1));
+    act(() => last().open());
+    act(() => {
+      last().json({ screen: { columns: 100, rows: 30 } });
+      last().bytes("$ ");
+    });
+    await waitFor(() => expect(xterm.written).toEqual(["(reset)", "$ "]));
+    expect(xterm.options.scrollback).toBe(550);
+  });
+
+  it("keeps the rows for the default history of tmux where the settings cannot be read", async () => {
+    serveTerminal({ answers: { "GET /api/config": () => json({ error: "broken" }, 500) } });
+    renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
+    await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(1));
+    expect(xterm.options.scrollback).toBe(11_000);
+  });
+
+  it("restores a lost Terminal with the font of code shown now", async () => {
+    serveTerminal();
+    const { container } = renderWithQueries(
+      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />,
+    );
+    await connecting();
+    const box = container.querySelector("[class*=terminal]") as HTMLElement;
+    box.style.setProperty("--font-mono", "Iosevka");
+    box.style.setProperty("--code-size", "15px");
+    act(() => last().open());
+    act(() => {
+      last().json({ gone: "lost" });
+      last().drop(1000);
+    });
+    await screen.findByText(/This terminal is lost/);
+    const before = xterm.options;
+    act(() => screen.getByRole("button", { name: "Restore" }).click());
+    await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2));
+    expect(xterm.options).not.toBe(before);
+    expect(xterm.options).toMatchObject({ fontFamily: "Iosevka", fontSize: 15 });
+  });
+
+  it("takes the font of code the App applies to the page as it changes", async () => {
+    let settings = [setting("gui.code.font", "Iosevka")];
+    serveTerminal({ settings: () => settings });
+    function Looked() {
+      useLook();
+      return <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />;
+    }
+    const { client } = renderWithQueries(<Looked />);
+    await waitFor(() => expect(xterm.options.fontFamily).toBe("Iosevka"));
+    settings = [setting("gui.code.font", "Fira Code")];
+    await act(() => client.invalidateQueries({ queryKey: KEYS.config }));
+    await waitFor(() => expect(xterm.options.fontFamily).toBe("Fira Code"));
   });
 
   it("gives every key to the program but Ctrl+Shift+W, C and V; Ctrl+Shift+C copies", async () => {
@@ -240,7 +465,7 @@ describe("the Terminal View", () => {
     const writeText = vi.fn(async () => {});
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
     renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
-    await screen.findByText("connecting…");
+    await connecting();
     const key = (key: string, shiftKey = false) =>
       xterm.keys(new KeyboardEvent("keydown", { key, ctrlKey: true, shiftKey }));
     expect([key("w"), key("f"), key("c")]).toEqual([true, true, true]); // to the program
@@ -262,7 +487,7 @@ describe("the Terminal View", () => {
     const { container } = renderWithQueries(
       <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />,
     );
-    await screen.findByText("connecting…");
+    await connecting();
     const box = container.querySelector("[class*=terminal]") as HTMLElement;
     act(() => {
       box.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 5, clientY: 5 }));
@@ -282,7 +507,7 @@ describe("the Terminal View", () => {
     const { container } = renderWithQueries(
       <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />,
     );
-    await screen.findByText("connecting…");
+    await connecting();
     const box = container.querySelector("[class*=terminal]") as HTMLElement;
     const data = {
       getData: () => "file:///home/me/a%20b.txt\r\nfile:///tmp/x",
@@ -313,6 +538,14 @@ describe("files dropped", () => {
   it("are quoted for a shell where they need it", () => {
     expect(quoted("/home/me/notes.md")).toBe("/home/me/notes.md");
     expect(quoted("/home/me/my notes")).toBe("'/home/me/my notes'");
-    expect(quoted("/tmp/it's")).toBe("'/tmp/it'\\''s'");
+    expect(quoted("/tmp/o'clock")).toBe("'/tmp/o'\\''clock'");
+  });
+});
+
+describe("the rows above the screen", () => {
+  it("are those of the history of tmux and a tenth more, of its default if not known", () => {
+    expect(scrollbackFor(500)).toBe(550);
+    expect(scrollbackFor(0)).toBe(0);
+    expect(scrollbackFor(undefined)).toBe(11_000);
   });
 });
