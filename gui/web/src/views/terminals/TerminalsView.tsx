@@ -19,7 +19,7 @@ import { clickOpening, useOpenView } from "../opening";
 import { useTitle } from "../title";
 import { columns, whereText } from "./columns";
 import { byActivity, KILL_AFTER, STATUSES, statusOf, statusText, toneOf } from "./status";
-import { type Asked, TerminalDialog } from "./TerminalDialog";
+import { type Asked, runningIn, TerminalDialog } from "./TerminalDialog";
 import styles from "./TerminalsView.module.css";
 
 type Terminal = Schemas["TerminalJson"];
@@ -79,10 +79,28 @@ export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
     };
   }
 
-  function close(terminal: Terminal, force: boolean) {
+  /** Closes a Terminal, or with `force` kills it. With `onRunning`, only at its prompt: if the
+   * Core finds a program in it, it stays open, and `onRunning` gets what the Server says runs.
+   * A close that fails starts no Kill timer. */
+  function close(terminal: Terminal, force: boolean, onRunning?: (running: string) => void) {
     if (!force) setClosing((was) => new Map(was).set(terminal.id, Date.now()));
     const what = `${force ? "kill" : "close"} ${terminal.name}`;
-    actions.close.mutate({ id: terminal.id, force }, told(what));
+    actions.close.mutate(
+      { id: terminal.id, force, onlyAtPrompt: onRunning !== undefined },
+      {
+        onSuccess: () => setFailed(null),
+        onError: (error) => {
+          setClosing((was) => new Map([...was].filter(([id]) => id !== terminal.id)));
+          const running = runningIn(error);
+          if (running === null || !onRunning) {
+            setFailed(failedText(what, error));
+            return;
+          }
+          setFailed(null);
+          onRunning(running);
+        },
+      },
+    );
   }
 
   /** Whether a close asked for has not ended its Terminal in time: then it may be killed. */
@@ -99,18 +117,15 @@ export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
           id: "close",
           label: "Close terminal",
           icon: SquarePower,
-          onAction: () => {
-            if (statusOf(terminal) !== "running") {
-              close(terminal, false);
-              return;
-            }
-            setAsked({
-              kind: "close",
-              name: terminal.name,
-              program: terminal.program,
-              onDone: () => close(terminal, false),
-            });
-          },
+          onAction: () =>
+            close(terminal, false, (running) =>
+              setAsked({
+                kind: "close",
+                name: terminal.name,
+                running,
+                onDone: () => close(terminal, false),
+              }),
+            ),
         };
     const rename: RowAction = {
       id: "rename",

@@ -40,28 +40,51 @@ function terminal(name: string, fields: Partial<Terminal> = {}): Terminal {
 }
 
 const AT_PROMPT = terminal("api");
-const RUNNING = terminal("web", { program: "vim", active_at: secondsAgo(5) });
+const RUNNING = terminal("web", {
+  program: "vim",
+  program_pid: 4250,
+  at_prompt: false,
+  active_at: secondsAgo(5),
+});
 const FAILED = terminal("build", {
   status: "ended",
+  program_pid: null,
+  at_prompt: false,
   command: ["make"],
   exit_status: 2,
   active_at: secondsAgo(3600),
 });
-const LOST = terminal("old", { status: "lost", lost_because: "reboot", active_at: secondsAgo(9) });
+const LOST = terminal("old", {
+  status: "lost",
+  program_pid: null,
+  at_prompt: false,
+  lost_because: "reboot",
+  active_at: secondsAgo(9),
+});
 
 function Terminals({ at = {} }: { at?: Params }) {
   return <InPanel view={TerminalsView} kind="terminals" params={at} />;
+}
+
+/** Answers a close only at its prompt with 409 for a Terminal not at its prompt, as the Core does
+ * from what it observes right then: here, as listed. */
+function closing({ name, program, at_prompt }: Terminal) {
+  return async (request: Request) => {
+    const body = await request.clone().json();
+    if (!body.only_at_prompt || at_prompt) return new Response(null, { status: 204 });
+    return json({ error: `${program} is running in ${name}`, checkout: null }, 409);
+  };
 }
 
 function serveTerminals(
   listed: Terminal[],
   refusing: Record<string, string> = {}, // answers 400 with this error, by method and path
 ): Request[] {
-  const each = listed.flatMap(({ id, name }) => [
-    [`PATCH /api/terminals/${id}`, () => json(terminal(name))],
-    [`POST /api/terminals/${id}/close`, () => new Response(null, { status: 204 })],
-    [`POST /api/terminals/${id}/kill`, () => new Response(null, { status: 204 })],
-    [`POST /api/terminals/${id}/restore`, () => json(terminal(name))],
+  const each = listed.flatMap((one) => [
+    [`PATCH /api/terminals/${one.id}`, () => json(terminal(one.name))],
+    [`POST /api/terminals/${one.id}/close`, closing(one)],
+    [`POST /api/terminals/${one.id}/kill`, () => new Response(null, { status: 204 })],
+    [`POST /api/terminals/${one.id}/restore`, () => json(terminal(one.name))],
   ]);
   return serve({
     "GET /api/info": () => json(info()),
@@ -72,6 +95,12 @@ function serveTerminals(
       Object.entries(refusing).map(([route, error]) => [route, () => json({ error }, 400)]),
     ),
   });
+}
+
+/** What each close asked for: whether only at its prompt. */
+async function closes(requests: Request[]): Promise<boolean[]> {
+  const sent = requests.filter((request) => request.url.endsWith("/close"));
+  return Promise.all(sent.map(async (request) => (await request.clone().json()).only_at_prompt));
 }
 
 /** The requests that changed something: their method and path. */
@@ -94,12 +123,14 @@ describe("the statuses of Terminals", () => {
       "failed",
       "lost",
     ]);
-    expect(statusOf(terminal("sh", { command: ["sleep", "9"], program: "sleep" }))).toBe("running");
+    // By what the Core found in the foreground, whatever the program: no list of shells.
+    expect(statusOf(terminal("sh", { program: "bash", at_prompt: false }))).toBe("running");
+    expect(statusOf(terminal("nu", { program: "xonsh" }))).toBe("prompt");
     expect(statusOf(terminal("ok", { status: "ended", exit_status: 0 }))).toBe("ended");
     expect(statusText(terminal("x", { status: "ended", exit_signal: 9 }))).toBe(
       "ended by signal 9",
     );
-    expect(statusText(RUNNING)).toBe("vim runs");
+    expect(statusText(RUNNING)).toBe("vim is running");
     expect(statusText(LOST)).toBe("lost, as the machine restarted");
   });
 
@@ -116,7 +147,7 @@ describe("the Terminals View", () => {
   it("lists Terminals, most recently active first, with where they are", async () => {
     serveTerminals([FAILED, AT_PROMPT, RUNNING, LOST]);
     renderWithQueries(<Terminals />);
-    expect(await screen.findByText("vim runs")).toBeInTheDocument();
+    expect(await screen.findByText("vim is running")).toBeInTheDocument();
     expect(listRows().map((row) => cells(row)[0])).toEqual(["web", "old", "api", "build"]);
     expect(await screen.findAllByText("~/proj/src")).toHaveLength(4); // once the home directory came
   });
@@ -125,7 +156,7 @@ describe("the Terminals View", () => {
     serveTerminals([FAILED, AT_PROMPT, RUNNING, LOST]);
     renderWithQueries(<Terminals at={{ status: "lost" }} />);
     expect(await screen.findByText("lost, as the machine restarted")).toBeInTheDocument();
-    expect(screen.queryByText("vim runs")).not.toBeInTheDocument();
+    expect(screen.queryByText("vim is running")).not.toBeInTheDocument();
   });
 
   it("creates a Terminal in the home directory", async () => {
@@ -136,7 +167,7 @@ describe("the Terminals View", () => {
     await waitFor(() => expect(changes(requests)).toEqual(["POST /api/terminals"]));
   });
 
-  it("closes one at its prompt at once, but asks while a program runs", async () => {
+  it("closes one only at its prompt, and asks once the Core finds a program", async () => {
     const requests = serveTerminals([AT_PROMPT, RUNNING]);
     renderWithQueries(<Terminals />);
     await userEvent.click(
@@ -145,15 +176,30 @@ describe("the Terminals View", () => {
     await waitFor(() =>
       expect(changes(requests)).toEqual([`POST /api/terminals/${AT_PROMPT.id}/close`]),
     );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     await userEvent.click(
       within(await menuOf("web")).getByRole("menuitem", { name: "Close terminal" }),
     );
     const dialog = await screen.findByRole("alertdialog", { name: "Close web?" });
-    expect(dialog).toHaveTextContent("vim runs in it; closing ends it.");
+    expect(dialog).toHaveTextContent("vim is running in web; closing ends it.");
+    expect(await closes(requests)).toEqual([true, true]); // asked the Core, not the list
     await userEvent.click(within(dialog).getByRole("button", { name: "Close terminal" }));
-    await waitFor(() =>
-      expect(changes(requests)).toContain(`POST /api/terminals/${RUNNING.id}/close`),
+    await waitFor(async () => expect(await closes(requests)).toEqual([true, true, false]));
+    expect(changes(requests).at(-1)).toBe(`POST /api/terminals/${RUNNING.id}/close`);
+  });
+
+  it("offers no kill after a close it asked about", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    serveTerminals([RUNNING]);
+    renderWithQueries(<Terminals />);
+    await userEvent.click(
+      within(await menuOf("web")).getByRole("menuitem", { name: "Close terminal" }),
     );
+    const dialog = await screen.findByRole("alertdialog", { name: "Close web?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    act(() => vi.advanceTimersByTime(6_000));
+    const menu = await menuOf("web");
+    expect(within(menu).queryByRole("menuitem", { name: "Kill" })).toBeNull();
   });
 
   it("renames one, and restores a lost one", async () => {
@@ -221,6 +267,22 @@ describe("the Terminals View", () => {
       within(await menuOf("api")).getByRole("menuitem", { name: "Close terminal" }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not close api: tmux is gone");
+  });
+
+  it("asks nothing and offers no kill after a close that failed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const refusing = { [`POST /api/terminals/${RUNNING.id}/close`]: "tmux is gone" };
+    const requests = serveTerminals([RUNNING], refusing);
+    renderWithQueries(<Terminals />);
+    await userEvent.click(
+      within(await menuOf("web")).getByRole("menuitem", { name: "Close terminal" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not close web: tmux is gone");
+    expect(await closes(requests)).toEqual([true]);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    act(() => vi.advanceTimersByTime(6_000));
+    const menu = await menuOf("web");
+    expect(within(menu).queryByRole("menuitem", { name: "Kill" })).toBeNull();
   });
 });
 

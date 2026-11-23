@@ -10,6 +10,7 @@ import {
   ModalOverlay,
   TextField,
 } from "react-aria-components";
+import { ApiError } from "../../api/client";
 import controls from "../../components/controls.module.css";
 import styles from "./TerminalDialog.module.css";
 
@@ -17,7 +18,13 @@ import styles from "./TerminalDialog.module.css";
  * once it resolves; a refusal it throws shows in the dialog, which stays. */
 export type Asked =
   | { kind: "rename"; name: string; onDone: (name: string) => Promise<unknown> }
-  | { kind: "close"; name: string; program: string; onDone: () => void };
+  | { kind: "close"; name: string; running: string; onDone: () => void };
+
+/** What runs in a Terminal whose close only at its prompt was refused (409), as the Server says
+ * it, e.g. "vim is running in api"; else null. */
+export function runningIn(error: unknown): string | null {
+  return error instanceof ApiError && error.status === 409 ? error.message : null;
+}
 
 interface Props {
   asked: Asked;
@@ -41,7 +48,7 @@ export function TerminalDialog({ asked, onClose }: Props) {
             <Heading slot="title" className={styles.title}>
               Close {asked.name}?
             </Heading>
-            <p>{asked.program} runs in it; closing ends it.</p>
+            <p>{asked.running}; closing ends it.</p>
             <div className={styles.buttons}>
               <Button className={controls.action} autoFocus onPress={onClose}>
                 Cancel

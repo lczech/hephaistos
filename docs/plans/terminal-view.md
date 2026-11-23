@@ -165,7 +165,8 @@ Decided with the user then:
 
 Decided with the user after step 9, each step by an agent, reviewed by another:
 - [ ] 10 Small ones: the Restore icon of Lucide (`rotate-ccw-square`); 503 where tmux is missing or does not answer; at most 500 connections (`limit_concurrency` of uvicorn); forgetting every 24 h; Ctrl+D closing the Panel; reconnecting at once; OSC 52 only from the focused View; `clipboard-read` in the Desktop; the colours following the theme; the scrollback from `terminals.history`, and no other constant in code that repeats a setting or should be one; dropped files in the ideas.
-- [ ] 11 The foreground process: `program_pid` in the State of Terminals, `program_pid` and `at_prompt` in the API; closing only at its prompt unless asked, in the Server, the GUI and the CLI; no list of shells.
+- [x] 11 The foreground process: `program_pid` in the State of Terminals, `program_pid` and `at_prompt` in the API; closing only at its prompt unless asked, in the Server, the GUI and the CLI; no list of shells.
+  Found: at its prompt, the foreground group of the pane (`tpgid`, by one `ps` for all panes) is the process tmux started, with tmux 3.2a, 3.4 and 3.8; State keeps that `pid` too, and whether each pane is so (`in_foreground`, schema 5), as closing ends every pane.
 - [ ] 12 Closing: the status `closing`, processes left found by scope or by `HEPHAISTOS_TERMINAL`, checked each second while one closes; 5 s then Kill, decided in the Core; `terminal close` names `terminal kill`.
 - [ ] 13 One pane: the hooks refusing splits and new windows.
 - [ ] 14 The keys of the Desktop.

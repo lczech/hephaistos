@@ -19,8 +19,8 @@ import { useColorScheme } from "../../theme";
 import { useNow } from "../../useNow";
 import type { ViewProps } from "../index";
 import { useRestoredWithLayout } from "../opening";
-import { KILL_AFTER, statusOf } from "../terminals/status";
-import { type Asked, TerminalDialog } from "../terminals/TerminalDialog";
+import { KILL_AFTER } from "../terminals/status";
+import { type Asked, runningIn, TerminalDialog } from "../terminals/TerminalDialog";
 import { useTitle } from "../title";
 import { dropQueries } from "./queries";
 import { type Ending, type Gone, type Size, type StreamState, TerminalStream } from "./stream";
@@ -177,15 +177,26 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   const hovered = useRef<string | null>(null); // the link under the mouse, for the menu
   const showTitle = useEffectEvent((title: string) => setTooltip?.(title || undefined));
 
-  function close(terminalId: string, force = false, onClosed?: () => void) {
+  /** Closes its Terminal, or with `force` kills it. With `onRunning`, only at its prompt: if the
+   * Core finds a program in it, it stays open, and `onRunning` gets what the Server says runs. */
+  function close(
+    terminalId: string,
+    {
+      force = false,
+      onClosed,
+      onRunning,
+    }: { force?: boolean; onClosed?: () => void; onRunning?: (running: string) => void } = {},
+  ) {
     if (!force) setClosing(Date.now());
     actions.close.mutate(
-      { id: terminalId, force },
+      { id: terminalId, force, onlyAtPrompt: onRunning !== undefined },
       {
         onSuccess: onClosed,
         onError: (error) => {
           setClosing(null); // nothing to kill after a close that failed
-          notify(`Could not ${force ? "kill" : "close"} it: ${error.message}`);
+          const running = runningIn(error);
+          if (running !== null && onRunning) onRunning(running);
+          else notify(`Could not ${force ? "kill" : "close"} it: ${error.message}`);
         },
       },
     );
@@ -206,7 +217,9 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   }
 
   // Ctrl+D, which the user typed: as `terminal attach` exits then, the Panel closes too.
-  const closeEnded = useEffectEvent((terminalId: string) => close(terminalId, false, closePanel));
+  const closeEnded = useEffectEvent((terminalId: string) =>
+    close(terminalId, { onClosed: closePanel }),
+  );
   // Lost: restored at once if the saved Layout held this View as the GUI opened, and only then.
   const showGone = useEffectEvent((why: Gone) => {
     if (why === "lost" && id && restoredWithLayout && !AUTO_RESTORED.has(id)) {
@@ -381,7 +394,6 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
 
   const note = gone ? GONE[gone] : STATES[state];
   const overdue = closing !== null && now - closing >= KILL_AFTER && terminal?.status === "open";
-  const running = terminal !== undefined && statusOf(terminal) === "running";
   return (
     <ViewPage>
       {id && terminal && terminal.status === "open" && (
@@ -392,21 +404,22 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
                 icon={Skull}
                 label="Kill"
                 title="Still open after closing: kill it"
-                onClick={() => close(id, true)}
+                onClick={() => close(id, { force: true })}
               />
             ) : (
               <IconButton
                 icon={SquarePower}
                 label="Close terminal"
                 onClick={() =>
-                  running
-                    ? setAsked({
+                  close(id, {
+                    onRunning: (running) =>
+                      setAsked({
                         kind: "close",
                         name: terminal.name,
-                        program: terminal.program,
+                        running,
                         onDone: () => close(id),
-                      })
-                    : close(id)
+                      }),
+                  })
                 }
               />
             )}

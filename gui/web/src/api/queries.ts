@@ -615,11 +615,23 @@ export function useTerminalActions() {
         unwrap(await api.PATCH("/api/terminals/{terminal_id}", { ...path(id), body: { name } })),
       onSettled: done,
     }),
+    // `onlyAtPrompt`: refused with an ApiError of 409, its message naming what runs, if one does.
     close: useMutation({
-      mutationFn: async ({ id, force }: { id: string; force: boolean }) => {
+      mutationFn: async ({
+        id,
+        force,
+        onlyAtPrompt = false,
+      }: {
+        id: string;
+        force: boolean;
+        onlyAtPrompt?: boolean;
+      }) => {
         const answer = force
           ? await api.POST("/api/terminals/{terminal_id}/kill", path(id))
-          : await api.POST("/api/terminals/{terminal_id}/close", path(id));
+          : await api.POST("/api/terminals/{terminal_id}/close", {
+              ...path(id),
+              body: { only_at_prompt: onlyAtPrompt },
+            });
         if (!answer.response.ok) unwrap(answer);
       },
       onSettled: done,

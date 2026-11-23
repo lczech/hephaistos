@@ -13,11 +13,9 @@ import type { Tone } from "../../components/list/List";
 
 type Terminal = Schemas["TerminalJson"];
 
-/** What a Terminal does, as its row shows it: by its State, and its program for an open one. */
+/** What a Terminal does, as its row shows it: by its State, and for an open one, whether the
+ * Core found it at its prompt. */
 export type Status = "prompt" | "running" | "ended" | "failed" | "signalled" | "lost";
-
-// The shells a Terminal may run; an open shell Terminal running another program runs that.
-const SHELLS = new Set(["bash", "zsh", "fish", "sh", "dash", "ksh", "mksh", "tcsh", "csh", "nu"]);
 
 export function statusOf(terminal: Terminal): Status {
   if (terminal.status === "lost") return "lost";
@@ -25,7 +23,7 @@ export function statusOf(terminal: Terminal): Status {
     if (terminal.exit_status === 0) return "ended";
     return terminal.exit_status === null ? "signalled" : "failed";
   }
-  return terminal.command === null && SHELLS.has(terminal.program) ? "prompt" : "running";
+  return terminal.at_prompt ? "prompt" : "running";
 }
 
 /** The icon of a status. */
@@ -41,20 +39,20 @@ export const STATUS_ICONS: Record<Status, LucideIcon> = {
 /** What the status filter offers. */
 export const STATUSES: Choice[] = [
   { value: "prompt", label: "at its prompt" },
-  { value: "running", label: "a program runs" },
+  { value: "running", label: "a program is running" },
   { value: "ended", label: "ended" },
   { value: "failed", label: "ended with another status" },
   { value: "signalled", label: "ended by a signal" },
   { value: "lost", label: "lost" },
 ];
 
-/** What a Terminal's status says: `at its prompt`, `vim runs`, `ended with status 3`, `lost`. */
+/** What a Terminal's status says: `at its prompt`, `vim is running`, `ended with status 3`, `lost`. */
 export function statusText(terminal: Terminal): string {
   switch (statusOf(terminal)) {
     case "prompt":
       return "at its prompt";
     case "running":
-      return `${terminal.program} runs`;
+      return `${terminal.program} is running`;
     case "ended":
       return "ended";
     case "failed":

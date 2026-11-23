@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Schemas } from "../../api/client";
 import { KEYS } from "../../api/queries";
@@ -11,7 +12,7 @@ import { forgetToken, takeTokenFromUrl } from "../../token";
 import { RestoredContext } from "../opening";
 import { droppedPaths, quoted, scrollbackFor, TerminalView } from "./TerminalView";
 
-type Answer = () => Response | Promise<Response>;
+type Answer = (request: Request) => Response | Promise<Response>;
 
 interface Clipboard {
   writeText(selection: string, text: string): void;
@@ -140,6 +141,8 @@ function serveTerminal({
     status: "open",
     command: null,
     program: "bash",
+    program_pid: 4242,
+    at_prompt: true,
     active_at: secondsAgo(1),
   };
   return serve({
@@ -340,6 +343,45 @@ describe("the Terminal View", () => {
       expect(requests.some((request) => request.url.endsWith(`/${ID}/kill`))).toBe(true),
     );
     expect(closed).not.toHaveBeenCalled(); // its Panel stays, saying what became of it
+    vi.useRealTimers();
+  });
+
+  it("closes its Terminal only at its prompt, else asks, as the Core finds it", async () => {
+    const running = { error: "vim is running in api", checkout: null };
+    const requests = serveTerminal({
+      answers: {
+        // The list says it is at its prompt; the Core, asked right then, finds vim.
+        [`POST /api/terminals/${ID}/close`]: async (request) =>
+          (await request.clone().json()).only_at_prompt
+            ? json(running, 409)
+            : new Response(null, { status: 204 }),
+      },
+    });
+    renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Close terminal" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Close api?" });
+    expect(dialog).toHaveTextContent("vim is running in api; closing ends it.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close terminal" }));
+    const closes = requests.filter((request) => request.url.endsWith(`/${ID}/close`));
+    await waitFor(() => expect(closes).toHaveLength(2));
+    const asked = await Promise.all(closes.map(async (request) => request.clone().json()));
+    expect(asked).toEqual([{ only_at_prompt: true }, { only_at_prompt: false }]);
+  });
+
+  it("asks nothing and offers no kill after a close that failed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const requests = serveTerminal({
+      answers: { [`POST /api/terminals/${ID}/close`]: () => json({ error: "tmux is gone" }, 400) },
+    });
+    renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Close terminal" }));
+    await waitFor(() => expect(noticeAtom.get()).toBe("Could not close it: tmux is gone"));
+    const [close] = requests.filter((request) => request.url.endsWith(`/${ID}/close`));
+    expect(await close?.clone().json()).toEqual({ only_at_prompt: true });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    act(() => vi.advanceTimersByTime(6_000));
+    expect(screen.queryByRole("button", { name: "Kill" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Close terminal" })).toBeInTheDocument();
     vi.useRealTimers();
   });
 
