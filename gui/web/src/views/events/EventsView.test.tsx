@@ -286,7 +286,8 @@ describe("the Events View's filters", () => {
       "priority: high+",
     );
     await open("kind");
-    expect(screen.getByRole("checkbox", { name: "machine.registered" })).toBeChecked();
+    // Its choices once the kinds came, which may be after the Events.
+    expect(await screen.findByRole("checkbox", { name: "machine.registered" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "clone.registered" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "clone.missing" })).not.toBeChecked();
     await close();
