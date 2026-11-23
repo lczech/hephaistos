@@ -21,6 +21,7 @@ from hephaistos.core.state import terminals as state
 from hephaistos.core.state.terminals import NAMES, TerminalState, TerminalStatus
 from hephaistos.core.terminals.keeper import (
     Keeper,
+    KeeperError,
     NameTakenError,
     NoSuchSessionError,
 )
@@ -56,10 +57,10 @@ def _shell_closed_text(name: str, environment: Mapping[str, str], when: str = ""
 def _observed(
     paths: Paths, keeper: Keeper, command: Mapping[uuid.UUID, tuple[str, ...]] | None = None
 ) -> None:
-    """Observes; raises HephaistosError if the Keeper cannot be asked, saying why."""
+    """Observes; raises KeeperError if the Keeper cannot be asked, saying why."""
     result = observer.observe(paths, keeper, command=command)
     if result.error is not None:
-        raise HephaistosError(result.error)
+        raise KeeperError(result.error)
 
 
 def _directory(directory: Path) -> Path:
@@ -132,7 +133,7 @@ def create(  # noqa: PLR0913 - all but the first two keyword-only
         if created is None or created.session_gone:
             if created is not None or not keeper.running():
                 lost = f"terminal {escaped(chosen)} was lost at once, as the tmux server ended"
-                raise HephaistosError(f"{lost}; create it again")
+                raise KeeperError(f"{lost}; create it again")
             if command is None:
                 raise HephaistosError(_shell_closed_text(chosen, environment))
             # A command stays once ended: someone closed it.
@@ -386,8 +387,7 @@ def forget_gone(paths: Paths, *, now: datetime | None = None) -> list[TerminalSt
     """Forgets the Terminals whose session went `terminals.forget_after_days` ago or longer.
 
     Lost ones, and ended ones whose last screen went, by when they were found so; returns them.
-    For the Daemon, once as it starts: sessions go so only with a reboot or the end of the tmux
-    server, so those forgotten later wait at most until it starts again.
+    For the Daemon, as it starts and every day after, as it may run for longer than those days.
     """
     days = config.settings().terminals.forget_after_days
     if not days:

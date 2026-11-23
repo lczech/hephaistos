@@ -10,7 +10,10 @@ The checks of the setup on this Machine: [Status](status.md).
 The Watcher's timer runs unless `watcher.interval` is 0; the Server runs if `server.enabled`.
 systemd runs the Daemon this way.
 One Daemon runs per Machine: it holds an exclusive `flock` on `daemon.lock` in the state directory, which the kernel releases however it ends.
-As it starts, it forgets the Terminals gone for `terminals.forget_after_days`, logging which ([terminals](../core/terminals.md#observing)).
+As it starts, and every 24 h after, it forgets the Terminals gone for `terminals.forget_after_days`, logging which ([terminals](../core/terminals.md#observing)).
+The 24 h are of the wall clock, which it looks at every hour, so that time the Machine is suspended counts: asyncio sleeps by the monotonic clock, which stops meanwhile.
+It forgets also once the wall clock went back, e.g. set by hand.
+They are timed in memory only: a restart forgets as it starts, and times them again from there.
 A crashed part restarts after 1 s, doubling up to 60 s, and back to 1 s once it ran for 10 minutes.
 A Daemon that cannot start exits with 78 (`EX_CONFIG`), which its systemd unit does not restart.
 That is the case with a broken config, nothing to do, no setup, no git, or a Daemon already running.

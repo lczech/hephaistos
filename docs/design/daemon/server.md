@@ -125,21 +125,24 @@ Hidden ones come unless `hidden=false`; what git ignores only with `ignored=true
 ## Terminals
 
 `POST /api/terminals` creates a Terminal, `PATCH /api/terminals/{id}` renames it, and `close`, `kill` and `restore` below it do as their commands do ([actions](../core/terminals.md#actions)), by the same Core functions, which find it by its ID once they observed, as a name may have changed by hand.
-A new Terminal starts in an absolute `directory`, else the home directory, with the variables tmux takes from the Daemon, i.e. from the systemd user manager (no SSH agent, for one), and at the size of the View about to show it, if given, at most 1000 by 1000.
+A new Terminal starts in an absolute `directory`, else the home directory, with the variables tmux takes from the Daemon, i.e. from the systemd user manager (no SSH agent, for one), and at the size of the View about to show it, if given, from 2 to 1000 columns and rows, as a stream takes.
 `restore` starts a lost Terminal again, as attaching from the CLI does; one open or ended stays as it is.
 
 `/api/terminals/{id}/stream` is a WebSocket per Terminal View, which shows the Terminal until either side closes ([streaming](../core/terminals.md#streaming)).
-It is admitted as a live connection is, its first message giving the size of the View besides the token, else it closes with 1008; a renewed token closes it within 5 s.
+It is admitted as a live connection is, its first message giving the size of the View besides the token, else it closes with 1008; a renewed token closes it within a second, as it does live connections.
 The View sends keys as binary messages, and its size, its colours and acknowledgements as JSON; the Server sends output as binary messages, a Screen as JSON with its size followed by its bytes in one binary message, and new sizes, output dropped and the end of the program as JSON.
 A Terminal with nothing to show says why, then closes: `closed`, `lost` (to restore first), or `screen`, ended with its last screen gone.
-A stream that ends while its Terminal is still there, e.g. as its pane was killed by hand beside another, closes with 4000, and the View connects again; one that tmux cannot show at all closes with 1011.
+A stream that ends while its Terminal is still there, e.g. as its pane was killed by hand beside another, closes with 4000, and the View connects again; one that tmux cannot show at all closes with 1011, its reason cut to the 123 bytes of UTF-8 a close frame holds.
 Flow control follows the [guide of xterm.js](https://xtermjs.org/docs/guides/flowcontrol/): the View acknowledges the bytes of each binary message once it has shown them; past 512 KiB not acknowledged, the Server takes no events from the stream until they fall to 128 KiB, so the stream holds what comes, then drops it; once they are down to 128 KiB after a drop, the Server asks the stream for a Screen.
 Keys wait while tmux is behind, e.g. on a long paste, so the Server reads no more from the View meanwhile, and the View waits too.
 The Server closes the streams still open as it stops, so that their clients detach.
 
 ## Errors
 
-Errors are `{"error": "<the CLI's message>", "checkout": …}` with 400, 401, 403, 404 or 410.
+Errors are `{"error": "<the CLI's message>", "checkout": …}` with 400, 401, 403, 404, 410 or 503.
+What the Core refuses is 400, a fault of the request.
+Where the Keeper fails, e.g. tmux is missing or does not answer, or its server ends as a Terminal starts, it is 503, a fault of this Machine.
+A name taken, a session missing, or arguments for tmux longer than the kernel takes, e.g. a long command, is 400.
 Unexpected ones are 500, with their traceback only in the log.
 An error about a Clone or Worktree names it in `checkout`, and its Clone too, with which of them is `gone`.
 410 is for a Worktree git removed or a Clone unregistered, whose rows stay for their Events.

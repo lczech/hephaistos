@@ -183,7 +183,7 @@ An ended one keeps its exit status, or the signal that ended it, if tmux says wh
 Lost ones keep their row and name, to be restored with both, or removed by closing them.
 So do ended ones whose session went with the server: they stay ended, with how, their last screen gone.
 Both keep when their session was found gone, and why: `reboot` or `server`.
-Both are forgotten, their rows removed, `terminals.forget_after_days` (30, 0 for never) after their session was found gone, as the Daemon starts ([daemon](../daemon/daemon.md#running)): sessions go so only with a reboot or the end of the tmux server, so those due later wait at most until the Daemon starts again.
+Both are forgotten, their rows removed, `terminals.forget_after_days` (30, 0 for never) after their session was found gone, checked as the Daemon starts and every 24 h after, as a Daemon may run for longer than `terminals.forget_after_days` ([daemon](../daemon/daemon.md#running)).
 A session found again, e.g. one ended and respawned by hand, is open, without what it was.
 Terminals record no Events ([ADR 001](../../decisions/001-data-ownership.md)).
 

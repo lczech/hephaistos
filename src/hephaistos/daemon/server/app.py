@@ -10,6 +10,7 @@ from pydantic import TypeAdapter
 from starlette.exceptions import HTTPException
 
 from hephaistos.core.serialize import API_VERSION
+from hephaistos.core.terminals.keeper import KeeperError, NameTakenError, NoSuchSessionError
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon.server import api, live, streams, web
@@ -40,6 +41,11 @@ async def _invalid_request(_: Request, error: Exception) -> Response:
 async def _refused_by_core(_: Request, error: Exception) -> Response:
     """What the Core refuses, with the message the CLI would print."""
     return error_response(str(error), 400)
+
+
+async def _keeper_failed(_: Request, error: Exception) -> Response:
+    """The Keeper failed, e.g. tmux is missing or does not answer: a fault of this Machine."""
+    return error_response(str(error), 503)
 
 
 def create_app(  # noqa: PLR0913 - what the Daemon gives its Server
@@ -74,7 +80,12 @@ def create_app(  # noqa: PLR0913 - what the Daemon gives its Server
     app.middleware("http")(guard)
     app.add_exception_handler(HTTPException, _http_error)
     app.add_exception_handler(RequestValidationError, _invalid_request)
+    # Starlette takes the handler of the closest class: of the Keeper, a session taken or
+    # missing is a fault of the request, the rest one of this Machine.
     app.add_exception_handler(HephaistosError, _refused_by_core)
+    app.add_exception_handler(KeeperError, _keeper_failed)
+    app.add_exception_handler(NameTakenError, _refused_by_core)
+    app.add_exception_handler(NoSuchSessionError, _refused_by_core)
     app.include_router(api.router)
     app.add_api_websocket_route("/api/live", app.state.live.serve)
     app.add_api_websocket_route("/api/terminals/{terminal_id}/stream", app.state.streams.serve)

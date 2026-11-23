@@ -32,6 +32,7 @@ from hephaistos.core.terminals.keeper import (
     Screen,
     Session,
 )
+from hephaistos.core.utils import logs
 
 log = logging.getLogger(__name__)
 
@@ -52,8 +53,19 @@ KEYS_PER_COMMAND = 256
 REPORTS = (3, 5)
 #: The first that gives joined lines as they are (`capture-pane -J`); before, padded with spaces.
 PADDED_BEFORE = (3, 3)
+#: The name of the subscription of a client (`refresh-client -B`) by which tmux tells it how the
+#: program of its pane ended.
 SUBSCRIPTION = "hephaistos-ended"
+#: Seconds that closing waits for the client to end, then for its reader, and that a command run
+#: beside the client may take; past them it gives up on it.
 CLOSE_TIMEOUT = 5.0
+#: Bytes read from the client at most at once: what a pipe holds by default on Linux
+#: (`man 7 pipe`), so that one read takes a full pipe.
+READ_SIZE = 1 << 16
+#: Our option on a pane kept once ended: a marker that our hook kept it (`TmuxKeeper`).
+ENDED_OPTION = "@hephaistos_ended"
+#: Lines of a reply of tmux that a log record quotes at most.
+QUOTED_LINES = 3
 
 #: Modes a program may have set earlier, which a fresh terminal does not know: the format of
 #: tmux, and the sequence that sets them.
@@ -72,7 +84,7 @@ MODES = {
 #: How the program of a pane ended, as `ending` reads it.
 _ENDING = (
     "#{pane_dead}",
-    "#{@hephaistos_ended}",
+    f"#{{{ENDED_OPTION}}}",
     "#{pane_dead_status}",
     "#{pane_dead_signal}",
     "#{pane_dead_time}",
@@ -596,7 +608,7 @@ class PaneState:
             return []
         if kind not in _IGNORED and kind != b"%exit" and kind not in _UNKNOWN:
             _UNKNOWN.add(kind)
-            log.info("tmux sent a notification we pass over: %r", line[:200])
+            log.info("tmux sent a notification we pass over: %r", line[: logs.QUOTED])
         return []
 
     def _resized(self, line: bytes) -> list[Event]:
@@ -718,7 +730,7 @@ class Pending:
     def answer(self, reply: Reply) -> list[Event]:
         """The events of a reply: those of `done` once its line has all it gets."""
         if not self._lines:
-            log.warning("tmux answered a command we did not send: %r", reply.lines[:3])
+            log.warning("tmux answered a command we did not send: %r", reply.lines[:QUOTED_LINES])
             return []
         line = self._lines[0]
         line.replies.append(reply)
@@ -812,7 +824,7 @@ class TmuxStream:
         def logged(reply: Reply) -> list[Event]:
             if not reply.ok:
                 level = logging.WARNING if warn else logging.DEBUG
-                detail = b"\n".join(reply.lines)[:200]
+                detail = b"\n".join(reply.lines)[: logs.QUOTED]
                 log.log(level, "tmux %s failed: %r", line.split(" ", 1)[0], detail)
             return []
 
@@ -852,7 +864,7 @@ class TmuxStream:
         def captured(replies: list[Reply]) -> list[Event]:
             self.state.capturing -= 1
             if len(replies) < len(commands) or not all(reply.ok for reply in replies):
-                failed = [reply.lines[:3] for reply in replies if not reply.ok]
+                failed = [reply.lines[:QUOTED_LINES] for reply in replies if not reply.ok]
                 if first:
                     self._fail_first(f"no terminal named {self.session.name}")
                     return []
@@ -914,7 +926,7 @@ class TmuxStream:
         stdin, stdout = self._pipes()
         failed = False
         try:
-            while chunk := await stdout.read(1 << 16):
+            while chunk := await stdout.read(READ_SIZE):
                 if failed:
                     continue
                 try:

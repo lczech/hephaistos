@@ -1193,7 +1193,7 @@
           "type": "object"
         },
         "ErrorJson": {
-          "description": "An answer other than success (400, 401, 404, 410, 500, \u2026), with the CLI's message.",
+          "description": "An answer other than success (400, 401, 403, 404, 410, 500, 503), with the CLI's message.",
           "properties": {
             "checkout": {
               "anyOf": [

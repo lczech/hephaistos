@@ -34,6 +34,12 @@ FIRST_RESTART_DELAY = 1.0  # seconds before restarting a crashed part; doubles w
 LAST_RESTART_DELAY = 60.0
 STEADY_TIME = 600.0  # seconds a part runs without crashing to count as recovered
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
+#: Seconds of wall-clock time between forgetting the Terminals gone long ago, after doing so as
+#: the Daemon starts: a Daemon may run for longer than `terminals.forget_after_days`.
+FORGET_INTERVAL = 24 * 3600.0
+#: Seconds between looking at the wall clock for that: asyncio sleeps by the monotonic clock, which
+#: stops while the Machine is suspended, so a laptop would forget far less often than daily.
+FORGET_CHECK = 3600.0
 
 log = logging.getLogger(__name__)
 
@@ -172,6 +178,7 @@ class Daemon:
         for number in STOP_SIGNALS:
             loop.add_signal_handler(number, self._on_signal, number)
         tasks = [asyncio.create_task(keep_running(part)) for part in self._parts]
+        tasks.append(asyncio.create_task(forget_daily(self._paths)))
         try:
             await self._stopping.wait()
         finally:
@@ -207,6 +214,25 @@ def forget_terminals(paths: Paths) -> None:
             days,
             ", ".join(found.name for found in forgotten),
         )
+
+
+async def forget_daily(paths: Paths, clock: Callable[[], float] = time.time) -> None:
+    """Forgets the Terminals gone long ago every `FORGET_INTERVAL` by `clock`, until cancelled.
+
+    It looks every `FORGET_CHECK`, so that time suspended counts. The time of the last forgetting
+    is kept in memory only: a restart forgets them as it starts, and counts from there.
+    """
+    last = clock()
+    while True:
+        await asyncio.sleep(FORGET_CHECK)
+        now = clock()
+        if 0 <= now - last < FORGET_INTERVAL:
+            continue  # forgets also once the clock went back, e.g. set by hand
+        last = now
+        try:
+            await asyncio.to_thread(forget_terminals, paths)
+        except Exception:
+            log.exception("forgetting terminals gone long ago failed")
 
 
 def run(paths: Paths, announce: Callable[[str], None]) -> None:

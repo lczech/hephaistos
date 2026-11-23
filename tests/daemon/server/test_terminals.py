@@ -1,6 +1,7 @@
 """The Terminals through the Server: the actions, and the stream of a Terminal View."""
 
 import asyncio
+import dataclasses
 import json
 import logging
 import subprocess
@@ -14,10 +15,15 @@ from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
 from starlette.websockets import WebSocketDisconnect
 
+from hephaistos.core import config
+from hephaistos.core.db.sessions import write_session
 from hephaistos.core.observers import terminals as observer
 from hephaistos.core.registry import machines
+from hephaistos.core.terminals import actions as terminal_actions
 from hephaistos.core.terminals import tmux_stream
-from hephaistos.core.terminals.tmux import TmuxKeeper
+from hephaistos.core.terminals.keeper import KeeperError, NameTakenError, NoSuchSessionError
+from hephaistos.core.terminals.tmux import MissingError, TmuxKeeper
+from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon.server import streams, token
 from hephaistos.daemon.server.app import create_app
@@ -107,6 +113,84 @@ def test_rename_a_terminal(client: TestClient, tmp_path: Path) -> None:
     assert "web" in taken.json()["error"]
     gone = client.patch(f"/api/terminals/{uuid.uuid4()}", json={"name": "x"})
     assert gone.status_code == 404
+
+
+def with_tmux(path: str) -> None:
+    """Activates the defaults but for `terminals.tmux.path`."""
+    tmux_settings = dataclasses.replace(config.DEFAULTS.terminals.tmux, path=path)
+    terminals = dataclasses.replace(config.DEFAULTS.terminals, tmux=tmux_settings)
+    config.activate(dataclasses.replace(config.DEFAULTS, terminals=terminals))
+
+
+def test_without_tmux_the_server_cannot_answer(
+    client: TestClient, paths: Paths, tmp_path: Path
+) -> None:
+    terminal = created(client, tmp_path, name="api", command=["sleep", "600"])
+    with_tmux(str(tmp_path / "no-tmux"))
+    path = f"/api/terminals/{terminal['id']}"
+    # Through observing, with a Terminal stored, and through tmux itself, with none.
+    answers = [
+        client.patch(path, json={"name": "web"}),
+        client.post(f"{path}/close"),
+        client.post(f"{path}/kill"),
+        client.post(f"{path}/restore"),
+    ]
+    with write_session(paths) as session:
+        session.conn.execute("DELETE FROM state_terminals")
+    answers.append(client.post("/api/terminals", json={"directory": str(tmp_path)}))
+    for answer in answers:
+        assert answer.status_code == 503, answer.text
+        assert "tmux is not installed" in answer.json()["error"]
+
+
+def test_a_tmux_that_does_not_answer_is_503(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hanging = tmp_path / "tmux"
+    hanging.write_text("#!/bin/sh\nexec sleep 10\n")
+    hanging.chmod(0o755)
+    with_tmux(str(hanging))
+    from_settings = TmuxKeeper.from_settings
+
+    def impatient(paths: Paths) -> TmuxKeeper:
+        found = from_settings(paths)
+        found.timeout = 0.3
+        return found
+
+    monkeypatch.setattr(TmuxKeeper, "from_settings", staticmethod(impatient))
+    answer = client.post("/api/terminals", json={"directory": str(tmp_path)})
+    assert answer.status_code == 503, answer.text
+    assert answer.json()["error"] == "tmux did not answer within 0.3 s"
+
+
+def test_a_command_longer_than_the_kernel_takes_is_refused(
+    client: TestClient, tmp_path: Path
+) -> None:
+    command = ["echo", "x" * 200_000]  # over MAX_ARG_STRLEN of Linux, 128 KiB for one argument
+    answer = client.post("/api/terminals", json={"directory": str(tmp_path), "command": command})
+    assert answer.status_code == 400, answer.text
+    assert "longer than the kernel takes" in answer.json()["error"]
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (HephaistosError("refused"), 400),
+        (NameTakenError("taken"), 400),
+        (NoSuchSessionError("missing"), 400),
+        (KeeperError("failed"), 503),
+        (MissingError("tmux"), 503),
+    ],
+)
+def test_errors_of_the_keeper_are_faults_of_this_machine_but_taken_or_missing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, error: HephaistosError, status: int
+) -> None:
+    def rename(*_: object) -> None:
+        raise error
+
+    monkeypatch.setattr(terminal_actions, "rename", rename)
+    answer = client.patch(f"/api/terminals/{uuid.uuid4()}", json={"name": "web"})
+    assert (answer.status_code, answer.json()["error"]) == (status, str(error))
 
 
 @pytest.mark.parametrize("how", ["close", "kill"])
@@ -273,7 +357,7 @@ def test_a_stream_ends_once_its_shell_exits(
 def test_a_stream_closes_once_the_token_is_renewed(
     client: TestClient, paths: Paths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(streams, "TOKEN_CHECK", 0.05)
+    monkeypatch.setattr(streams, "INTERVAL", 0.05)
     terminal = created(client, tmp_path, command=["sleep", "600"])
     with connect(client, terminal["id"]) as socket:
         opened(socket, paths)
@@ -398,3 +482,10 @@ def test_a_screen_is_asked_for_once_the_client_caught_up_after_a_drop() -> None:
     assert (stream.repaints, flow.pending) == (1, 0)
     flow.dropped()  # caught up already
     assert stream.repaints == 2
+
+
+def test_a_close_reason_is_cut_between_characters() -> None:
+    assert streams.close_reason("tmux failed") == "tmux failed"
+    assert streams.close_reason("a" + "€" * 50) == "a" + "€" * 40  # 121 bytes, not 123
+    assert len(streams.close_reason("é" * 100).encode()) == 122
+    assert streams.close_reason("\udcff") == "?"  # e.g. a path that is not UTF-8

@@ -7,6 +7,7 @@ of each Terminal in another one; see `scopes`.
 """
 
 import dataclasses
+import errno
 import hashlib
 import logging
 import os
@@ -30,8 +31,10 @@ from hephaistos.core.terminals.keeper import (
     NoSuchSessionError,
     Session,
 )
-from hephaistos.core.terminals.tmux_stream import TmuxStream, ending, tmux_time
+from hephaistos.core.terminals.tmux_stream import ENDED_OPTION, TmuxStream, ending, tmux_time
+from hephaistos.core.utils import logs
 from hephaistos.core.utils import scopes as scopes_module
+from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import HOME_VARIABLE, Paths
 from hephaistos.core.utils.scopes import Scopes
 
@@ -66,12 +69,11 @@ WRAPPERS = frozenset({"env", "systemd-run"})
 
 #: Our options: on a session, the ID of its Terminal; on its pane, the name of the program it
 #: started, e.g. `bash`; on the pane of a command, a marker that it is one, which keeps it once
-#: ended; on a pane kept once ended, a marker that our hook kept it; on the server, the config
-#: marker, and one for the job that reaps.
+#: ended; on the server, the config marker, and one for the job that reaps. That on a pane kept
+#: once ended is `ENDED_OPTION`, which the stream reads too.
 ID_OPTION = "@hephaistos_id"
 STARTED_OPTION = "@hephaistos_started"
 COMMAND_OPTION = "@hephaistos_command"
-ENDED_OPTION = "@hephaistos_ended"
 CONFIG_OPTION = "@hephaistos_config"
 REAPING_OPTION = "@hephaistos_reaping"  # on the server, once its job that reaps runs
 
@@ -439,6 +441,11 @@ class TmuxKeeper:
         except subprocess.TimeoutExpired:
             raise KeeperError(f"tmux did not answer within {self.timeout:g} s") from None
         except OSError as error:
+            if error.errno == errno.E2BIG:  # a fault of the caller, not of tmux, so no KeeperError
+                raise HephaistosError(
+                    f"the arguments for tmux {args[0]}, e.g. a command or a variable, are longer"
+                    " than the kernel takes; shorten them"
+                ) from None
             raise KeeperError(f"tmux failed: {error}") from None
         # Decoded here, not in text mode, whose universal newlines would turn a `\r` in a path into
         # `\n`; bytes that are not UTF-8 survive the round trip as surrogates.
@@ -499,7 +506,7 @@ class TmuxKeeper:
         """
         fields = record.split(_SEPARATOR)
         if len(fields) != len(_FIELDS):
-            log.warning("skipped a tmux session we cannot read: %r", record[:200])
+            log.warning("skipped a tmux session we cannot read: %r", record[: logs.QUOTED])
             return _id(fields[1]) if len(fields) > 1 else None
         (
             key,
@@ -547,7 +554,7 @@ class TmuxKeeper:
                 ending=ending(dead, kept, dead_status, dead_signal, dead_time),
             )
         except ValueError:
-            log.warning("skipped a tmux session we cannot read: %r", record[:200])
+            log.warning("skipped a tmux session we cannot read: %r", record[: logs.QUOTED])
             return parsed_id
         return session, marker
 

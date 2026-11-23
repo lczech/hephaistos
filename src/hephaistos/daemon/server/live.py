@@ -39,6 +39,8 @@ BEHIND = 64  # messages a client may have waiting before it is closed
 REFUSED = 4401
 FELL_BEHIND = 1013  # WebSocket's "try again later"
 FAILED = 1011  # WebSocket's "internal error"
+#: Why a connection admitted with a token renewed since closes.
+RENEWED = "the token was renewed; see `hephaistos daemon token`"
 
 log = logging.getLogger(__name__)
 
@@ -270,7 +272,7 @@ class Live:
         current = self._guard.token()
         for client in list(self._clients):
             if client.token != current:
-                client.close(REFUSED, "the token was renewed; see `hephaistos daemon token`")
+                client.close(REFUSED, RENEWED)
 
     async def _run(self) -> None:
         """Hints at changes while any client is connected; on failure, closes them all."""

@@ -70,7 +70,7 @@ port = 8264
 # Lines of output each Terminal keeps above its screen.
 history = 10000
 # Days after which a lost Terminal, or an ended one whose last screen went, is forgotten,
-# checked as the daemon starts. 0: never.
+# checked as the daemon starts and every 24 hours after. 0: never.
 forget_after_days = 30
 
 [terminals.tmux]

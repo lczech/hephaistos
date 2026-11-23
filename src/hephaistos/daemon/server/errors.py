@@ -16,7 +16,7 @@ class ErrorCheckoutJson(TypedDict):
 
 
 class ErrorJson(TypedDict):
-    """An answer other than success (400, 401, 404, 410, 500, …), with the CLI's message."""
+    """An answer other than success (400, 401, 403, 404, 410, 500, 503), with the CLI's message."""
 
     error: str
     checkout: ErrorCheckoutJson | None  # None unless the error is about a Checkout

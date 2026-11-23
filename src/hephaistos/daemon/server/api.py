@@ -70,6 +70,7 @@ from hephaistos.daemon.about import about as about_of
 from hephaistos.daemon.report import DaemonJson, StatusJson
 from hephaistos.daemon.server.errors import CheckoutError, ErrorCheckoutJson, ErrorJson
 from hephaistos.daemon.server.live import Hint, Live
+from hephaistos.daemon.server.streams import MAX_CELLS, MIN_CELLS
 from hephaistos.daemon.status import Check, Trigger
 from hephaistos.daemon.watcher.worker import Done, PassFailed
 
@@ -291,7 +292,7 @@ def terminal_show(paths: PathsOf, terminal_id: uuid.UUID) -> TerminalJson:
 
 
 #: The size of a terminal emulator, in columns and rows.
-Cells = Annotated[int, Field(ge=2, le=1000)]
+Cells = Annotated[int, Field(ge=MIN_CELLS, le=MAX_CELLS)]
 
 
 class TerminalCreateJson(TypedDict, total=False):

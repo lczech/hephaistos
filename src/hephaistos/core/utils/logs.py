@@ -24,6 +24,9 @@ from hephaistos.core import config
 from hephaistos.core.utils.paths import private_directory
 
 FOLLOW_INTERVAL = 0.5  # seconds between looking for new records
+#: Characters, or bytes, of something unexpected that a log record quotes at most: enough to
+#: tell what it was, without filling the log with it.
+QUOTED = 200
 
 type Record = dict[str, object]  # as written: `at`, `level`, `message`, …
 LevelName = Literal["debug", "info", "warning", "error", "critical"]

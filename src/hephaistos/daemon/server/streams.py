@@ -40,18 +40,23 @@ from hephaistos.core.terminals.keeper import (
     Stream,
 )
 from hephaistos.core.terminals.tmux import TmuxKeeper
+from hephaistos.core.utils import logs
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon.server.guard import Guard
-from hephaistos.daemon.server.live import FAILED, REFUSED, TOKEN_TIME
+from hephaistos.daemon.server.live import FAILED, INTERVAL, REFUSED, RENEWED, TOKEN_TIME
 
 #: Bytes sent and not acknowledged past which the Server takes no events, and to which they must
 #: fall before it takes them again.
 HIGH = 512 * 1024
 LOW = 128 * 1024
-#: The size of a terminal emulator the Server takes, in columns and rows.
-CELLS = range(2, 1001)
-TOKEN_CHECK = 5.0  # seconds between checks that the token was not renewed
+#: The sizes of a terminal emulator the Server takes, in columns and rows, for a new Terminal
+#: as for a stream.
+MIN_CELLS = 2
+MAX_CELLS = 1000
+CELLS = range(MIN_CELLS, MAX_CELLS + 1)
+#: Bytes a WebSocket close reason may take: a control frame holds 125, 2 of them for the code.
+REASON_BYTES = 123
 
 #: Close codes, beside those of live connections: the Terminal is still there, so the client
 #: connects again, e.g. once its pane was killed by hand beside another, or the Daemon stops.
@@ -206,7 +211,7 @@ class Streams:
         except HephaistosError as error:
             log.warning("terminal stream of %s failed: %s", terminal_id, error)
             with contextlib.suppress(WebSocketDisconnect, RuntimeError):
-                await websocket.close(FAILED, str(error)[:120])
+                await websocket.close(FAILED, close_reason(str(error)))
         finally:
             duration = round(time.monotonic() - started, 3)
             log.debug("terminal stream of %s closed", terminal_id, extra={"duration": duration})
@@ -263,14 +268,22 @@ class Streams:
         return left
 
     async def _while_token(self, websocket: WebSocket, token: str) -> None:
-        """Returns once the token was renewed, after closing the connection, as live ones are."""
+        """Returns once the token was renewed, after closing the connection, as live ones are.
+
+        It checks as often as live connections do, so that all close at about the same time.
+        """
         while True:
-            await asyncio.sleep(TOKEN_CHECK)
+            await asyncio.sleep(INTERVAL)
             if self._guard.token() != token:
                 with contextlib.suppress(WebSocketDisconnect, RuntimeError):
-                    reason = "the token was renewed; see `hephaistos daemon token`"
-                    await websocket.close(REFUSED, reason)
+                    await websocket.close(REFUSED, RENEWED)
                 return
+
+
+def close_reason(text: str) -> str:
+    """`text` cut to what a close reason may take, in UTF-8, without splitting a character."""
+    cut = text.encode(errors="replace")[:REASON_BYTES]
+    return cut.decode(errors="ignore")  # only the end may be a part of one
 
 
 def _find(paths: Paths, keeper: TmuxKeeper, terminal_id: uuid.UUID) -> Session | Gone:
@@ -381,7 +394,7 @@ def _take(text: str, stream: Stream, flow: Flow) -> None:
     except (ValueError, TypeError, KeyError, AttributeError, RecursionError) as error:
         problem = str(error) or type(error).__name__
     if problem:
-        log.info("passed over a message of a terminal stream: %s: %r", problem, text[:200])
+        log.info("passed over a message of a terminal stream: %s: %r", problem, text[: logs.QUOTED])
 
 
 def _act(message: dict[str, Any], stream: Stream, flow: Flow) -> str | None:

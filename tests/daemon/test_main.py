@@ -13,7 +13,7 @@ import types
 import urllib.error
 import urllib.request
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -657,3 +657,97 @@ def test_terminals_gone_long_ago_are_forgotten_at_the_start(
     assert "forgot 1 terminal gone for over 30 days: old" in caplog.messages
     with read_session(paths) as session:
         assert [found.name for found in terminal_state.on_this_machine(session)] == ["recent"]
+
+
+class Clock:
+    """A wall clock giving `times` one by one, then the last again, saying it is past them."""
+
+    def __init__(self, *times: float) -> None:
+        self.times = list(times)
+        self.now = times[0]
+        self.past = asyncio.Event()
+
+    def __call__(self) -> float:
+        if len(self.times) > 1:
+            self.now = self.times.pop(0)
+        else:
+            self.past.set()
+        return self.now
+
+    async def run(self, paths: Paths) -> None:
+        """Runs `forget_daily` by this clock until past its times."""
+        task = asyncio.create_task(main.forget_daily(paths, self))
+        await asyncio.wait_for(self.past.wait(), WAIT)
+        task.cancel()
+
+
+DAY = main.FORGET_INTERVAL
+
+
+def test_terminals_gone_long_ago_are_forgotten_each_day_of_the_wall_clock(
+    paths: Paths, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(main, "FORGET_CHECK", 0.01)
+    # The start, when the Daemon forgot already; an hour later; a second short of a day; a day;
+    # an hour later; two days later, as after a suspend, which the clock of asyncio does not see;
+    # the clock set back by hand; then no more.
+    clock = Clock(0, 3600, DAY - 1, DAY, DAY + 3600, 3 * DAY, 3 * DAY + 3600, DAY, DAY)
+    forgotten_at: list[float] = []
+
+    def forget(given: Paths) -> None:
+        assert given == paths
+        forgotten_at.append(clock.now)
+        if len(forgotten_at) == 1:
+            raise RuntimeError("once")  # logged; the timer goes on
+
+    monkeypatch.setattr(main, "forget_terminals", forget)
+    asyncio.run(clock.run(paths))
+    assert forgotten_at == [DAY, 3 * DAY, DAY]
+    assert caplog.messages == ["forgetting terminals gone long ago failed"]
+
+
+@pytest.mark.tmux
+def test_a_terminal_lost_long_ago_is_forgotten_a_day_later(
+    paths: Paths,
+    keeper: TmuxKeeper,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(main, "FORGET_CHECK", 0.01)
+    machines.set_up(paths, "laptop")
+    terminal_actions.create(paths, tmp_path, name="old")
+    subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
+    terminal_actions.observer.observe(paths, keeper)
+    noticed = datetime.now(UTC) - timedelta(days=31)
+    with write_session(paths) as session:
+        session.conn.execute(
+            "UPDATE state_terminals SET noticed_at = ?", (int(noticed.timestamp() * 1000),)
+        )
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="hephaistos.daemon.main"):
+        asyncio.run(Clock(0, DAY, DAY).run(paths))
+    assert caplog.messages == ["forgot 1 terminal gone for over 30 days: old"]
+    with read_session(paths) as session:
+        assert terminal_state.on_this_machine(session) == []
+
+
+def test_the_daemon_forgets_daily_until_stopped(
+    paths: Paths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    forgetting: list[Paths] = []
+    cancelled: list[bool] = []
+
+    async def forget_daily(given: Paths) -> None:
+        forgetting.append(given)
+        signal.raise_signal(signal.SIGTERM)  # to the handler of the Daemon, in this process
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.append(True)
+            raise
+
+    monkeypatch.setattr(main, "forget_daily", forget_daily)
+    daemon = main.Daemon(paths, [], "0.1.0", [])
+    assert daemon.run() == "SIGTERM"
+    assert (forgetting, cancelled) == ([paths], [True])
