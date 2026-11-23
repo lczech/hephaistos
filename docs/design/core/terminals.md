@@ -122,7 +122,8 @@ tmux removes the session at once, also while a process ignores SIGHUP; that one 
 So the Keeper finds what is left of a Terminal (`Keeper.left`), by its ID.
 One that ran in a scope of its own, `hephaistos-terminal-<id>.scope` with systemd, as the State records while it is open (`scoped`, by the cgroup of its process), has the processes in that scope, and none once it is gone: systemd collects it once empty (`--collect`), and shows no cgroup for it then.
 One started in another scope from inside, e.g. by `systemd-run --user --scope`, is no longer of it, though it keeps the environment of the Terminal.
-One that never ran in a scope, e.g. without systemd, or adopted, has the processes of the user whose environment sets `HEPHAISTOS_TERMINAL` to its ID, as Jenkins finds what a build left by `BUILD_ID`; so has one whose scope systemd cannot be asked about here, e.g. as systemctl fails.
+One that never ran in a scope, e.g. without systemd, or adopted, has the processes of the user whose environment sets `HEPHAISTOS_TERMINAL` to its ID, as Jenkins finds what a build left by `BUILD_ID`.
+Where systemd cannot be asked about the scope of one that ran in a scope, e.g. as systemctl fails, what is left of it is unknown, as a process in its scope may have removed that variable: the Keeper raises KeeperError rather than find nothing.
 The cgroup of the scope is the `ControlGroup` systemd gives it (`systemctl show`), as how systemd lays out its cgroups is no API of it; its processes, and those of any cgroup below it, are in `cgroup.procs`, which any program may read ([systemd](https://systemd.io/CGROUP_DELEGATION/)), and which lists no zombie ([cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)).
 The environment comes from `/proc/<pid>/environ` on Linux, which shows only the processes of the user, and from `ps -E` on macOS, not checked yet; either shows the memory that held it as each process started, and a zombie shows none.
 A process may overwrite that memory, e.g. to change its title (`setproctitle`), or point it elsewhere (`PR_SET_MM_ENV_START`), and a program that removes the variable hides what it starts then: either hides it from that look.
@@ -236,6 +237,7 @@ Names hephaistos gives have ASCII letters, digits, `-` and `_`, at most 64, not 
 The default name of a new Terminal is that of its directory, numbered from 1: `hephaistos-1`, `hephaistos-2`.
 
 Without a working Keeper, e.g. without tmux, a Machine without Terminals is no news; with some, it is logged and a problem of the pass ([Watcher](../daemon/watcher.md#failures)), and their rows stay as they were, their age showing it.
+So it is where the Keeper cannot tell what is left of one, e.g. as systemd does not answer about its scope: a closing one stays closing until it can, never closes for want of an answer.
 
 ## Actions
 

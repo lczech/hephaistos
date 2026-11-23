@@ -273,12 +273,16 @@ class Keeper(Protocol):
 
         E.g. one that ignores SIGHUP, which outlives closing its session. Empty once none is.
         `scoped` says whether it ran in a scope of its own (`Session.scoped`). Never the process
-        asking, nor the Daemon, nor what they started.
+        asking, nor the Daemon, nor what they started. Raises KeeperError where what is left
+        cannot be told, e.g. as systemd does not answer about its scope: never empty then.
         """
         ...
 
     def kill_left(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
-        """SIGKILL for what `left` finds of a Terminal, which none can ignore; best effort."""
+        """SIGKILL for what `left` finds of a Terminal, which none can ignore; best effort.
+
+        Raises KeeperError as `left` does.
+        """
         ...
 
     def shows(self, session: Session, tty: str) -> bool:

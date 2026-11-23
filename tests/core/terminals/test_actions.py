@@ -20,9 +20,9 @@ from hephaistos.core.registry import machines
 from hephaistos.core.state import terminals
 from hephaistos.core.state.terminals import NoSuchTerminalError, TerminalState, TerminalStatus
 from hephaistos.core.terminals import actions
-from hephaistos.core.terminals.keeper import Session
+from hephaistos.core.terminals.keeper import KeeperError, Session
 from hephaistos.core.terminals.tmux import TERMINAL_UNIT, TmuxKeeper, scope_of
-from hephaistos.core.utils import processes
+from hephaistos.core.utils import processes, scopes
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import Timestamp, new_id
 from hephaistos.core.utils.paths import Paths
@@ -1195,9 +1195,9 @@ def test_one_started_in_another_scope_from_inside_is_left_of_none(
     assert stored(set_up) == {}
     assert alive(pid)
     assert keeper.scopes is not None
-    scopes = keeper.scopes
+    manager = keeper.scopes
     unit = f"{TERMINAL_UNIT}-{observed.id}.scope"
-    assert eventually(lambda: scopes.cgroup(unit) is None)  # collected
+    assert eventually(lambda: manager.cgroup(unit) is None)  # collected
     assert keeper.left(observed.id, scoped=True) == []
     assert keeper.left(observed.id, scoped=False) == ["sleep"]  # by its variable
 
@@ -1206,3 +1206,44 @@ def tmux_scope_of(pid: int) -> str | None:
     """The scope a process runs in, once systemd moved it there."""
     unit = scope_of(pid)
     return unit if unit is not None and not unit.startswith(TERMINAL_UNIT) else None
+
+
+def test_a_scope_systemd_does_not_answer_about_keeps_its_terminal(
+    set_up: Paths,
+    systemd_keeper: TmuxKeeper,
+    proj: Path,
+    reaped: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A process in its scope that removed `HEPHAISTOS_TERMINAL`: while systemd does not answer,
+    what is left is unknown, not none, so the Terminal stays closing; then it is found."""
+    keeper = systemd_keeper
+    command = ["env", "-u", "HEPHAISTOS_TERMINAL", "python3", "-c", STUBBORN.format(600)]
+    actions.create(set_up, proj, name="stub", command=command, keeper=keeper)
+    found = observed_running(set_up, keeper, "stub", "python3")
+    assert found.scoped
+    assert found.pid is not None
+    reaped.append(found.pid)
+    assert actions.close(set_up, "stub", keeper=keeper, wait=0).closing is not None
+    assert processes.with_variable("HEPHAISTOS_TERMINAL", str(found.id)) == []  # hidden there
+
+    def unanswered(_: object, unit: str) -> None:
+        raise scopes.UnansweredError(unit)
+
+    monkeypatch.setattr(scopes.Scopes, "cgroup", unanswered)
+    before = stored(set_up)["stub"]
+    assert before.status is TerminalStatus.CLOSING
+    result = actions.observer.observe(set_up, keeper)
+    assert result.error is not None
+    assert "cannot tell what is left of terminal" in result.error
+    with pytest.raises(KeeperError, match=r": systemctl failed$"):
+        actions.observer.observe_closing(set_up, keeper)
+    assert stored(set_up)["stub"] == before
+    monkeypatch.undo()
+
+    kill_after(0)
+    assert actions.observer.observe_closing(set_up, keeper)
+    assert stored(set_up)["stub"].still_running == ("python3",)
+    actions.close(set_up, "stub", keeper=keeper, force=True)
+    assert stored(set_up) == {}
+    assert not alive(found.pid)

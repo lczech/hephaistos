@@ -34,6 +34,7 @@ from hephaistos.core.terminals.tmux import (
     socket_name,
 )
 from hephaistos.core.utils import processes
+from hephaistos.core.utils.scopes import Scopes
 from support import eventually
 
 pytestmark = pytest.mark.tmux
@@ -979,3 +980,27 @@ def test_kill_with_force_in_a_scope(systemd_keeper: TmuxKeeper, tmp_path: Path) 
     pids = stubborn(systemd_keeper, tmp_path)
     systemd_keeper.kill("stubborn", force=True)
     eventually(lambda: all(map(gone, pids)))
+
+
+def test_what_is_left_in_a_scope_systemd_cannot_be_asked_about(tmp_path: Path) -> None:
+    """Is unknown, never none: a process in the scope may have removed `HEPHAISTOS_TERMINAL`.
+    Only one that never ran in a scope is found by that variable."""
+    failing = Scopes("systemd-run", {}, systemctl="false")
+    terminal = uuid.uuid4()
+    for scopes, why in [
+        (None, "the systemd user manager does not answer here"),
+        (failing, "systemctl failed"),
+    ]:
+        keeper = TmuxKeeper(
+            binary="tmux",
+            socket="unused",
+            config_file=tmp_path / "unused",
+            history=0,
+            detect_scopes=lambda scopes=scopes: scopes,
+        )
+        message = rf"^cannot tell what is left of terminal {terminal}, which ran in .*: {why}$"
+        with pytest.raises(KeeperError, match=message):
+            keeper.left(terminal, scoped=True)
+        with pytest.raises(KeeperError, match=message):
+            keeper.kill_left(terminal, scoped=True)
+        assert keeper.left(terminal, scoped=False) == []

@@ -918,25 +918,30 @@ class TmuxKeeper:
     def _in_scope(self, terminal_id: uuid.UUID, *, scoped: bool) -> tuple[str, list[int]] | None:
         """The scope of a Terminal that ran in one, and the processes in it, none once it is gone.
 
-        None for one that never did, or where systemd cannot be asked here, e.g. failing.
+        None for one that never did. Raises KeeperError where systemd cannot be asked here, e.g.
+        failing: what is left of it is unknown then, as a process in its scope may have removed
+        `TERMINAL_VARIABLE` from its environment.
         """
-        if not scoped or not self.scopes:
+        if not scoped:
             return None
         unit = f"{TERMINAL_UNIT}-{terminal_id}.scope"
+        unknown = f"cannot tell what is left of terminal {terminal_id}, which ran in {unit}"
+        if not self.scopes:
+            raise KeeperError(f"{unknown}: the systemd user manager does not answer here")
         try:
             cgroup = self.scopes.cgroup(unit)
         except scopes_module.UnansweredError:
-            return None
+            raise KeeperError(f"{unknown}: systemctl failed") from None
         return unit, [] if cgroup is None else scopes_module.processes(cgroup)
 
     def left(self, terminal_id: uuid.UUID, *, scoped: bool) -> list[str]:
         """What still runs of a Terminal whose session is gone; see `Keeper.left`.
 
         For one that ran in a scope, the processes in it, none once it is gone: one started in
-        another scope from inside, e.g. by `systemd-run --scope`, is no longer of it. For one that
-        never did, or where systemd cannot be asked, those whose environment names it
-        (`TERMINAL_VARIABLE`), which the Terminal sets for its program: each passes it on to what
-        it starts, unless it removes it, which hides what it starts then.
+        another scope from inside, e.g. by `systemd-run --scope`, is no longer of it; where
+        systemd cannot be asked, KeeperError. For one that never did, those whose environment
+        names it (`TERMINAL_VARIABLE`), which the Terminal sets for its program: each passes it
+        on to what it starts, unless it removes it, which hides what it starts then.
         """
         spared = self._spared()
         scope = self._in_scope(terminal_id, scoped=scoped)
@@ -947,7 +952,7 @@ class TmuxKeeper:
         return list(dict.fromkeys(process.name for process in found))
 
     def kill_left(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
-        """SIGKILL for what `left` finds: its scope, else each process naming it.
+        """SIGKILL for what `left` finds: its scope, else each process naming it; see `left`.
 
         The whole scope at once, by systemd, unless it holds a process that never counts
         (`left`): then each other one, checked to be in the scope still once held.

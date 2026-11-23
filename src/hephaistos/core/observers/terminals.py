@@ -121,7 +121,8 @@ def observe(
 
     The Keeper runs outside any transaction. A Machine without a working Keeper, e.g. without
     tmux, and without Terminals is no news; with Terminals, it is logged and their rows stay as
-    they were, their age showing that.
+    they were, their age showing that. So it is where what is left of one cannot be told
+    (`Keeper.left`), e.g. as systemd does not answer: none closes for want of an answer.
     """
     keeper = keeper or TmuxKeeper.from_settings(paths)
     with read_session(paths) as session:
@@ -159,7 +160,8 @@ def observe_closing(paths: Paths, keeper: Keeper) -> bool:
     Without a listing of the Keeper, as none of them has a session: cheap enough for each second.
     Writes only what changed, so that a GUI hears of nothing else: one that closes, or whose
     programs show once `terminals.kill_after_seconds` passed. One that another process wrote
-    meanwhile still closes, until looked at again.
+    meanwhile still closes, until looked at again. Raises KeeperError where what is left of one
+    cannot be told, writing nothing.
     """
     with read_session(paths) as session:
         started = session.clock_value
