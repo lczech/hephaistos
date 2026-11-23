@@ -5,7 +5,7 @@ How the Core keeps Terminals alive and observes them ([ADR 002](../../decisions/
 ## The Keeper
 
 The Keeper holds the process of each Terminal and its output while nothing shows it.
-The Core uses it through a small interface (`core/terminals/keeper.py`): check that it can run, list its sessions, create, adopt, rename and kill one, and stream one to a terminal emulator, e.g. a Terminal View.
+The Core uses it through a small interface (`core/terminals/keeper.py`): check that it can run, list its sessions, create, adopt, rename and kill one, find and kill what is left of one closed, and stream one to a terminal emulator, e.g. a Terminal View.
 It knows nothing of the database.
 tmux is the only Keeper (`core/terminals/tmux.py`).
 
@@ -18,7 +18,8 @@ Each Terminal is one tmux session with one pane.
 Its ID is a session option, `@hephaistos_id`, set by the same command list that creates the session, so no one sees it without one.
 The programs in each Terminal find its ID in `HEPHAISTOS_TERMINAL`.
 It is a hint, never proof that a process runs in that Terminal: it spreads beyond it, e.g. into a tmux of the user whose server started inside it, and from there into every later session of that server.
-What runs in a Terminal is told by state, e.g. by its tty or processes.
+What runs in a Terminal is told by state, e.g. by its tty or processes; what is left of one closed, where it has no scope, by that hint ([closing](#closing-and-killing)), as what started there carries it.
+Our server starts without it, though started in a Terminal, e.g. by `terminal create` there: else it, and the job that reaps, would count as left in that one.
 Renaming and killing target a session by the ID tmux gives it (`$3`), found by its name, as tmux may print a name otherwise than it takes it.
 tmux reads some arguments specially, so each holding a name, a path or a value is written to be taken literally: one ending in `;` would end the command (`\;`), and a `#` in a name or directory starts a format (`##`), except in a run of them before `[`, which tmux keeps as it is.
 tmux refuses a name that is taken, which settles races between creators.
@@ -117,8 +118,15 @@ A dead pane has no group, as tmux before 3.8 keeps the ID of its process, which 
 ### Closing and killing
 
 Closing a Terminal ends its session (`Keeper.kill`), and its processes get SIGHUP, as when a terminal emulator closes a tab.
-What ignores SIGHUP outlives it.
-Killing it (`force`) sends SIGKILL first, to the scope the process of the Terminal runs in, never that of the server, and to every process in the session of its pane.
+tmux removes the session at once, also while a process ignores SIGHUP; that one runs on, its parent gone.
+So the Keeper finds what is left of a Terminal (`Keeper.left`), by its ID: with systemd, the processes in its scope, `hephaistos-terminal-<id>.scope`, while it has one; elsewhere, or once its scope is gone, those of the user whose environment sets `HEPHAISTOS_TERMINAL` to its ID, as Jenkins finds what a build left by `BUILD_ID`.
+The cgroup of the scope is the `ControlGroup` systemd gives it (`systemctl show`), as how systemd lays out its cgroups is no API of it; its processes, and those of any cgroup below it, are in `cgroup.procs`, which any program may read ([systemd](https://systemd.io/CGROUP_DELEGATION/)), and which lists no zombie ([cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)).
+The environment comes from `/proc/<pid>/environ` on Linux, which shows only the processes of the user, and from `ps -E` on macOS, not checked yet; either shows it as each process started, and a zombie shows none.
+The process asking, and its children, never count: e.g. the CLI closing the Terminal it runs in, or the tmux clients of a Daemon started in one.
+A program that removes the variable hides what it starts from that look, and one started in another scope from inside, e.g. by `systemd-run`, is found only once the scope of the Terminal is gone.
+Programs are named as the kernel names them (`/proc/<pid>/comm`, at most 15 characters), as `ps -o comm` does; each once.
+
+Killing it (`force`) sends SIGKILL first, to the scope the process of the Terminal runs in, never that of the server, and to every process in the session of its pane; what is left then is killed as `Keeper.kill_left` kills it, by its scope (`systemctl kill`), else each process found by its variable, on Linux by a pidfd, looked at again once open, so that a process whose ID another took meanwhile is never hit.
 Closing an ended Terminal closes its pane; killing it also ends what its command left running, where tmux still names its process, which it forgets since 3.8.
 
 ### Streaming
@@ -183,8 +191,8 @@ Each Machine stores its Terminals in `state_terminals` ([data](data.md)), as the
 The Keeper runs outside any transaction, then one write session compares its sessions with the rows.
 A row observed after the Keeper was asked, e.g. of a Terminal another process created meanwhile, is a newer reading: it stays as it is, as those of Clones do ([observation](observation.md)).
 
-A Terminal is **open** while its program runs, **ended** once its pane stays ended, and **lost** once it cannot run any more:
-- its session gone, the server running in the same boot: it closed, e.g. its shell exited or someone killed it, and its row goes;
+A Terminal is **open** while its program runs, **ended** once its pane stays ended, **closing** while processes of it are left after its session closed, and **lost** once it cannot run any more:
+- its session gone, the server running in the same boot: it closed, e.g. its shell exited or someone killed it, and its row goes, unless processes of it are left;
 - the server gone in the same boot: it crashed or was killed, so its Terminals are lost;
 - another boot (by the Linux boot ID): they are lost too.
 
@@ -201,6 +209,14 @@ Lost ones keep their row and name, to be restored with both, or removed by closi
 So do ended ones whose session went with the server: they stay ended, with how, their last screen gone.
 Both keep when their session was found gone, and why: `reboot` or `server`.
 Both are forgotten, their rows removed, `terminals.forget_after_days` (30, 0 for never) after their session was found gone, checked as the Daemon starts and every 24 h after, as a Daemon may run for longer than `terminals.forget_after_days` ([daemon](../daemon/daemon.md#running)).
+
+An observation looks for what is left of each Terminal whose session it finds closed, and of each closing already (`Keeper.left`, [closing](#closing-and-killing)), before its write session, as it asks the Keeper.
+One with programs left is closing: since the close was asked for, by the process that closed it, or since it was found so, e.g. its session killed by hand, Ctrl+D in an ended one, or a shell that exited by itself while a job it started with `nohup` runs on.
+For its first `terminals.kill_after_seconds` (5) it names nothing, which the GUI shows as "closing…"; after that, the programs still running, each once, e.g. `python3`, and a kill is offered; nothing is killed without one.
+It keeps its name and row, its program and directory as last seen, and nothing of how it ended; its processes, as stored, go.
+Once nothing is left, its row goes, as that of one closed; after a reboot nothing is, so it goes.
+While any closes, the Daemon looks at what is left of each every second, without a listing of the Keeper, as none has a session ([daemon](../daemon/daemon.md#running)); it writes only what changed, so that a GUI hears only of that.
+A session found again with its ID, e.g. made by hand, makes it open, as it was never closed.
 A session found again, e.g. one ended and respawned by hand, is open, without what it was.
 Terminals record no Events ([ADR 001](../../decisions/001-data-ownership.md)).
 
@@ -218,10 +234,13 @@ Without a working Keeper, e.g. without tmux, a Machine without Terminals is no n
 
 ## Actions
 
-Creating, attaching, renaming and closing a Terminal (`core/terminals/actions.py`) serve the CLI and, later, the Server.
+Creating, attaching, renaming and closing a Terminal (`core/terminals/actions.py`) serve the CLI and the Server.
 Each observes first, so that it acts on what the Keeper holds now, then acts on the Keeper, then observes again: State comes from the one comparison.
 A Terminal whose session is gone, lost or ended, has none, so renaming or closing one changes its row alone; closing removes it, also one whose session went while being closed, as its server ended meanwhile.
+Renaming a closing one changes its row alone too; attaching to it or restoring it is refused, as nothing of it is left to show.
 Closing an ended one with its session closes that, its last screen with it.
+A close then waits for what is left to end, up to half a second, as most programs end at once on SIGHUP, so that most return with it gone rather than closing; `terminal close` waits up to `terminals.kill_after_seconds`.
+What is left after that keeps it closing ([observing](#observing)); closing a closing one waits again, and killing one (`force`) kills what is left, again each time it looks while it waits, as what it kills may have started more.
 Closing only at its prompt (`only_at_prompt`), as the GUI and `terminal close` in a terminal do, refuses an open one that is not at its prompt, naming what runs and carrying its ID, so that the caller can ask, then close that Terminal plainly: "vim is running in api", or "cannot tell what runs in api" where the OS does not say.
 A command Terminal is refused at once; for a shell, the Keeper checks what runs on the same listing that finds its session to end (`Keeper.kill`), right before ending it, so only a program started between that listing and the end ends with it.
 

@@ -125,7 +125,7 @@ CREATE TABLE state_terminals (
     command           TEXT CHECK (  -- its arguments as a JSON list; NULL for a shell
         command IS NULL OR CASE WHEN json_valid(command) THEN json_type(command) = 'array' ELSE 0 END
     ),
-    status            TEXT NOT NULL CHECK (status IN ('open', 'ended', 'lost')),
+    status            TEXT NOT NULL CHECK (status IN ('open', 'ended', 'closing', 'lost')),
     boot_id           TEXT NOT NULL CHECK (boot_id <> ''),  -- of the boot it last ran in
     started_at        INTEGER NOT NULL,  -- milliseconds since 1970 by the Machine's clock
     active_at         INTEGER NOT NULL,  -- likewise: its last input or output
@@ -142,6 +142,12 @@ CREATE TABLE state_terminals (
     ended_at          INTEGER,  -- milliseconds since 1970: when it ended, or was first seen so
     noticed_at        INTEGER,  -- likewise: when its session was found gone; NULL while it has one
     lost_because      TEXT CHECK (lost_because IN ('reboot', 'server')),  -- or the Keeper's ended
+    closed_at         INTEGER,  -- milliseconds since 1970: while closing, when its session closed
+    -- While closing, once `terminals.kill_after_seconds` passed: the programs still running, as
+    -- a JSON list of names; empty before, and unless closing
+    still_running     TEXT NOT NULL DEFAULT '[]' CHECK (
+        CASE WHEN json_valid(still_running) THEN json_type(still_running) = 'array' ELSE 0 END
+    ),
     observed_at       INTEGER NOT NULL,
     observed_by       BLOB NOT NULL REFERENCES registry_machines (id),
     CHECK ((status = 'ended') = (ended_at IS NOT NULL)),
@@ -150,7 +156,10 @@ CREATE TABLE state_terminals (
     CHECK ((noticed_at IS NULL) = (lost_because IS NULL)),
     CHECK (status <> 'lost' OR noticed_at IS NOT NULL),
     CHECK (status <> 'open' OR noticed_at IS NULL),
-    CHECK (status = 'open' OR (pid IS NULL AND program_pid IS NULL AND in_foreground = 0))
+    CHECK (status = 'open' OR (pid IS NULL AND program_pid IS NULL AND in_foreground = 0)),
+    CHECK ((status = 'closing') = (closed_at IS NOT NULL)),
+    CHECK (status <> 'closing' OR noticed_at IS NULL),
+    CHECK (status = 'closing' OR still_running = '[]')
 ) STRICT;
 CREATE UNIQUE INDEX state_terminals_name ON state_terminals (observed_by, name);
 

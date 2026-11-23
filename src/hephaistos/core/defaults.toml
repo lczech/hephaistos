@@ -72,6 +72,9 @@ history = 10000
 # Days after which a lost Terminal, or an ended one whose last screen went, is forgotten,
 # checked as the daemon starts and every 24 hours after. 0: never.
 forget_after_days = 30
+# Seconds a Terminal that closes may take to end what runs in it, e.g. a program that ignores
+# SIGHUP; after that, `terminal close` and the GUI name what is still running, and offer to kill it.
+kill_after_seconds = 5.0
 
 [terminals.tmux]
 # The tmux that keeps Terminals alive, at least 3.2a: a command on the PATH or a path,

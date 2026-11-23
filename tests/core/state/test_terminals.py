@@ -1,7 +1,7 @@
 import sqlite3
 import uuid
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -626,6 +626,17 @@ def test_only_running_ones_count_as_open(set_up: Paths) -> None:
         "status = 'gone'",
         "status = 'ended', ended_at = 1, exit_status = 1",  # its processes kept
         "status = 'ended', ended_at = 1, exit_status = 1, pid = NULL, in_foreground = 1",
+        "pid = NULL, program_pid = NULL, status = 'closing'",  # when it closed, missing
+        "closed_at = 1",  # while open
+        "still_running = '[\"python3\"]'",  # while open
+        (
+            "pid = NULL, program_pid = NULL, status = 'closing', closed_at = 1,"
+            " still_running = '\"python3\"'"
+        ),
+        (
+            "pid = NULL, program_pid = NULL, status = 'closing', closed_at = 1, noticed_at = 1,"
+            " lost_because = 'server'"
+        ),
     ],
 )
 def test_the_schema_refuses_endings_that_cannot_be(set_up: Paths, assignments: str) -> None:
@@ -771,3 +782,107 @@ def test_a_shell_whose_program_is_not_known_has_none(set_up: Paths) -> None:
     first_seen(set_up, session("sh", shell, program=""), None)
     update(set_up, session("sh", shell, program="", ending=Ending(None, 9, ENDED_AT)))
     assert stored(set_up)["sh"].program == ""
+
+
+def update_closing(  # noqa: PLR0913 - keyword-only after the first
+    paths: Paths,
+    *found: Session,
+    left: dict[uuid.UUID, list[str]],
+    asked: dict[uuid.UUID, datetime] | None = None,
+    kill_after: timedelta = timedelta(seconds=5),
+    running: bool = True,
+    boot: str = BOOT,
+) -> Changes:
+    """Stores `found`, with `left` the programs left of those whose session went."""
+    closing = terminals.Closing(left, kill_after, asked or {})
+    started = clock(paths)
+    with write_session(paths) as written:
+        return terminals.update(
+            written, found, running=running, boot_id=boot, started=started, closing=closing
+        )
+
+
+def test_one_closed_with_programs_left_is_closing(set_up: Paths) -> None:
+    api = new_id()
+    update(set_up, session("api", api, program_pid=4242, in_foreground=True))
+    asked = datetime.now(UTC) - timedelta(seconds=1)
+    assert update_closing(set_up, left={api: ["python3"]}, asked={api: asked}).closed == 0
+    closing = stored(set_up)["api"]
+    assert (closing.status, closing.still_running) == (TerminalStatus.CLOSING, ())  # not yet
+    assert closing.closed_at is not None
+    assert abs(closing.closed_at - asked) < timedelta(milliseconds=1)  # as asked, to the ms
+    assert (closing.pid, closing.program_pid, closing.in_foreground, closing.attached) == (
+        None,
+        None,
+        False,
+        0,
+    )
+    assert closing.program == "bash"  # as last seen
+    update_closing(set_up, left={api: ["python3", "sleep"]}, kill_after=timedelta(0))
+    assert stored(set_up)["api"].still_running == ("python3", "sleep")
+    assert update_closing(set_up, left={api: []}).closed == 1
+    assert stored(set_up) == {}
+
+
+def test_one_closed_with_nothing_left_goes(set_up: Paths) -> None:
+    api = new_id()
+    update(set_up, session("api", api))
+    update_closing(set_up, left={})
+    assert stored(set_up) == {}
+
+
+def test_an_ended_one_closed_with_programs_left_is_closing(set_up: Paths) -> None:
+    api = new_id()
+    update(set_up, session("api", api, ending=Ending(1, None, ENDED_AT), alive=False))
+    update_closing(set_up, left={api: ["sleep"]})
+    closing = stored(set_up)["api"]
+    assert (closing.status, closing.exit_status, closing.ended_at) == ("closing", None, None)
+
+
+def test_a_closing_one_goes_with_its_server_once_nothing_is_left(set_up: Paths) -> None:
+    api, web = new_id(), new_id()
+    update(set_up, session("api", api), session("web", web))
+    update_closing(set_up, session("web", web), left={api: ["python3"]})
+    update_closing(set_up, left={api: ["python3"]}, running=False, boot="boot-2")
+    assert statuses(set_up) == {"api": "closing", "web": "lost"}  # still left of api
+    update_closing(set_up, left={api: []}, running=False, boot="boot-2")
+    assert statuses(set_up) == {"web": "lost"}
+
+
+def test_a_closing_one_found_again_is_open(set_up: Paths) -> None:
+    api = new_id()
+    update(set_up, session("api", api))
+    update_closing(set_up, left={api: ["python3"]})
+    update(set_up, session("api", api))
+    found = stored(set_up)["api"]
+    assert (found.status, found.closed_at, found.still_running) == ("open", None, ())
+
+
+def test_closing_ones_change_only_when_their_programs_do(set_up: Paths) -> None:
+    """The Daemon looks each second: each look writes only what changed, so that GUIs hear of
+    nothing else."""
+    api = new_id()
+    update(set_up, session("api", api))
+    update_closing(set_up, left={api: ["python3"]})
+    before = stored(set_up)["api"]
+    found = terminals.Closing({api: ["python3"]}, timedelta(seconds=5))
+    assert not terminals.closing_changes(before, ["python3"], found)
+    with write_session(set_up) as written:
+        assert terminals.update_closing(written, found, clock(set_up)) == 0
+    assert stored(set_up)["api"] == before
+    shown = terminals.Closing({api: ["python3"]}, timedelta(0))
+    assert terminals.closing_changes(before, ["python3"], shown)
+    with write_session(set_up) as written:
+        terminals.update_closing(written, shown, clock(set_up))
+    assert stored(set_up)["api"].still_running == ("python3",)
+    gone = terminals.Closing({api: []}, timedelta(0))
+    assert terminals.closing_changes(stored(set_up)["api"], [], gone)
+    with write_session(set_up) as written:
+        assert terminals.update_closing(written, gone, clock(set_up)) == 1
+    assert stored(set_up) == {}
+
+
+def test_still_running_text() -> None:
+    assert terminals.still_running_text(["python3"]) == "python3 is still running"
+    assert terminals.still_running_text(["a", "b", "c"]) == "a, b and c are still running"
+    assert terminals.still_running_text([]) == "a program is still running"

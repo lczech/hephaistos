@@ -1,6 +1,9 @@
+import contextlib
 import json
+import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -800,3 +803,28 @@ def test_a_shell_that_exits_ends_the_attach(outer: Outer, tmp_path: Path, keys: 
     eventually(outer.out.exists)
     assert eventually(lambda: "[exited]" in outer.screen())  # drawn after it ended, maybe
     assert ok("list") == ["name  status  repository  directory  program  attached  active"]
+
+
+def test_close_names_what_is_still_running(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`terminal close` waits up to `terminals.kill_after_seconds`, then names `terminal kill`."""
+    monkeypatch.setenv("HEPHAISTOS_TERMINALS_KILL_AFTER_SECONDS", "0.5")
+    stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
+    ok("create", "-n", "api", "-d", str(tmp_path), "--", "python3", "-c", stubborn)
+
+    def pid() -> int | None:
+        return json.loads("\n".join(ok("show", "api", "--json")))["program_pid"]
+
+    found = eventually(pid)
+    assert found is not None
+    try:
+        said = "Closed terminal api; python3 is still running in it;"
+        assert ok("close", "api") == [f"{said} `hephaistos terminal kill api` kills it"]
+        assert ok("list")[1].split()[1:5] == ["closing", "(python3", "is", "still"]
+        shown = fields_of(ok("show", "api")[1:])
+        assert shown["status"] == "closing (python3 is still running)"
+        assert shown["next"] == "`hephaistos terminal kill api` kills what still runs in it"
+        assert ok("kill", "api") == ["Killed terminal api"]
+        assert len(ok("list")) == 1
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(found, signal.SIGKILL)

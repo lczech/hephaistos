@@ -1,0 +1,60 @@
+"""What is left of the Terminals that close: looked at each second while any does, else never.
+
+A Terminal whose session closed while processes of it run on, e.g. one that ignores SIGHUP, is
+closing until none is left. The Daemon looks each second, so that a program that ends after 3 s or
+3 min ends its Terminal within about a second, and a GUI hears of it by its live hints, as of any
+write. It starts looking as it starts, after each pass of the Watcher, which observes Terminals,
+and when its Server closes or kills one; idle otherwise.
+"""
+
+import asyncio
+import logging
+
+from hephaistos.core.observers import terminals as observer
+from hephaistos.core.terminals.tmux import TmuxKeeper
+from hephaistos.core.utils.errors import HephaistosError
+from hephaistos.core.utils.paths import Paths
+
+log = logging.getLogger(__name__)
+
+INTERVAL = 1.0  # seconds between looks while any Terminal closes
+
+
+class Closing:
+    """Looks at the Terminals that close while any does; woken from any thread."""
+
+    def __init__(self, paths: Paths) -> None:
+        """Looks at the Terminals in `paths`, once woken."""
+        self._paths = paths
+        self._woken = asyncio.Event()
+        self._woken.set()  # as the Daemon starts, for those closing before it stopped
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    def wake(self) -> None:
+        """Looks now, and on each second while any closes; from any thread, e.g. a request."""
+        loop = self._loop
+        if loop is not None:
+            loop.call_soon_threadsafe(self._woken.set)
+
+    async def run(self) -> None:
+        """Looks while woken and any closes, until cancelled."""
+        self._loop = asyncio.get_running_loop()
+        while True:
+            await self._woken.wait()
+            self._woken.clear()
+            # One Keeper while they close, as it asks systemd once whether it has scopes.
+            keeper = TmuxKeeper.from_settings(self._paths)
+            while True:
+                if not await self._looked(keeper):
+                    break
+                await asyncio.sleep(INTERVAL)
+
+    async def _looked(self, keeper: TmuxKeeper) -> bool:
+        """Looks once; whether any still closes. A failure is logged, and ends the looking."""
+        try:
+            return await asyncio.to_thread(observer.observe_closing, self._paths, keeper)
+        except HephaistosError as error:
+            log.warning("cannot look at the terminals that close: %s", error)
+        except Exception:
+            log.exception("looking at the terminals that close failed")
+        return False

@@ -1,3 +1,4 @@
+import contextlib
 import dataclasses
 import logging
 import os
@@ -5,7 +6,7 @@ import signal
 import subprocess
 import sys
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -23,7 +24,7 @@ from hephaistos.core.terminals.keeper import Session
 from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils import processes
 from hephaistos.core.utils.errors import HephaistosError
-from hephaistos.core.utils.ids import Timestamp
+from hephaistos.core.utils.ids import Timestamp, new_id
 from hephaistos.core.utils.paths import Paths
 from support import eventually, slow_scopes
 
@@ -298,7 +299,8 @@ def test_rename_a_lost_one(set_up: Paths, keeper: TmuxKeeper, proj: Path) -> Non
 def test_close(set_up: Paths, keeper: TmuxKeeper, proj: Path) -> None:
     actions.create(set_up, proj, name="api")
     actions.create(set_up, proj, name="web")
-    assert actions.close(set_up, "api").name == "api"
+    closed = actions.close(set_up, "api")
+    assert (closed.was.name, closed.closing) == ("api", None)
     assert list(stored(set_up)) == ["web"]
     assert {session.name for session in keeper.sessions()} == {"web"}
     with pytest.raises(NoSuchTerminalError):
@@ -323,7 +325,7 @@ def test_close_one_lost_meanwhile(
 def test_close_a_lost_one(set_up: Paths, keeper: TmuxKeeper, proj: Path) -> None:
     actions.create(set_up, proj, name="api")
     lose_all(keeper, set_up)
-    assert actions.close(set_up, "api").status is TerminalStatus.LOST
+    assert actions.close(set_up, "api").was.status is TerminalStatus.LOST
     assert stored(set_up) == {}
 
 
@@ -857,7 +859,7 @@ def test_rename_an_ended_one(set_up: Paths, keeper: TmuxKeeper, proj: Path) -> N
 def test_close_an_ended_one(set_up: Paths, keeper: TmuxKeeper, proj: Path, force: bool) -> None:  # noqa: FBT001
     ended_one(set_up, keeper, proj)
     actions.create(set_up, proj, name="api")
-    killed = actions.close(set_up, "build", force=force)
+    killed = actions.close(set_up, "build", force=force).was
     assert (killed.name, killed.status) == ("build", TerminalStatus.ENDED)
     assert [session.name for session in keeper.sessions()] == ["api"]
     assert list(stored(set_up)) == ["api"]
@@ -868,7 +870,7 @@ def test_close_an_ended_one_whose_session_went(
 ) -> None:
     ended_one(set_up, keeper, proj)
     lose_all(keeper, set_up)
-    killed = actions.close(set_up, "build")
+    killed = actions.close(set_up, "build").was
     assert (killed.status, killed.session_gone) == (TerminalStatus.ENDED, True)
     assert stored(set_up) == {}
 
@@ -906,3 +908,173 @@ def test_a_shell_ended_by_a_signal_stays(set_up: Paths, keeper: TmuxKeeper, proj
     actions.observer.observe(set_up, keeper)
     state = stored(set_up)["sh"]
     assert (state.status, state.command, state.exit_status) == ("ended", None, None)
+
+
+# Closing: what ignores SIGHUP runs on, and the Terminal stays, closing, while any of it is left.
+
+#: A program that ignores SIGHUP, as closing sends, then sleeps `$1` seconds.
+STUBBORN = "import signal, sys, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep({})"
+
+
+@pytest.fixture
+def reaped() -> Iterator[list[int]]:
+    """The processes a test leaves behind, killed by their IDs once it ended, whatever it did."""
+    pids: list[int] = []
+    yield pids
+    for pid in pids:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+
+
+def kill_after(seconds: float) -> None:
+    """Activates `terminals.kill_after_seconds`."""
+    changed = dataclasses.replace(config.DEFAULTS.terminals, kill_after_seconds=seconds)
+    config.activate(dataclasses.replace(config.DEFAULTS, terminals=changed))
+
+
+def stubborn(
+    paths: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int], seconds: float = 600
+) -> TerminalState:
+    """A Terminal whose program ignores SIGHUP and runs `seconds`, once observed running."""
+    command = ["python3", "-c", STUBBORN.format(seconds)]
+    actions.create(paths, proj, name="stub", command=command, keeper=keeper)
+    found = observed_running(paths, keeper, "stub", "python3")
+    assert found.pid is not None
+    reaped.append(found.pid)
+    return found
+
+
+def alive(pid: int) -> bool:
+    """Whether a process runs: not gone, nor a zombie."""
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0]
+    except OSError:
+        return False
+    return state != "Z"
+
+
+def closing_looked_at(paths: Paths, keeper: TmuxKeeper) -> TerminalState | None:
+    """The Terminal `stub` once the Daemon would look at what is left; None once gone."""
+    actions.observer.observe_closing(paths, keeper)
+    return stored(paths).get("stub")
+
+
+@pytest.mark.parametrize("scoped", [False, True], ids=["by its variable", "by its scope"])
+def test_closing_one_whose_program_ignores_sighup(
+    set_up: Paths,
+    request: pytest.FixtureRequest,
+    proj: Path,
+    reaped: list[int],
+    scoped: bool,  # noqa: FBT001
+) -> None:
+    """Without systemd, by `HEPHAISTOS_TERMINAL` in their environment; with, by its scope."""
+    keeper: TmuxKeeper = request.getfixturevalue("systemd_keeper" if scoped else "keeper")
+    kill_after(1.0)
+    found = stubborn(set_up, keeper, proj, reaped)
+    assert (keeper.scopes is not None) is scoped
+    closed = actions.close(set_up, "stub", keeper=keeper)
+    assert closed.was.status is TerminalStatus.OPEN
+    assert closed.closing is not None
+    assert (closed.closing.status, closed.closing.still_running) == ("closing", ())
+    assert closed.closing.closed_at is not None
+    assert keeper.sessions() == []
+    assert found.pid is not None
+    assert alive(found.pid)
+
+    def named() -> TerminalState | None:
+        now = closing_looked_at(set_up, keeper)
+        return now if now is not None and now.still_running else None
+
+    shown = eventually(named)
+    assert shown is not None
+    assert shown.still_running == ("python3",)
+    assert shown.closed_at == closed.closing.closed_at
+    killed = actions.close(set_up, "stub", force=True, keeper=keeper)
+    assert (killed.was.status, killed.closing) == (TerminalStatus.CLOSING, None)
+    assert stored(set_up) == {}
+    pid = found.pid
+    eventually(lambda: not alive(pid))
+
+
+def test_closing_waits_for_a_program_that_ends_by_itself(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+) -> None:
+    """`terminal close` waits up to `terminals.kill_after_seconds`; it ends within it."""
+    found = stubborn(set_up, keeper, proj, reaped, seconds=2)
+    assert found.pid is not None
+    closed = actions.close(set_up, "stub", keeper=keeper, wait=20)
+    assert closed.closing is None
+    assert not alive(found.pid)  # it waited for it, as it ended after its session
+    assert stored(set_up) == {}
+
+
+def test_a_closing_one_goes_once_its_program_ends(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+) -> None:
+    """As the Daemon finds, looking each second."""
+    stubborn(set_up, keeper, proj, reaped, seconds=2)
+    assert actions.close(set_up, "stub", keeper=keeper).closing is not None
+    assert eventually(lambda: closing_looked_at(set_up, keeper) is None)
+    assert not actions.observer.observe_closing(set_up, keeper)  # nothing to look at
+
+
+def test_a_closing_one_shows_nothing(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+) -> None:
+    stubborn(set_up, keeper, proj, reaped)
+    actions.close(set_up, "stub", keeper=keeper)
+    with pytest.raises(HephaistosError, match="terminal stub is closing, and a program is still"):
+        actions.attach(set_up, "stub", keeper=keeper)
+    renamed = actions.rename(set_up, "stub", "old", keeper=keeper)  # its row alone
+    assert (renamed.name, renamed.status) == ("old", TerminalStatus.CLOSING)
+    with pytest.raises(
+        HephaistosError,
+        match="a closing terminal named old exists; run `hephaistos terminal kill old`",
+    ):
+        actions.create(set_up, proj, name="old", keeper=keeper)
+    actions.close(set_up, "old", keeper=keeper, force=True)
+    assert stored(set_up) == {}
+
+
+def test_an_ended_one_closed_with_a_job_left_is_closing(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+) -> None:
+    """A job its command left, e.g. by nohup, keeps it closing too, as a close by Ctrl+D does."""
+    # Its shell waits for nohup to ignore SIGHUP, which its end sends to its process group.
+    script = "nohup sleep 600 >/dev/null 2>&1 & sleep 0.5; exit 1"
+    created = actions.create(set_up, proj, name="job", command=["sh", "-c", script], keeper=keeper)
+    eventually(lambda: keeper.session("job").ending)
+    left = processes.with_variable("HEPHAISTOS_TERMINAL", str(created.id))
+    reaped.extend(process.pid for process in left)
+    assert [process.name for process in left] == ["sleep"]
+    closed = actions.close(set_up, "job", keeper=keeper)
+    assert closed.was.status is TerminalStatus.ENDED
+    assert closed.closing is not None
+    actions.close(set_up, "job", keeper=keeper, force=True)
+    assert stored(set_up) == {}
+    eventually(lambda: not alive(left[0].pid))
+
+
+def test_a_session_ended_by_hand_with_programs_left_is_closing(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+) -> None:
+    found = stubborn(set_up, keeper, proj, reaped)
+    tmux(keeper, "kill-session", "-t", "stub")
+    actions.observer.observe(set_up, keeper)
+    assert stored(set_up)["stub"].status is TerminalStatus.CLOSING
+    assert found.pid is not None
+    os.kill(found.pid, signal.SIGKILL)
+    assert eventually(lambda: closing_looked_at(set_up, keeper) is None)
+
+
+def test_the_server_counts_as_left_in_no_terminal(
+    set_up: Paths, proj: Path, monkeypatch: pytest.MonkeyPatch, reaped: list[int]
+) -> None:
+    """A server started where `HEPHAISTOS_TERMINAL` is set, e.g. by `terminal create` in a
+    Terminal, is of none: else it would keep that one closing."""
+    del reaped
+    inside = new_id()
+    monkeypatch.setenv("HEPHAISTOS_TERMINAL", str(inside))
+    keeper = TmuxKeeper.from_settings(set_up)
+    actions.create(set_up, proj, name="api", keeper=keeper)
+    assert processes.with_variable("HEPHAISTOS_TERMINAL", str(inside)) == []

@@ -373,31 +373,47 @@ def terminal_rename(
 
 @router.post("/terminals/{terminal_id}/close", status_code=204)
 def terminal_close(
-    paths: PathsOf, terminal_id: uuid.UUID, body: TerminalCloseJson | None = None
+    paths: PathsOf, request: Request, terminal_id: uuid.UUID, body: TerminalCloseJson | None = None
 ) -> None:
     """Closes a Terminal, as `terminal close` does: its processes get SIGHUP.
 
     With `only_at_prompt`, one open whose shell is not at its prompt as it is about to close,
-    e.g. running vim, or a command Terminal, is refused with 409, naming the program.
+    e.g. running vim, or a command Terminal, is refused with 409, naming the program. One whose
+    processes ignore SIGHUP is closing, until none is left, which the Daemon looks for each second.
     """
     _closed(
-        paths, terminal_id, force=False, only_at_prompt=(body or {}).get("only_at_prompt", False)
+        paths,
+        request,
+        terminal_id,
+        force=False,
+        only_at_prompt=(body or {}).get("only_at_prompt", False),
     )
 
 
 @router.post("/terminals/{terminal_id}/kill", status_code=204)
-def terminal_kill(paths: PathsOf, terminal_id: uuid.UUID) -> None:
-    """Kills a Terminal, as `terminal kill` does: SIGKILL first."""
-    _closed(paths, terminal_id, force=True)
+def terminal_kill(paths: PathsOf, request: Request, terminal_id: uuid.UUID) -> None:
+    """Kills a Terminal, as `terminal kill` does: SIGKILL first; for a closing one, what is left."""
+    _closed(paths, request, terminal_id, force=True)
 
 
 def _closed(
-    paths: Paths, terminal_id: uuid.UUID, *, force: bool, only_at_prompt: bool = False
+    paths: Paths,
+    request: Request,
+    terminal_id: uuid.UUID,
+    *,
+    force: bool,
+    only_at_prompt: bool = False,
 ) -> None:
+    """Closes a Terminal; one left closing, the Daemon looks at each second until it is gone."""
     try:
-        terminal_actions.close(paths, terminal_id, force=force, only_at_prompt=only_at_prompt)
+        closed = terminal_actions.close(
+            paths, terminal_id, force=force, only_at_prompt=only_at_prompt
+        )
     except terminals.NoSuchTerminalError:
         raise _not_found("terminal", terminal_id) from None
+    closing = cast("Callable[[], None] | None", request.app.state.closing)
+    if closed.closing is not None and closing is not None:
+        closing()
 
 
 @router.post("/terminals/{terminal_id}/restore")

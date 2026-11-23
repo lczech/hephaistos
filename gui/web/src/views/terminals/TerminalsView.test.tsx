@@ -32,6 +32,8 @@ function terminal(name: string, fields: Partial<Terminal> = {}): Terminal {
     ended_at: null,
     noticed_at: null,
     lost_because: null,
+    closed_at: null,
+    still_running: [],
     observed_at: "1",
     observed_by: { id: "01", name: "laptop" },
     checkout: null,

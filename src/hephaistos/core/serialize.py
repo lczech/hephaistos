@@ -189,7 +189,7 @@ class TerminalJson(TypedDict):
 
     id: str
     name: str
-    status: str  # open, ended or lost
+    status: str  # open, ended, closing or lost
     directory: str  # where it started
     current_directory: str | None
     program: str
@@ -211,6 +211,10 @@ class TerminalJson(TypedDict):
     # its last screen gone too.
     noticed_at: str | None
     lost_because: str | None
+    # While closing, as processes of it are left after its session closed: when it closed; once
+    # `terminals.kill_after_seconds` passed since, the programs still running, which a kill ends.
+    closed_at: str | None
+    still_running: list[str]
     observed_at: str
     observed_by: Ref
     checkout: CheckoutRef | None
@@ -298,6 +302,8 @@ def terminal_json(
         ended_at=None if state.ended_at is None else state.ended_at.isoformat(),
         noticed_at=None if state.noticed_at is None else state.noticed_at.isoformat(),
         lost_because=None if state.lost_because is None else state.lost_because.value,
+        closed_at=None if state.closed_at is None else state.closed_at.isoformat(),
+        still_running=list(state.still_running),
         observed_at=state.observed_at.datetime.isoformat(),
         observed_by=machine_ref(state.observed_by, names),
         checkout=None if checkout is None else _checkout_ref(checkout),

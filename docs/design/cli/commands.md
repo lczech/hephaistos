@@ -110,9 +110,12 @@ Where tmux cannot be asked, `list` and `show` show the Terminals as stored, with
 `close` closes a Terminal as a terminal emulator closes a tab: what runs in it gets SIGHUP (`Closed terminal api`).
 Run interactively, input and output both a tty, it closes an open one only at its prompt, as the Core finds it right then, and otherwise asks: `vim is running in api. Close it? [y/N]`, or `cannot tell what runs in api. Close it? [y/N]`; once confirmed, it closes the Terminal it asked about, by its ID, also if renamed meanwhile.
 From a script, it closes without asking; so it does in the Terminal it closes, by `HEPHAISTOS_TERMINAL`, as it is itself what runs there then.
-`kill` is for one that does not close: what runs in it gets SIGKILL first, which none can ignore (`Killed terminal api`).
+What ignores SIGHUP runs on: `close` waits up to `terminals.kill_after_seconds` (5) for it to end, then says what is still running and how to end it: ``Closed terminal api; python3 is still running in it; `hephaistos terminal kill api` kills it``.
+The Terminal stays, closing, until nothing of it is left: `list` shows it as `closing (python3 is still running)`, `show` with when its session closed and the command that kills it.
+`kill` is for one that does not close: what runs in it gets SIGKILL first, which none can ignore (`Killed terminal api`); so does what is left of one closing.
 Either closes an ended one, its last screen with it (`Closed ended terminal build`), and removes what is left of one whose session is gone (`Removed lost terminal api`, `Removed ended terminal build`).
-A name that an ended or lost Terminal holds stays taken until then, and the message says so: ``run `hephaistos terminal close build` to close it``.
+A name that an ended, closing or lost Terminal holds stays taken until then, and the message says so: ``run `hephaistos terminal close build` to close it``, ``run `hephaistos terminal kill api` to kill it``.
+Attaching to a closing one is refused, as nothing of it is left to show.
 How Terminals work: [terminals](../core/terminals.md).
 
 ## scan

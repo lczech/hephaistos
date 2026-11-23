@@ -48,6 +48,7 @@ def test_show(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ("server.port", "8264", "default"),
         ("terminals.history", "10000", "default"),
         ("terminals.forget_after_days", "30", "default"),
+        ("terminals.kill_after_seconds", "5.0", "default"),
         ("terminals.tmux.path", "tmux", "default"),
         ("terminals.tmux.socket", "auto", "default"),
         ("gui.theme", "system", "default"),

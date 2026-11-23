@@ -4,12 +4,14 @@ import logging
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from pathlib import Path
 
+from hephaistos.core import config
 from hephaistos.core.db.sessions import read_session, write_session
 from hephaistos.core.state import terminals as state
-from hephaistos.core.state.terminals import Changes, TerminalState
-from hephaistos.core.terminals.keeper import Keeper, KeeperError, Session
+from hephaistos.core.state.terminals import Changes, TerminalState, TerminalStatus
+from hephaistos.core.terminals.keeper import Keeper, KeeperError, Listing, Session
 from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.paths import Paths
@@ -74,16 +76,48 @@ def _adopted(keeper: Keeper, found: list[Session], stored: list[TerminalState]) 
     return adopted
 
 
+def _kill_after() -> timedelta:
+    return timedelta(seconds=config.settings().terminals.kill_after_seconds)
+
+
+def _left(
+    keeper: Keeper,
+    stored: list[TerminalState],
+    listing: Listing,
+    *,
+    running: bool,
+    boot: str,
+) -> dict[uuid.UUID, list[str]]:
+    """What is left of each Terminal whose session closed, or that closes already.
+
+    Those not listed whose server runs in the same boot, as their session closed; once lost, or
+    gone with their server, nothing is looked for, as nothing of them is expected to be left.
+    """
+    listed = {session.terminal_id for session in listing.sessions} | listing.unreadable
+    return {
+        terminal.id: keeper.left(terminal.id)
+        for terminal in stored
+        if terminal.id not in listed
+        and not terminal.session_gone
+        and (terminal.status is TerminalStatus.CLOSING or (running and terminal.boot_id == boot))
+    }
+
+
 def observe(
     paths: Paths,
     keeper: Keeper | None = None,
     *,
     boot_file: Path = BOOT_ID,
     command: Mapping[uuid.UUID, tuple[str, ...]] | None = None,
+    asked: Mapping[uuid.UUID, datetime] | None = None,
 ) -> Result:
     """Observes the Terminals of this Machine with `keeper`, else the one its settings describe.
 
-    `command` holds what Terminals just created run, which the Keeper does not say.
+    `command` holds what Terminals just created run, which the Keeper does not say; `asked`
+    when a close was asked for, by the ID of each Terminal this process closes.
+
+    Each one whose session closed, but whose processes are left, e.g. one that ignores SIGHUP,
+    is closing, until none is.
 
     The Keeper runs outside any transaction. A Machine without a working Keeper, e.g. without
     tmux, and without Terminals is no news; with Terminals, it is logged and their rows stay as
@@ -93,10 +127,12 @@ def observe(
     with read_session(paths) as session:
         started = session.clock_value  # rows observed after it are newer than what we find
         stored = state.on_this_machine(session)
+    boot = boot_id(boot_file)
     try:
         listing = keeper.listing()
         running = bool(listing.sessions or listing.unreadable) or keeper.running()
         found = _adopted(keeper, listing.sessions, stored)
+        left = _left(keeper, stored, listing, running=running, boot=boot)
     except KeeperError as error:
         if not stored:
             log.debug("no terminals observed: %s", error)
@@ -108,9 +144,29 @@ def observe(
             session,
             found,
             running=running,
-            boot_id=boot_id(boot_file),
+            boot_id=boot,
             started=started,
             command=command,
             unreadable=listing.unreadable,
+            closing=state.Closing(left, _kill_after(), asked or {}),
         )
     return Result(changes)
+
+
+def observe_closing(paths: Paths, keeper: Keeper) -> bool:
+    """Looks at what is left of the Terminals that close; returns whether any still closes.
+
+    Without a listing of the Keeper, as none of them has a session: cheap enough for each second.
+    Writes only what changed, so that a GUI hears of nothing else: one that closes, or whose
+    programs show once `terminals.kill_after_seconds` passed.
+    """
+    with read_session(paths) as session:
+        started = session.clock_value
+        closing = [t for t in state.on_this_machine(session) if t.status is TerminalStatus.CLOSING]
+    if not closing:
+        return False
+    found = state.Closing({t.id: keeper.left(t.id) for t in closing}, _kill_after())
+    if any(state.closing_changes(t, found.left[t.id], found) for t in closing):
+        with write_session(paths) as session:
+            state.update_closing(session, found, started)
+    return any(found.left.values())

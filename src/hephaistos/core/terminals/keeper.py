@@ -264,6 +264,17 @@ class Keeper(Protocol):
         """
         ...
 
+    def left(self, terminal_id: uuid.UUID) -> list[str]:
+        """The programs still running of a Terminal whose session is gone, each named once.
+
+        E.g. one that ignores SIGHUP, which outlives closing its session. Empty once none is.
+        """
+        ...
+
+    def kill_left(self, terminal_id: uuid.UUID) -> None:
+        """SIGKILL for what `left` finds of a Terminal, which none can ignore."""
+        ...
+
     def shows(self, session: Session, tty: str) -> bool:
         """Whether `session` shows the terminal at `tty`, which attaching there would loop.
 

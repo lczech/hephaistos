@@ -86,6 +86,35 @@ class Scopes:
             return stopped
         return []
 
+    def cgroup(self, unit: str) -> Path | None:
+        """The cgroup of `unit`, by its `ControlGroup`; None where it has none, e.g. ended.
+
+        systemd names the cgroup of a unit by that property: how it lays out its cgroups is no
+        API of it (systemd.io/CGROUP_DELEGATION).
+        """
+        shown = _systemctl(self.systemctl, "show", "--property=ControlGroup", "--value", "--", unit)
+        path = (shown or "").strip()
+        if not path:
+            return None
+        found = CGROUPS / path.lstrip("/")
+        return found if found.is_dir() else None
+
+    def kill(self, unit: str) -> None:
+        """SIGKILL for every process of `unit`; best effort, what fails is logged."""
+        _systemctl(self.systemctl, "kill", "--signal=SIGKILL", "--", unit)
+
+
+def processes(cgroup: Path) -> list[int]:
+    """The processes in a cgroup and the cgroups below it, by their `cgroup.procs`.
+
+    Reading them is open to any program (systemd.io/CGROUP_DELEGATION); a zombie is not listed
+    (cgroup v2 of Linux). None where the cgroup is gone meanwhile.
+    """
+    pids: set[int] = set()
+    for listed in cgroup.glob("**/cgroup.procs"):  # its own too
+        pids.update(int(line) for line in _read(listed).split() if line.isdecimal())
+    return sorted(pids)
+
 
 def _systemctl(systemctl: str, *args: str) -> str | None:
     """What `systemctl --user` prints, or None where it fails, logged."""

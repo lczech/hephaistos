@@ -93,23 +93,27 @@ class Server:
 
     name = "server"
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - `closing` keyword-only
         self,
         paths: Paths,
         version: str,
         report: Callable[[ServerStatus], None],
         observe: Observe,
         record: RecordChecks,
+        *,
+        closing: Callable[[], None] | None = None,
     ) -> None:
         """Serves the data in `paths`, as hephaistos `version`, reporting to `report`.
 
-        `observe` has the Watcher run a pass; `record` records the checks it ran for a client.
+        `observe` has the Watcher run a pass; `record` records the checks it ran for a client;
+        `closing`, from any thread, has the Daemon look at the Terminals that close.
         """
         self._paths = paths
         self._version = version
         self._report = report
         self._observe = observe
         self._record = record
+        self._closing = closing
         self._counts = Counts()
 
     def _status(self, where: str, *, listening: bool, error: str | None = None) -> ServerStatus:
@@ -156,6 +160,7 @@ class Server:
             self._observe,
             web.build(),
             record=self._record,
+            closing=self._closing,
         )
         logging.getLogger("uvicorn").setLevel(logging.WARNING)  # we log what it would say
         server = _Uvicorn(

@@ -1,9 +1,12 @@
 """The Terminals through the Server: the actions, and the stream of a Terminal View."""
 
 import asyncio
+import contextlib
 import dataclasses
 import json
 import logging
+import os
+import signal
 import subprocess
 import uuid
 from collections.abc import Iterator
@@ -200,6 +203,37 @@ def test_close_or_kill_a_terminal(client: TestClient, tmp_path: Path, how: str) 
     assert client.post(f"{path}/{how}").status_code == 204
     assert client.get(path).status_code == 404
     assert client.post(f"{path}/{how}").status_code == 404
+
+
+def test_a_terminal_whose_program_ignores_sighup_is_closing(paths: Paths, tmp_path: Path) -> None:
+    """Until killed; the Daemon is told to look at it each second."""
+    stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
+    woken: list[bool] = []
+    app = create_app(
+        paths, Counts(), "0.1.0", FakeWatcher().observe, None, closing=lambda: woken.append(True)
+    )
+    headers = {"Authorization": f"Bearer {token.token(paths)}"}
+    with TestClient(app, base_url=ORIGIN, headers=headers) as client:
+        terminal = created(client, tmp_path, name="api", command=["python3", "-c", stubborn])
+
+        def pid() -> int | None:
+            observer.observe(paths)
+            return client.get(f"/api/terminals/{terminal['id']}").json()["program_pid"]
+
+        found = eventually(pid)
+        assert found is not None
+        try:
+            assert client.post(f"/api/terminals/{terminal['id']}/close").status_code == 204
+            closing = client.get(f"/api/terminals/{terminal['id']}").json()
+            assert (closing["status"], closing["still_running"]) == ("closing", [])
+            assert closing["closed_at"] is not None
+            assert woken == [True]
+            assert client.post(f"/api/terminals/{terminal['id']}/kill").status_code == 204
+            assert client.get(f"/api/terminals/{terminal['id']}").status_code == 404
+            assert woken == [True]  # nothing left to look at
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(found, signal.SIGKILL)
 
 
 def test_close_only_at_its_prompt(

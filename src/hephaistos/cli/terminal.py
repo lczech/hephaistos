@@ -21,7 +21,7 @@ from hephaistos.cli.output import (
     print_table,
     time_formatter,
 )
-from hephaistos.core import serialize
+from hephaistos.core import config, serialize
 from hephaistos.core.config import TimeFormat
 from hephaistos.core.db.sessions import read_session
 from hephaistos.core.observers import terminals as observer
@@ -77,8 +77,10 @@ def _status_text(state: TerminalState) -> str:
     """Its status, with how an ended one ended or why a lost one went.
 
     E.g. `ended (finished)`, `ended (status 1)`, `ended (signal 9, SIGKILL)`, `ended (status 1,
-    screen gone)`, `lost (machine restarted)`.
+    screen gone)`, `lost (machine restarted)`, `closing (python3 is still running)`.
     """
+    if state.status is terminals.TerminalStatus.CLOSING and state.still_running:
+        return f"closing ({terminals.still_running_text(state.still_running)})"
     if state.status is terminals.TerminalStatus.LOST and state.lost_because is not None:
         return f"lost ({terminals.LOST_TEXTS[state.lost_because].removeprefix('the ')})"
     if state.status is not terminals.TerminalStatus.ENDED:
@@ -251,6 +253,9 @@ def _next_fields(state: TerminalState) -> list[tuple[str, str]]:
     )
     if state.status is terminals.TerminalStatus.LOST:
         return [("next", f"`{attach}` restores it, as a new shell; `{close}` removes it")]
+    if state.status is terminals.TerminalStatus.CLOSING:
+        kill = shlex.join(["hephaistos", "terminal", "kill", state.name])
+        return [("next", f"`{kill}` kills what still runs in it")]
     if state.session_gone:
         return [("next", f"`{close}` removes it")]
     return []
@@ -266,6 +271,8 @@ def _ending_fields(
     fields: list[tuple[str, str]] = []
     if state.status is terminals.TerminalStatus.ENDED and state.ended_at is not None:
         fields.append(("ended", formatted(state.ended_at)))
+    if state.closed_at is not None:
+        fields.append(("closed", formatted(state.closed_at)))  # its session, while closing
     if state.noticed_at is not None:
         fields.append(("noticed", formatted(state.noticed_at)))  # when its session was found gone
     return fields
@@ -291,38 +298,56 @@ def _closed(name: str, *, force: bool) -> None:
     first if a program runs in it, e.g. vim; scripts close it without asking, and so does this
     command where it runs in the Terminal it closes, as it is then what runs there. Once asked,
     it closes the Terminal it asked about, by its ID, also if renamed meanwhile.
+
+    Closing waits up to `terminals.kill_after_seconds` for what ignores SIGHUP, then names what
+    is still running, and the command that kills it.
     """
     paths = Paths.from_environment()
+    wait = actions.SETTLE if force else config.settings().terminals.kill_after_seconds
     try:
         closed = actions.close(
-            paths, name, force=force, only_at_prompt=not force and tty.attachable()
+            paths, name, force=force, only_at_prompt=not force and tty.attachable(), wait=wait
         )
     except ProgramRunningError as running:
         refused = running.terminal_id
         inside = refused is not None and os.environ.get(TERMINAL_VARIABLE) == str(refused)
         if not inside and not typer.confirm(f"{running}. Close it?", default=False):
             raise typer.Abort from None
-        closed = actions.close(paths, name if refused is None else refused)
-    if closed.session_gone:
+        closed = actions.close(paths, name if refused is None else refused, wait=wait)
+    was = closed.was
+    if was.session_gone:
         done = "Removed"
-    elif closed.status is terminals.TerminalStatus.OPEN and force:
+    elif force and was.status in {terminals.TerminalStatus.OPEN, terminals.TerminalStatus.CLOSING}:
         done = "Killed"
     else:
         done = "Closed"
-    which = "" if closed.status is terminals.TerminalStatus.OPEN else f"{closed.status.value} "
-    typer.echo(f"{done} {which}terminal {escaped(closed.name)}")
+    which = (
+        ""
+        if was.status in {terminals.TerminalStatus.OPEN, terminals.TerminalStatus.CLOSING}
+        else f"{was.status.value} "
+    )
+    said = f"{done} {which}terminal {escaped(was.name)}"
+    if closed.closing is not None:
+        left = terminals.still_running_text(closed.closing.still_running)
+        kill = shlex.join(["hephaistos", "terminal", "kill", closed.closing.name])
+        said += f"; {left} in it; `{kill}` kills it"
+    typer.echo(said)
 
 
 @app.command()
 def close(name: NameArgument) -> None:
     """Close a terminal, as a terminal emulator closes a tab: what runs in it gets SIGHUP.
 
-    An ended one closes with its last screen, as Ctrl+D in it does; a lost one is removed.
+    An ended one closes with its last screen, as Ctrl+D in it does; a lost one is removed. What
+    ignores SIGHUP runs on: the terminal is closing until it ends, or is killed.
     """
     _closed(name, force=False)
 
 
 @app.command()
 def kill(name: NameArgument) -> None:
-    """Kill a terminal that does not close: what runs in it gets SIGKILL, which none can ignore."""
+    """Kill a terminal that does not close: what runs in it gets SIGKILL, which none can ignore.
+
+    Also what is left of one closing.
+    """
     _closed(name, force=True)

@@ -25,6 +25,7 @@ from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.text import number_text
 from hephaistos.daemon import checks, status
 from hephaistos.daemon.about import running_version
+from hephaistos.daemon.closing import Closing
 from hephaistos.daemon.errors import NotStartedError, PartError
 from hephaistos.daemon.server.server import Server, address
 from hephaistos.daemon.status import Check, Checked, PassStatus, ServerStatus, Status
@@ -117,6 +118,7 @@ class Daemon:
         """Prepares the parts named, with the checks `found` at the start; `run` starts them."""
         self._paths = paths
         self._watcher = Watcher(paths, self._on_pass)
+        self._closing = Closing(paths)
         port = config.settings().server.port
         self._status = Status(
             os.getpid(),
@@ -130,7 +132,12 @@ class Daemon:
         builders: dict[str, Callable[[], Part]] = {
             Watcher.name: lambda: self._watcher,
             Server.name: lambda: Server(
-                paths, version, self._on_server, self._watcher.observe, self._on_checks
+                paths,
+                version,
+                self._on_server,
+                self._watcher.observe,
+                self._on_checks,
+                closing=self._closing.wake,
             ),
         }
         self._parts = [builders[name]() for name in names]
@@ -138,8 +145,12 @@ class Daemon:
         self._reason = ""
 
     def _on_pass(self, done: PassStatus) -> None:
-        """Records the Watcher's pass in the status file."""
+        """Records the Watcher's pass in the status file; looks at the Terminals that close.
+
+        A pass may find one, e.g. closed by `terminal close`, which waits only so long.
+        """
         self._save(dataclasses.replace(self._status, watcher=done))
+        self._closing.wake()
 
     def _on_server(self, now: ServerStatus) -> None:
         """Records how the Server is doing in the status file."""
@@ -179,6 +190,7 @@ class Daemon:
             loop.add_signal_handler(number, self._on_signal, number)
         tasks = [asyncio.create_task(keep_running(part)) for part in self._parts]
         tasks.append(asyncio.create_task(forget_daily(self._paths)))
+        tasks.append(asyncio.create_task(self._closing.run()))
         try:
             await self._stopping.wait()
         finally:

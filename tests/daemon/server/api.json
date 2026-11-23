@@ -3224,6 +3224,17 @@
                 }
               ]
             },
+            "closed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Closed At"
+            },
             "command": {
               "anyOf": [
                 {
@@ -3349,6 +3360,13 @@
             "status": {
               "title": "Status",
               "type": "string"
+            },
+            "still_running": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Still Running",
+              "type": "array"
             }
           },
           "required": [
@@ -3370,6 +3388,8 @@
             "ended_at",
             "noticed_at",
             "lost_because",
+            "closed_at",
+            "still_running",
             "observed_at",
             "observed_by",
             "checkout"
@@ -5949,7 +5969,7 @@
       },
       "/api/terminals/{terminal_id}/close": {
         "post": {
-          "description": "Closes a Terminal, as `terminal close` does: its processes get SIGHUP.\n\nWith `only_at_prompt`, one open whose shell is not at its prompt as it is about to close,\ne.g. running vim, or a command Terminal, is refused with 409, naming the program.",
+          "description": "Closes a Terminal, as `terminal close` does: its processes get SIGHUP.\n\nWith `only_at_prompt`, one open whose shell is not at its prompt as it is about to close,\ne.g. running vim, or a command Terminal, is refused with 409, naming the program. One whose\nprocesses ignore SIGHUP is closing, until none is left, which the Daemon looks for each second.",
           "operationId": "terminal_close_api_terminals__terminal_id__close_post",
           "parameters": [
             {
@@ -6000,7 +6020,7 @@
       },
       "/api/terminals/{terminal_id}/kill": {
         "post": {
-          "description": "Kills a Terminal, as `terminal kill` does: SIGKILL first.",
+          "description": "Kills a Terminal, as `terminal kill` does: SIGKILL first; for a closing one, what is left.",
           "operationId": "terminal_kill_api_terminals__terminal_id__kill_post",
           "parameters": [
             {

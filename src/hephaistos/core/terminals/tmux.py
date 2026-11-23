@@ -472,6 +472,14 @@ class TmuxKeeper:
             # manager says.
             keep = {name: os.environ[name] for name in ("TMUX_TMPDIR",) if name in os.environ}
             env = {**self.scopes.environment, **keep, BUS_VARIABLE: NO_BUS}
+        if scoped:
+            # The server is of no Terminal, though started in one: else it, and the job that
+            # reaps, would count as left running in that Terminal once closed (`left`).
+            env = {
+                name: value
+                for name, value in (os.environ if env is None else env).items()
+                if name != TERMINAL_VARIABLE
+            }
         try:
             result = subprocess.run(  # noqa: S603 - arguments are a list, never passed through a shell
                 command, capture_output=True, check=False, timeout=self.timeout, env=env
@@ -865,6 +873,36 @@ class TmuxKeeper:
                 raise NoSuchSessionError(f"no terminal named {name}")
             # With `force`: gone with its processes, as it should.
 
+    def _scope_left(self, terminal_id: uuid.UUID) -> tuple[str, list[int]] | None:
+        """The scope of a Terminal and the processes in it; None without one, e.g. ended."""
+        if not self.scopes:
+            return None
+        unit = f"{TERMINAL_UNIT}-{terminal_id}.scope"
+        cgroup = self.scopes.cgroup(unit)
+        return None if cgroup is None else (unit, scopes_module.processes(cgroup))
+
+    def left(self, terminal_id: uuid.UUID) -> list[str]:
+        """What still runs of a Terminal whose session is gone; see `Keeper.left`.
+
+        With systemd, the processes in its scope, as long as it has one; without, those whose
+        environment names it (`TERMINAL_VARIABLE`), which the Terminal sets for its program: each
+        passes it on to what it starts, unless it removes it, which hides what it starts then.
+        """
+        scoped = self._scope_left(terminal_id)
+        if scoped is not None:
+            found = processes.named(scoped[1])
+        else:
+            found = processes.with_variable(TERMINAL_VARIABLE, str(terminal_id))
+        return list(dict.fromkeys(process.name for process in found))
+
+    def kill_left(self, terminal_id: uuid.UUID) -> None:
+        """SIGKILL for what `left` finds: its scope, else each process naming it."""
+        scoped = self._scope_left(terminal_id)
+        if scoped is not None and self.scopes:
+            self.scopes.kill(scoped[0])
+        else:
+            processes.kill_with_variable(TERMINAL_VARIABLE, str(terminal_id))
+
     def _stop_empty_scopes(self) -> None:
         """Stops the scopes of Terminals that systemd keeps with no process, see `scopes`.
 
@@ -884,14 +922,8 @@ class TmuxKeeper:
         if session.pid is None:
             return
         unit = scope_of(session.pid) if self.scopes else None
-        if unit is not None and unit != scope_of(self._server_pid()):
-            systemctl = shutil.which("systemctl") or "systemctl"
-            subprocess.run(  # noqa: S603 - arguments are a list, never passed through a shell
-                [systemctl, "--user", "kill", "--signal=SIGKILL", unit],
-                capture_output=True,
-                check=False,
-                timeout=self.timeout,
-            )
+        if unit is not None and self.scopes and unit != scope_of(self._server_pid()):
+            self.scopes.kill(unit)
         # The process of the pane leads its session (tmux calls setsid), whose members its
         # children are.
         pkill = shutil.which("pkill") or "pkill"

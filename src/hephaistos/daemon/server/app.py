@@ -66,11 +66,13 @@ def create_app(  # noqa: PLR0913 - what the Daemon gives its Server
     gui: Path | None,
     *,
     record: RecordChecks | None = None,
+    closing: Callable[[], None] | None = None,
 ) -> FastAPI:
     """The Server's app for this Machine, counting its requests in `counts`.
 
     `observe` has the Watcher run a pass; `gui` holds the built files of the GUI, if there are
-    any; `record`, if given, records the checks run for a client in the status of the Daemon.
+    any; `record`, if given, records the checks run for a client in the status of the Daemon;
+    `closing`, if given, has the Daemon look at the Terminals that close, from any thread.
     """
     app = FastAPI(
         title="hephaistos",
@@ -83,6 +85,7 @@ def create_app(  # noqa: PLR0913 - what the Daemon gives its Server
     app.state.version = version
     app.state.observe = observe
     app.state.record = record
+    app.state.closing = closing
     app.state.gui = gui
     guard = Guard(paths, counts)
     app.state.live = live.Live(paths, counts, guard)

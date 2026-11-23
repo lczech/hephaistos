@@ -122,3 +122,38 @@ def test_stop_empty_asks_no_more_where_none_is_empty(
 def test_stop_empty_where_systemctl_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_manager(tmp_path, monkeypatch, ours_a=0)
     assert Scopes("systemd-run", {}, "/nonexistent/systemctl").stop_empty("ours-*.scope") == []
+
+
+#: A user manager whose units run in /m/app.slice, but `gone.scope`, which has no cgroup.
+UNITS_SYSTEMCTL = """#!/bin/sh
+shift  # --user
+echo "$*" >> "$0.log"
+for unit; do :; done  # the last argument
+case "$1 $unit" in
+"show gone.scope") echo ;;
+show*) echo "/m/app.slice/$unit" ;;
+esac
+"""
+
+
+def test_the_cgroup_and_processes_of_a_unit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(scopes, "CGROUPS", tmp_path / "cgroup")
+    unit = tmp_path / "cgroup" / "m" / "app.slice" / "ours.scope"
+    (unit / "inner").mkdir(parents=True)
+    (unit / "cgroup.procs").write_text("12\n10\n")
+    (unit / "inner" / "cgroup.procs").write_text("11\n10\n")
+    systemctl = tmp_path / "systemctl"
+    systemctl.write_text(UNITS_SYSTEMCTL)
+    systemctl.chmod(0o755)
+    found = Scopes("systemd-run", {}, str(systemctl))
+    assert found.cgroup("ours.scope") == unit
+    assert scopes.processes(unit) == [10, 11, 12]
+    assert found.cgroup("gone.scope") is None
+    assert found.cgroup("other.scope") is None  # named, but its cgroup is gone already
+    assert scopes.processes(tmp_path / "cgroup" / "nothing") == []
+    found.kill("ours.scope")
+    assert Path(f"{systemctl}.log").read_text().splitlines()[-1] == (
+        "kill --signal=SIGKILL -- ours.scope"
+    )

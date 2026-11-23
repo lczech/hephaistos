@@ -9,8 +9,10 @@ on, so its row alone changes.
 import contextlib
 import os
 import shlex
+import time
 import uuid
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -41,8 +43,8 @@ def _taken_text(name: str, status: TerminalStatus = TerminalStatus.OPEN) -> str:
         return f"a terminal named {escaped(name)} exists; choose another name"
     article = "an" if status is TerminalStatus.ENDED else "a"
     which = f"{article} {status} terminal named {escaped(name)}"
-    done = "close" if status is TerminalStatus.ENDED else "remove"
-    run = shlex.join(["hephaistos", "terminal", "close", name])
+    done = {TerminalStatus.ENDED: "close", TerminalStatus.CLOSING: "kill"}.get(status, "remove")
+    run = shlex.join(["hephaistos", "terminal", "kill" if done == "kill" else "close", name])
     return f"{which} exists; run `{run}` to {done} it, or choose another name"
 
 
@@ -56,10 +58,14 @@ def _shell_closed_text(name: str, environment: Mapping[str, str], when: str = ""
 
 
 def _observed(
-    paths: Paths, keeper: Keeper, command: Mapping[uuid.UUID, tuple[str, ...]] | None = None
+    paths: Paths,
+    keeper: Keeper,
+    command: Mapping[uuid.UUID, tuple[str, ...]] | None = None,
+    *,
+    asked: Mapping[uuid.UUID, datetime] | None = None,
 ) -> None:
     """Observes; raises KeeperError if the Keeper cannot be asked, saying why."""
-    result = observer.observe(paths, keeper, command=command)
+    result = observer.observe(paths, keeper, command=command, asked=asked)
     if result.error is not None:
         raise KeeperError(result.error)
 
@@ -170,7 +176,7 @@ def rename(
         return found
     if taken := others.get(new_name):
         raise HephaistosError(_taken_text(new_name, taken.status))
-    if found.session_gone:
+    if found.session_gone or found.status is TerminalStatus.CLOSING:
         with write_session(paths) as session:
             state.rename_lost(session, found, new_name)
     else:
@@ -326,6 +332,8 @@ def restore(
             f"the {what} of terminal {escaped(found.name)} {state.ending_text(found)}, and its last"
             f" screen is gone, as {why}; run `{close}` to remove it"
         )
+    if found.status is TerminalStatus.CLOSING:
+        raise HephaistosError(_closing_text(found))
     if found.status is TerminalStatus.LOST:
         _restore(paths, keeper, found, environment, size)
         _observed(paths, keeper)
@@ -356,21 +364,60 @@ def attach_created(
     return _attach_command(keeper, created, tty, gone=gone)
 
 
-def close(
+def _closing_text(found: TerminalState) -> str:
+    """Why a closing Terminal shows nothing, and how to end it."""
+    kill = shlex.join(["hephaistos", "terminal", "kill", found.name])
+    return (
+        f"terminal {escaped(found.name)} is closing, and"
+        f" {state.still_running_text(found.still_running)} in it; run `{kill}` to kill it"
+    )
+
+
+#: Seconds a close waits for what runs in its Terminal to end on SIGHUP, as most programs do at
+#: once: so that most closes return with it gone, and never show it closing.
+SETTLE = 0.5
+POLL = 0.1  # seconds between looks at what is left, while a close waits
+
+
+@dataclass(frozen=True)
+class Closed:
+    """A Terminal closed: as it was before, and as it is now if closing, as processes are left."""
+
+    was: TerminalState
+    closing: TerminalState | None
+
+
+def _settled(keeper: Keeper, terminal_id: uuid.UUID, until: float, *, kill: bool) -> None:
+    """Waits until nothing is left of a Terminal, or until `until` (monotonic seconds).
+
+    With `kill`, it kills what it finds, each time, also what that started meanwhile.
+    """
+    while keeper.left(terminal_id):
+        if kill:
+            keeper.kill_left(terminal_id)
+        if time.monotonic() >= until:
+            return
+        time.sleep(POLL)
+
+
+def close(  # noqa: PLR0913 - all but the first two keyword-only
     paths: Paths,
     terminal: str | uuid.UUID,
     *,
     force: bool = False,
     only_at_prompt: bool = False,
     keeper: Keeper | None = None,
-) -> TerminalState:
+    wait: float = SETTLE,
+) -> Closed:
     """Closes a Terminal, by name or ID: SIGHUP, or with `force` SIGKILL first.
 
-    Returns it as last known. One ended closes, its last screen with it. The row of one whose
-    session is gone is removed, also of one whose session went meanwhile with its server; one
-    that closed meanwhile counts as closed. With `only_at_prompt`, one open that is not at its
-    prompt, as the Keeper finds it right before ending it, is refused with ProgramRunningError,
-    which names what runs, and the Terminal: a command Terminal always is.
+    One ended closes, its last screen with it. Processes that ignore SIGHUP run on: it waits up to
+    `wait` seconds for them, e.g. `terminals.kill_after_seconds`, after which they show; then it is
+    closing, until none is left. With `force`, a closing one gets SIGKILL for what is left.
+    The row of one whose session is gone is removed, also of one whose session went meanwhile
+    with its server; one that closed meanwhile counts as closed. With `only_at_prompt`, one open
+    that is not at its prompt, as the Keeper finds it right before ending it, is refused with
+    ProgramRunningError, which names what runs, and the Terminal: a command Terminal always is.
     """
     keeper = keeper or TmuxKeeper.from_settings(paths)
     _observed(paths, keeper)
@@ -380,18 +427,22 @@ def close(
     if only_at_prompt and found.command is not None:
         raise ProgramRunningError(found.name, found.program, found.id)
     if not found.session_gone:
-        with contextlib.suppress(NoSuchSessionError):  # closed meanwhile
-            keeper.kill(found.name, force=force, only_at_prompt=only_at_prompt)
-        _observed(paths, keeper)
+        asked, until = datetime.now(UTC), time.monotonic() + wait
+        if found.status is not TerminalStatus.CLOSING:
+            with contextlib.suppress(NoSuchSessionError):  # closed meanwhile
+                keeper.kill(found.name, force=force, only_at_prompt=only_at_prompt)
+        _settled(keeper, found.id, until, kill=force)
+        _observed(paths, keeper, asked={found.id: asked})
         with read_session(paths) as session:
             found_now = state.by_id(session, found.id)
         if found_now is None or not found_now.session_gone:
-            return found
+            closing = found_now is not None and found_now.status is TerminalStatus.CLOSING
+            return Closed(found, found_now if closing else None)
         found = found_now  # gone meanwhile, with its server: it is forgotten as well
     with write_session(paths) as session:
         state.forget(session, found)
     _observed(paths, keeper)
-    return found
+    return Closed(found, None)
 
 
 def forget_gone(paths: Paths, *, now: datetime | None = None) -> list[TerminalState]:
