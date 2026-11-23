@@ -203,12 +203,17 @@ def test_named_as_tmux_names_programs(tmp_path: Path) -> None:
     """By the first argument, so a script by its interpreter, not by the name the kernel keeps,
     15 characters of its file."""
     script = tmp_path / "a-very-long-training-script.py"
-    script.write_text("#!/usr/bin/python3\nimport time\ntime.sleep(60)\n")
+    running = tmp_path / "running"
+    script.write_text(
+        "#!/usr/bin/python3\nimport pathlib, sys, time\n"
+        "pathlib.Path(sys.argv[1]).touch()\ntime.sleep(60)\n"
+    )
     script.chmod(0o755)
-    started = subprocess.Popen([str(script)])
+    started = subprocess.Popen([str(script), str(running)])
     try:
-        comm = Path(f"/proc/{started.pid}/comm")
-        eventually(lambda: comm.read_text().strip() == "a-very-long-tra")  # once it executed it
+        # Once the script runs: during the exec, the kernel may show its new name before its
+        # arguments, which `named` then falls back from.
+        eventually(running.exists)
         assert processes.named([started.pid]) == [processes.Process(started.pid, "python3")]
     finally:
         started.kill()
