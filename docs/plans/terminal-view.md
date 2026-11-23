@@ -52,15 +52,17 @@ This step only keeps them possible: a Terminal View is addressed by the ID of it
 
 - Closing the Panel of a Terminal View detaches, always: the Terminal keeps running, its output too.
 - "Close terminal" (in the bar of the Terminal View and on the rows of the Terminals View) closes it as a tab of a terminal emulator does (SIGHUP, `terminal close`).
-  It asks first when a program other than the shell of the Terminal runs.
-  A Terminal still running 5 s later says so, and the button becomes "Kill" (SIGKILL, `terminal kill`); nothing is killed without it.
-- Ctrl+D in an ended Terminal closes it, as attached from the CLI: control mode runs no key bindings, so the View does it.
+  It asks first when a program runs: the Core checks right before closing whether the process of the Terminal is in the foreground of its terminal, and refuses with the name of the program otherwise; the GUI then asks, and `terminal close` asks when run in a terminal.
+  tmux ends the session at once, while processes that ignore SIGHUP run on: the Terminal stays, `closing`, while any process of it is left, found by its systemd scope, else by `HEPHAISTOS_TERMINAL` in their environment; the Daemon checks each second while one closes.
+  For 5 s it says "closing…"; after that, the programs still running ("python3 is still running") and "Kill" (SIGKILL, `terminal kill`); nothing is killed without it.
+- Ctrl+D in an ended Terminal closes it, as attached from the CLI: control mode runs no key bindings, so the View does it; its Panel closes too, as `terminal attach` exits.
+- A Terminal has one pane: hooks of our tmux (`after-split-window`, `after-new-window`) close panes and windows made in it, by keys, the prompt of tmux or its CLI alike, with a message; the code that copes with several panes stays, for sessions made by hand.
 - A lost Terminal is restored as a new login shell, its earlier output gone, in its last current directory; where that is gone, in the nearest of its parents that exists, else in the home directory.
   Opening the GUI restores the lost Terminals of the Terminal Views in its Layout, and only those; the Terminals View restores one by its action.
-- Lost Terminals, and ended ones whose last screen went, are forgotten `terminals.forget_after_days` (30) after they were found gone, once when the Daemon starts: new lost ones come only with a reboot or a crash of the tmux server, and nothing runs between.
+- Lost Terminals, and ended ones whose last screen went, are forgotten `terminals.forget_after_days` (30) after they were found gone, when the Daemon starts and every 24 h after, as a Machine may run for longer than that.
   A Terminal View of a forgotten one says it is gone, with Close.
 - A Terminal opened again in the same GUI focuses its Panel; another GUI, e.g. the phone, attaches a client of its own.
-- When the connection drops, e.g. the Daemon restarts or the laptop sleeps, the View says "reconnecting…", connects again by itself, and repaints.
+- When the connection drops, e.g. the Daemon restarts or the laptop sleeps, the View says "reconnecting…", connects again by itself, and repaints; at once when the page is shown or gains focus, or the network comes back.
 
 ### The Terminals View
 
@@ -69,7 +71,7 @@ This step only keeps them possible: a Terminal View is addressed by the ID of it
 - Actions on rows: rename, close (then kill), restore a lost one.
 - Its bar: "New terminal", in the home directory.
 - "Terminal here" opens a new Terminal at a Checkout, and at a folder in the Explorer.
-- Statuses: open, at its prompt; open, a program runs (any program other than the shell of the Terminal, by the last pass of the Watcher); ended, with status 0; ended, with another status; ended by a signal; lost.
+- Statuses: open, at its prompt; open, a program runs (the process of the Terminal is not in the foreground of its terminal, `at_prompt` from the Core; no list of shells); closing; ended, with status 0; ended, with another status; ended by a signal; lost.
 
 ### Keys
 
@@ -77,6 +79,8 @@ As in GNOME Terminal and Zed, and the terminal panels of VS Code and JetBrains:
 - Ctrl+Shift+W closes the active Panel, in every View; Ctrl+W keeps doing so outside Terminal Views.
 - In a Terminal View, every key goes to the program, Ctrl+W, Ctrl+F and Alt+← and Alt+→ included, but Ctrl+Shift+W, Ctrl+Shift+C (copy) and Ctrl+Shift+V (paste); later Ctrl+Shift+F (find).
 - In a browser, a page receives neither Ctrl+W nor Ctrl+Shift+W (reserved by Chrome and Firefox); only the Desktop does.
+- The Desktop keeps one key for each of its commands, in every View: reload Ctrl+Shift+R, quit Ctrl+Shift+Q, developer tools Ctrl+Shift+I, full screen F11, zoom Ctrl+=, Ctrl+- and Ctrl+0; Ctrl+R, F5 and Ctrl+Q go to the page, e.g. to the reverse search of bash.
+- At the merge with the keymap of the file-view branch, these keys become its commands, and the keys of all branches are checked together.
 
 ### Mouse, clipboard and links
 
@@ -84,13 +88,16 @@ As in GNOME Terminal and Zed, and the terminal panels of VS Code and JetBrains:
 - In the Desktop, a selection is copied to the selection clipboard of Linux, and a middle click pastes it, as GNOME Terminal does; browsers cannot.
 - A right-click menu: copy, paste, select all, open link.
 - Ctrl+click opens links, plain URLs and those programs mark (OSC 8), in the browser of the user from the Desktop, in a new tab from a browser.
-- Programs may write to the clipboard (OSC 52), e.g. vim over SSH, but never read it: anything printed in a Terminal could read it otherwise.
-- In the Desktop, a file dropped onto a Terminal pastes its path, quoted.
+- Programs may write to the clipboard (OSC 52), e.g. vim over SSH, but never read it: anything printed in a Terminal could read it otherwise; only from the focused Terminal View.
+- Paste in the menu reads the clipboard; the Desktop allows `clipboard-read` for the page of its own Server.
+- A file dropped onto a Terminal pastes its path, quoted, from `text/uri-list`; paths from Chromium, which may give only the files, and uploads to other Machines are an idea for later.
 - The title a program sets (OSC 0 and 2) shows in the tooltip of the tab, below the name of the Terminal, which the tab keeps.
 
 ### Looks
 
-- The system `monospace` font; the background of the other Panels; a default palette of our own for the colours of programs, settings later.
+- Settings in `[gui.terminal]`: `size`, `font`, `font_weight`, `font_weight_bold`, `line_height`, `letter_spacing`, `cursor`, `cursor_blink`, `palette_light`, `palette_dark`, `foreground`, `background`, `cursor_colour`, `selection`, `bold_is_bright`, `minimum_contrast`; those of GNOME Terminal, as xterm.js takes them.
+  The size and font of code by default; the palette of GNOME Terminal for both themes; text, background, cursor and selection from the theme of the GUI unless set; `minimum_contrast` 1, colours as they are.
+  The colours follow when the theme switches.
 - xterm.js 6 with `@xterm/addon-fit`, `@xterm/addon-webgl` (its own DOM renderer as fallback), `@xterm/addon-unicode11`, `@xterm/addon-web-links` and `@xterm/addon-clipboard`.
 - A new family of Views, Terminals, in green.
 - Icons, from Lucide, updated to 1.77 for `square-chevrons-right`:
@@ -150,11 +157,19 @@ Decided with the user then:
 - [x] 5 The Terminals View, its family and its icons; its rows open the Terminal View with step 6.
 - [x] 6 The Terminal View: xterm.js, the stream client, ended, lost and gone, reconnecting, closing then killing, restoring with the Layout, queries dropped.
   Checked in headless Chromium against a scratch Daemon (`.agents/scratch/terminal-view/e2e/smoke.mjs`): keys, colours, line drawing, the size of the Panel, and after a reload the first screen from tmux, G1 line drawing and a wrapped line included.
-  Left to the user: a palette of our own for the colours of programs (xterm.js's default for now).
+  The palette: step 15.
 - [x] 7 Keys, the clipboard, the right-click menu, links and titles; Ctrl+Shift+W in every View.
 - [x] 8 In the Desktop: the selection clipboard and middle click, dropped files, links in the browser of the user.
   Links go by the guard of the Desktop as others do; the selection clipboard and middle click are xterm.js's own on Linux; files dropped paste their paths from `text/uri-list`. To try by hand in the Desktop: middle click, and dropping from Nautilus.
 - [x] 9 "Terminal here" at Checkouts and in the Explorer: in the menus of their rows.
+
+Decided with the user after step 9, each step by an agent, reviewed by another:
+- [ ] 10 Small ones: the Restore icon of Lucide (`rotate-ccw-square`); 503 where tmux is missing or does not answer; at most 500 connections (`limit_concurrency` of uvicorn); forgetting every 24 h; Ctrl+D closing the Panel; reconnecting at once; OSC 52 only from the focused View; `clipboard-read` in the Desktop; the colours following the theme; the scrollback from `terminals.history`, and no other constant in code that repeats a setting or should be one; dropped files in the ideas.
+- [ ] 11 The foreground process: `program_pid` in the State of Terminals, `program_pid` and `at_prompt` in the API; closing only at its prompt unless asked, in the Server, the GUI and the CLI; no list of shells.
+- [ ] 12 Closing: the status `closing`, processes left found by scope or by `HEPHAISTOS_TERMINAL`, checked each second while one closes; 5 s then Kill, decided in the Core; `terminal close` names `terminal kill`.
+- [ ] 13 One pane: the hooks refusing splits and new windows.
+- [ ] 14 The keys of the Desktop.
+- [ ] 15 `[gui.terminal]`, with the palette of GNOME Terminal.
 
 Each with tests; to test across them:
 - keys (e.g. Home, End) and colours reach programs as xterm.js sends them;
@@ -167,5 +182,8 @@ Checked in headless Chromium against a scratch Daemon (`.agents/scratch/terminal
 ## At the merge
 
 - `gui/package-lock.json` changes: the main checkout needs `uv run npm --prefix gui ci && uv run npm --prefix gui run fetch-electron` before a build.
+- The API: 0.39 if the file-view branch merges first, as it takes 0.38 too.
+- The keys: those of the Terminal View as commands of the keymap of the file-view branch; the keys of all branches checked together.
+- macOS in CI, a branch of its own: it checks finding processes by `HEPHAISTOS_TERMINAL` there.
 - The roadmap (on master): this step done; Terminals on other Machines moved into "Other Machines and Sync".
 - This plan is deleted, once its decisions are in the ADRs and design docs.
