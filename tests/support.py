@@ -242,6 +242,25 @@ def slow_scopes(directory: Path) -> Scopes:
     return Scopes(str(wrapper), dict(os.environ))
 
 
+#: A client of tmux that never answers, e.g. as its server is stopped, writing its process ID to
+#: the file `$PID` once it runs; with `$TRAP` set, it ignores SIGTERM as well.
+SILENT = (
+    'if [ -n "$TRAP" ]; then trap "" TERM; fi; echo $$ > "$PID.new"; mv "$PID.new" "$PID";'
+    " exec sleep 600"
+)
+
+
+def silent_client(pid_file: Path, *, ignoring_sigterm: bool = False) -> list[str]:
+    """A command that stands in for tmux in control mode and never answers (`SILENT`)."""
+    trap = "1" if ignoring_sigterm else ""
+    return ["env", f"PID={pid_file}", f"TRAP={trap}", "sh", "-c", SILENT, "sh"]
+
+
+def running(pid_file: Path) -> bool:
+    """Whether the child named in `pid_file` runs; one not reaped stays, a zombie."""
+    return Path(f"/proc/{pid_file.read_text().strip()}").exists()
+
+
 def kill_nothing(_: object, terminal_id: uuid.UUID, *, scoped: bool) -> None:
     """Stands in for `TmuxKeeper.kill_left` where nothing can be killed, e.g. a process of root."""
     del terminal_id, scoped

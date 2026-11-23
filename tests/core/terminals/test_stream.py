@@ -15,6 +15,7 @@ import termios
 import textwrap
 import uuid
 from collections.abc import Callable, Coroutine
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,7 @@ from hephaistos.core.terminals.keeper import (
     Dropped,
     Ended,
     Event,
+    KeeperError,
     NoSuchSessionError,
     Output,
     Resized,
@@ -35,7 +37,7 @@ from hephaistos.core.terminals.keeper import (
     Stream,
 )
 from hephaistos.core.terminals.tmux import TmuxKeeper
-from support import eventually
+from support import eventually, running, silent_client
 
 pytestmark = pytest.mark.tmux
 
@@ -950,6 +952,84 @@ def test_a_cancelled_close_still_detaches(keeper: TmuxKeeper, tmp_path: Path, af
 
     assert run(scenario())
     assert keeper.session("t").attached == 0
+
+
+def silent_stream(tmp_path: Path, *, ignoring_sigterm: bool = False) -> tmux_stream.TmuxStream:
+    """A stream whose client never answers; its process ID is in `tmp_path / "pid"` once it runs."""
+    session = Session(
+        key="$0",
+        terminal_id=uuid.uuid4(),
+        id_text="",
+        name="silent",
+        directory=tmp_path,
+        current_directory=None,
+        program="",
+        pid=None,
+        attached=0,
+        created_at=datetime.now(UTC),
+        active_at=datetime.now(UTC),
+        panes=1,
+    )
+    command = silent_client(tmp_path / "pid", ignoring_sigterm=ignoring_sigterm)
+    return tmux_stream.TmuxStream(command, (3, 4), session, SIZE)
+
+
+@pytest.mark.parametrize("ignoring_sigterm", [False, True], ids=["plain", "ignoring SIGTERM"])
+def test_a_client_that_never_shows_the_first_screen_is_given_up_on(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ignoring_sigterm: bool,  # noqa: FBT001
+) -> None:
+    """After `FIRST_TIMEOUT`, and ended within `CLOSE_TIMEOUT` of each of the end of its input,
+    SIGTERM and SIGKILL, which it cannot ignore; so nothing of it stays."""
+    monkeypatch.setattr(tmux_stream, "FIRST_TIMEOUT", 0.5)
+    monkeypatch.setattr(tmux_stream, "CLOSE_TIMEOUT", 0.3)
+    stream = silent_stream(tmp_path, ignoring_sigterm=ignoring_sigterm)
+
+    async def scenario() -> float:
+        start = asyncio.get_running_loop().time()
+        with pytest.raises(KeeperError, match=r"^tmux did not show terminal silent within 0.5 s$"):
+            await stream.__aenter__()
+        return asyncio.get_running_loop().time() - start
+
+    took = run(scenario())
+    assert took < 0.5 + 3 * 0.3 + 1.0
+    assert stream.detached
+    assert not running(tmp_path / "pid")
+
+
+def test_a_client_that_leaves_before_the_first_screen_leaves_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cancelled while it waits, e.g. as its WebSocket closed: it ends the client first."""
+    monkeypatch.setattr(tmux_stream, "CLOSE_TIMEOUT", 0.3)
+    stream = silent_stream(tmp_path)
+
+    async def scenario() -> None:
+        entering = asyncio.create_task(stream.__aenter__())
+        await asyncio.to_thread(eventually, (tmp_path / "pid").exists)
+        entering.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await entering
+
+    run(scenario())
+    assert stream.detached
+    assert not running(tmp_path / "pid")
+
+
+def test_a_client_killed_leaves_the_terminal_running(keeper: TmuxKeeper, tmp_path: Path) -> None:
+    """As closing does, where the client ignores the end of its input and SIGTERM: a client of
+    tmux that ends detaches, whatever ends it."""
+    session = new(keeper, tmp_path, ["sleep", "600"])
+
+    async def scenario() -> None:
+        async with keeper.stream(session, SIZE):
+            pid = int(tmux(keeper, "list-clients", "-t", "=t", "-F", "#{client_pid}"))
+            os.kill(pid, signal.SIGKILL)
+            eventually(lambda: keeper.session("t").attached == 0)
+
+    run(scenario())
+    assert keeper.session("t").ending is None
 
 
 def test_closing_twice_at_once_both_wait_for_the_end(keeper: TmuxKeeper, tmp_path: Path) -> None:

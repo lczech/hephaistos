@@ -26,6 +26,7 @@ from hephaistos.core.terminals.keeper import (
     Ended,
     Ending,
     Event,
+    KeeperError,
     NoSuchSessionError,
     Output,
     Resized,
@@ -56,9 +57,14 @@ PADDED_BEFORE = (3, 3)
 #: The name of the subscription of a client (`refresh-client -B`) by which tmux tells it how the
 #: program of its pane ended.
 SUBSCRIPTION = "hephaistos-ended"
-#: Seconds that closing waits for the client to end, then for its reader, and that a command run
-#: beside the client may take; past them it gives up on it.
+#: Seconds that closing waits for the client to end, after SIGTERM and after SIGKILL as well,
+#: then for its reader, and that a command run beside the client may take; past them it gives
+#: up on it.
 CLOSE_TIMEOUT = 5.0
+#: Seconds the first Screen may take: tmux 3.4 captures 100000 lines of history in about a second
+#: (`terminals.history` is 10000 by default), so a client still silent after ten times that
+#: hangs, e.g. as its server is stopped, and the stream gives up on it.
+FIRST_TIMEOUT = 10.0
 #: Bytes read from the client at most at once: what a pipe holds by default on Linux
 #: (`man 7 pipe`), so that one read takes a full pipe.
 READ_SIZE = 1 << 16
@@ -769,7 +775,11 @@ class TmuxStream:
         self._first: asyncio.Future[None] | None = None
 
     async def __aenter__(self) -> Self:
-        """Attaches, gives the size, and waits for the first Screen; see `Keeper.stream`."""
+        """Attaches, gives the size, and waits for the first Screen; see `Keeper.stream`.
+
+        Up to `FIRST_TIMEOUT`, past which it raises KeeperError. Cancelled or failing, it
+        detaches first.
+        """
         if not re.fullmatch(r"\$\d+", self.session.key):
             raise NoSuchSessionError(f"tmux session key {self.session.key!r} is not one")
         env = {
@@ -786,7 +796,13 @@ class TmuxStream:
         self._send(f"refresh-client -C {columns}x{rows}", warn=True)
         self._capture(first=True)
         try:
-            await self._first
+            async with asyncio.timeout(FIRST_TIMEOUT):
+                await self._first
+        except TimeoutError:
+            await self.close()
+            raise KeeperError(
+                f"tmux did not show terminal {self.session.name} within {FIRST_TIMEOUT:g} s"
+            ) from None
         except BaseException:
             await self.close()
             raise
@@ -1020,13 +1036,25 @@ class TmuxStream:
         await asyncio.shield(self._closing)
 
     async def _close(self, process: asyncio.subprocess.Process) -> None:
+        """Ends the client by the end of its input, else SIGTERM, else SIGKILL.
+
+        Each is given `CLOSE_TIMEOUT`. The client is ours, so killing it detaches it, as any
+        client of tmux that ends: its session runs on.
+        """
         if process.stdin and not process.stdin.is_closing():
             process.stdin.close()
-        try:
-            await asyncio.wait_for(process.wait(), CLOSE_TIMEOUT)
-        except TimeoutError:
-            process.terminate()
-            await process.wait()
+        ends = (("", None), ("SIGTERM", process.terminate), ("SIGKILL", process.kill))
+        for name, end in ends:
+            if end is not None:
+                terminal = self.session.name
+                log.warning("the client of terminal %s did not end; sending %s", terminal, name)
+                with contextlib.suppress(ProcessLookupError):  # it ended meanwhile
+                    end()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(process.wait(), CLOSE_TIMEOUT)
+                break
+        else:
+            log.warning("the client of terminal %s did not end on SIGKILL", self.session.name)
         if self._reader:
             try:
                 await asyncio.wait_for(self._reader, CLOSE_TIMEOUT)
