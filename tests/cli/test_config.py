@@ -92,9 +92,10 @@ def test_show(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ("gui.diff.max_files", "1000", "default"),
     ]
     keys = max(len(key) for key, _, _ in rows)
-    width = max(len(value) for _, value, _ in rows)
+    width = max(len(source) for _, _, source in rows)
+    # The source before the value, so that only a long value, e.g. a palette, runs long.
     assert result.stdout.splitlines()[: len(rows) + 2] == [
-        *(f"{key:<{keys}}  {value:<{width}}  {source}" for key, value, source in rows),
+        *(f"{key:<{keys}}  {source:<{width}}  {value}" for key, value, source in rows),
         "",
         f"Host: {HOST}",
     ]
@@ -118,8 +119,8 @@ def test_show(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_show_a_section_or_one_setting() -> None:
     lines = runner.invoke(app, ["config", "show", "git"]).stdout.splitlines()
     assert lines[:4] == [
-        "git.timeout             30.0  default",
-        "git.write_commit_graph  true  default",
+        "git.timeout             default  30.0",
+        "git.write_commit_graph  default  true",
         "",
         f"Host: {HOST}",
     ]
@@ -148,8 +149,8 @@ def test_show_leaves_out_what_is_broken(directory: Path, monkeypatch: pytest.Mon
     result = runner.invoke(app, ["config", "show"])
     assert result.exit_code == 1
     lines = result.stdout.splitlines()
-    assert ["git.timeout", "60.0", "config.toml"] in [line.split() for line in lines]
-    assert ["scan.depth", "3", "default"] in [line.split() for line in lines]
+    assert ["git.timeout", "config.toml", "60.0"] in [line.split() for line in lines]
+    assert ["scan.depth", "default", "3"] in [line.split() for line in lines]
     assert any(line.split() == [short_path(broken), "broken"] for line in lines)
     assert any(line.split() == ["HEPHAISTOS_SCAN_DEPTH", "broken"] for line in lines)
     assert result.stderr.splitlines() == [

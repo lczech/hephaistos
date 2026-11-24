@@ -187,7 +187,7 @@ An unexpected error's message names `log show --pid`.
 
 ## config
 
-`config show` shows each setting, its value, and where that comes from: `default`, a file, or a variable.
+`config show` shows each setting, where its value comes from, `default`, a file, or a variable, and the value, last, so that only a long one, e.g. a palette, runs long.
 Then it shows each source in the order it applies: files by full path, as read, broken or not found.
 It also shows files for other hosts, as unused here, and unknown `HEPHAISTOS_*` variables, each with the variable of the closest setting.
 Ours that are not settings are known: `HEPHAISTOS_HOME`, and `HEPHAISTOS_TERMINAL`, which a Terminal sets for its programs.

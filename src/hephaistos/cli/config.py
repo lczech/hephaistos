@@ -81,7 +81,7 @@ def show(
     else:
         print_rows(
             [
-                (k, config.setting_text(loaded.values[k]), _source_text(loaded.sources[k]))
+                (k, _source_text(loaded.sources[k]), config.setting_text(loaded.values[k]))
                 for k in keys
             ]
         )
