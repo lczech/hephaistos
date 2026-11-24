@@ -61,9 +61,10 @@ SUBSCRIPTION = "hephaistos-ended"
 #: then for its reader, and that a command run beside the client may take; past them it gives
 #: up on it.
 CLOSE_TIMEOUT = 5.0
-#: Seconds the first Screen may take: tmux 3.4 captures 100000 lines of history in about a second
-#: (`terminals.history` is 10000 by default), so a client still silent after ten times that
-#: hangs, e.g. as its server is stopped, and the stream gives up on it.
+#: Seconds the first Screen may take: it captures the history twice, as it is and joined, which
+#: for 100000 lines of colours took tmux 3.4 about 1.1 s and 0.8 s (`terminals.history` is 10000
+#: by default); a client still silent after that hangs, e.g. as its server is stopped, and the
+#: stream gives up on it.
 FIRST_TIMEOUT = 10.0
 #: Bytes read from the client at most at once: what a pipe holds by default on Linux
 #: (`man 7 pipe`), so that one read takes a full pipe.

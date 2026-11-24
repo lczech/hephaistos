@@ -54,7 +54,7 @@ A family of its own, in green, beside the Views of this Machine.
 Its status filter is its `status` parameter: at its prompt, a program is running, closing, ended, ended with another status, ended by a signal, lost.
 An open Terminal is at its prompt as the Core last observed it (`at_prompt`): its shell in the foreground of its terminal; otherwise its program runs, e.g. vim, a shell started in it, or the command of a command Terminal.
 Its bar makes a new Terminal, in the home directory.
-A row's menu renames it, in a dialog that stays with why a name is refused; restores a lost one; and closes it only at its prompt, as the Core finds it right then: where a program runs, the Server refuses with 409, naming it, and a dialog asks with its message ("vim is running in api; closing ends it."), "Close terminal" closing it then.
+The menu of a row renames it, in a dialog that stays with why a name is refused; restores a lost one; and closes it only at its prompt, as the Core finds it right then: where a program runs, the Server refuses with 409, naming it, and a dialog asks with its message ("vim is running in api; closing ends it."), "Close terminal" closing it then.
 What ignores SIGHUP keeps it closing, as the Core says ([terminals](../core/terminals.md#observing)), with no timer of the GUI: "closing…" for `terminals.kill_after_seconds`, without actions, then the programs the Core names ("python3 is still running"), the row marked as a warning, and its menu offers only Kill; it goes once nothing of it is left, as live hints tell.
 Of one whose session went otherwise, with its tmux server, lost or ended, or by itself, ended, e.g. a shell that exited leaving a job started with `nohup`, the programs left of it show at once, as the Core names them so: "lost; python3 is still running", "ended; make is still running", "ended with status 2; sleep is still running".
 Such a row is in the tone of open ones, not dimmed, nor a warning, which only a close asked of hephaistos earns, past its grace; its menu offers Kill instead of Close, which kills them, then removes it.
@@ -63,7 +63,7 @@ A row opens its Terminal View.
 
 ## Terminal
 
-The Terminal View shows a Terminal by its ID (`terminal?id=…`) in xterm.js, from its stream ([Server](../daemon/server.md#terminals)), with WebGL where it can, else xterm.js's own renderer, Unicode 11's widths, and as many rows above the screen as tmux keeps of the pane, as each Screen says, and a tenth more, as tmux drops a tenth of a full history at once (`scrollbackFor`), set before the Screen is written: xterm.js would else cut it to its own 1000.
+The Terminal View shows a Terminal by its ID (`terminal?id=…`) in xterm.js, from its stream ([Server](../daemon/server.md#terminals)), with WebGL where it can, else the DOM renderer of xterm.js, the widths of Unicode 11, and as many rows above the screen as tmux keeps of the pane, as each Screen says, and a tenth more, as tmux drops a tenth of a full history at once (`scrollbackFor`), set before the Screen is written: xterm.js would else cut it to its own 1000.
 So it connects at once, without waiting for the settings.
 It sends the size of its Panel, and keeps the size of the pane, which the output was written for.
 A Screen resets it, then shows all again.
@@ -80,7 +80,7 @@ Closing its Panel only detaches.
 Its bar closes its Terminal, as a row of the Terminals View does, asking where the Core finds a program running.
 One closing has no screen, which went with its session: the View says what the Core says, "closing…", then "python3 is still running", its bar offering Kill then, and once it is gone, that it is closed.
 One lost, or ended with its last screen gone, with programs of it left, says what is left too ("This terminal is lost: …; python3 is still running."), and one that closed by itself that it is closed ("This terminal is closed; make is still running."), its bar offering Kill; once its row is gone, e.g. killed, it says that it is closed, as the Server does.
-Every key goes to the program, Ctrl+W, Ctrl+F and Alt+← and Alt+→ included, but Ctrl+Shift+W, which closes the Panel, Ctrl+Shift+C, which copies the selection, and Ctrl+Shift+V, which pastes, by the browser's own paste.
+Every key goes to the program, Ctrl+W, Ctrl+F and Alt+← and Alt+→ included, but Ctrl+Shift+W, which closes the Panel, Ctrl+Shift+C, which copies the selection, and Ctrl+Shift+V, which pastes, as the browser itself pastes.
 A double click selects a word, a triple click a line, and Shift selects also where a program takes the mouse, e.g. htop, as xterm.js does.
 The right-click menu copies, pastes, selects all, and opens the link clicked on.
 Ctrl+click opens links in a new tab: plain URLs, and those programs mark (OSC 8), http and https only.
@@ -91,7 +91,7 @@ Files dropped onto it, e.g. from the file manager, paste their paths, quoted whe
 Programs write only to the clipboard (OSC 52 `c`), not to the selection clipboard; the target of a link they mark shows while pointed at.
 An action that fails says so a while, as the notices of the page do.
 In the Desktop, links open in the browser of the user, as other links of the page do; on Linux, a selection goes to the selection clipboard and a middle click pastes it, as xterm.js does there with Chromium.
-The menu's Paste reads the clipboard, which browsers ask the user for once, and the Desktop allows for the page of its Server; where it is refused, the menu says to use Ctrl+Shift+V.
+Paste in the menu reads the clipboard, which browsers ask the user for once, and the Desktop allows for the page of its Server; where it is refused, the menu says to use Ctrl+Shift+V.
 Opening the GUI restores the lost Terminals of its saved Layout, and only those, once the Terminals are known, once a page, whether their Views were shown yet or not (`views/terminal/restoring.ts`, which `useLayoutRestored` in `views/index.ts` tells of the Views the Workbench restored); its View then shows it, as the Terminals say it is open again.
 The Core decides which are lost, as its restore observes first: the Terminals listed are as last observed, maybe a while ago, so the GUI asks to restore each of these listed open or lost, and the Core restores only those it finds lost, leaving those open as they are.
 One ended or closing stays so, so it is not asked for.
@@ -166,7 +166,7 @@ Changes links to it at its bar's end.
 A diff is filled in with the file's two versions, asked for after its patch.
 So it says how many lines it leaves out up to the file's end, and its collapsed lines expand.
 It is rendered by `@pierre/diffs`, pinned, imported only by `components/diff/` and loaded once a diff shows.
-Shiki highlights it with the themes `gui.code.theme_light` and `gui.code.theme_dark` name, on the page's background, in Web Workers.
+Shiki highlights it with the themes `gui.code.theme_light` and `gui.code.theme_dark` name, on the background of the page, in Web Workers.
 A diff shows as plain text until its colours come.
 Its header is ours, as the file's row in Changes shows it, and stays in view below the View's bar while its diff does.
 Separators show as quiet gaps between two lines, not the renderer's bars, so that where a file starts stands out.

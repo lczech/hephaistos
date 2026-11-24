@@ -62,11 +62,12 @@ class Scopes:
         """Stops the active scopes named as `pattern` (a glob) that hold no process; their names.
 
         One `systemctl show` lists the units in memory that match, as systemctl(1) expands a
-        pattern, so that no layout of the cgroups of systemd is assumed, which it calls no API of
-        it; each in a block of its own, the blocks separated by a blank line, as systemctl prints
-        them (systemd 255), the man page saying nothing of it. A scope holds none where its
-        `TasksCurrent`, which the pids controller counts, is 0 (`_empty`). Best effort: what fails
-        is logged. A scope that is still starting, empty for a moment, is spared.
+        pattern, so that no layout of the cgroups of systemd is assumed, which systemd does not
+        count as part of its API; each in a block of its own, the blocks separated by a blank
+        line, as systemctl prints them (systemd 255), the man page saying nothing of it. A scope
+        holds none where its `TasksCurrent`, which the pids controller counts, is 0 (`_empty`).
+        Best effort: what fails is logged. A scope that is still starting, empty for a moment, is
+        spared.
         """
         shown = _systemctl(
             self.systemctl,

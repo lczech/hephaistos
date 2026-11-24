@@ -1,6 +1,7 @@
 // Whether the GUI is light or dark, decided in one place: the setting `gui.theme`, `system`
-// following the system's as it changes. The page says it as `data-theme` on its root, which
-// theme.css's colours and the browser's own controls follow; diffs ask `useColorScheme`.
+// following the scheme of the system as it changes. The page says it as `data-theme` on its
+// root, which the colours of theme.css and the controls of the browser follow; diffs ask
+// `useColorScheme`.
 
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import { useSetting } from "./api/queries";
@@ -9,7 +10,7 @@ export type ColorScheme = "light" | "dark";
 
 const DARK = "(prefers-color-scheme: dark)";
 
-/** The system's scheme now: light where it cannot say, e.g. in tests. */
+/** The scheme of the system now: light where it cannot say, e.g. in tests. */
 export function systemScheme(): ColorScheme {
   return globalThis.matchMedia?.(DARK).matches ? "dark" : "light";
 }
@@ -20,18 +21,21 @@ function onSystemChange(changed: () => void): () => void {
   return () => query?.removeEventListener("change", changed);
 }
 
-/** The scheme a `gui.theme` value chooses: its own, else the system's (`system`, or unknown yet). */
+/** The scheme a `gui.theme` value chooses: its own, else that of the system (`system`, unknown). */
 export function schemeOf(chosen: unknown, system: ColorScheme): ColorScheme {
   return chosen === "light" || chosen === "dark" ? chosen : system;
 }
 
-/** The scheme in effect, as the setting chooses it, the system's followed as it changes. */
+/** The scheme in effect, as the setting chooses it, that of the system followed as it changes. */
 export function useColorScheme(): ColorScheme {
   const system = useSyncExternalStore(onSystemChange, systemScheme);
   return schemeOf(useSetting("gui.theme"), system);
 }
 
-/** Says a scheme on the page's root, for theme.css; the system's before the first render. */
+/**
+ * Says a scheme on the root of the page, for theme.css; that of the system before the first
+ * render.
+ */
 export function showScheme(scheme: ColorScheme = systemScheme()): void {
   document.documentElement.dataset.theme = scheme;
   showThemeColour();

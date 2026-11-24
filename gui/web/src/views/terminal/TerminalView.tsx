@@ -260,7 +260,7 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
       webgl.onContextLoss(() => webgl.dispose()); // e.g. after a suspend: the DOM renderer then
       terminal.loadAddon(webgl);
     } catch {
-      // Without WebGL, e.g. in a VM: xterm.js's own DOM renderer.
+      // Without WebGL, e.g. in a VM: the DOM renderer of xterm.js.
     }
     // Programs may write to the clipboard (OSC 52) while this View has focus, else nothing, and
     // never read it: before dropQueries, whose handler, registered last, takes the queries first.

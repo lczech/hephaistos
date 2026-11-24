@@ -136,7 +136,7 @@ A stream of one that closed by itself says it is `closed`, as the Terminals say 
 
 `/api/terminals/{id}/stream` is a WebSocket per Terminal View, which shows the Terminal until either side closes ([streaming](../core/terminals.md#streaming)).
 It is admitted as a live connection is, its first message giving the size of the View besides the token, else it closes with 1008; a renewed token closes it within a second, as it does live connections.
-It receives and checks the token from the start, also while the stream starts, so that a View that leaves, or a renewed token, ends the stream before its first Screen; what the View sends meanwhile, e.g. its colours, is held, up to 64 messages, and passed to the stream once it started, in order.
+It receives and checks the token from the start, also while the stream starts, so that a View that leaves, or a renewed token, ends the stream before its first Screen; what the View sends meanwhile, e.g. its colours, is held and passed to the stream once it started, in order; past 64 messages, the Server reads no more until then, so that nothing is dropped.
 A first Screen that does not come within the time the stream gives it closes the connection with 1011 ([streaming](../core/terminals.md#streaming)).
 The View sends keys as binary messages, and its size, its colours and acknowledgements as JSON; the Server sends output as binary messages, a Screen as JSON with its size and the history limit of its pane (`history`) followed by its bytes in one binary message, and new sizes, output dropped and the end of the program as JSON.
 A Terminal with nothing to show says why, then closes: `closed`, `lost` (to restore first), or `screen`, ended with its last screen gone.

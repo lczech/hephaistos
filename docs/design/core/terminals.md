@@ -185,7 +185,7 @@ A program that ends, its pane kept, is told by a subscription to the window of t
 It reads the pane by its ID among those of the window (`#{P:…}`), as a subscription to a window reads its active pane, e.g. one split off by hand.
 The events end once the session is gone, e.g. its shell exited or it was killed, or its server: tmux then detaches the client (`%exit`), never switching it to another session.
 They end too once the pane is, e.g. killed by hand beside another split off, so that a new stream shows the session again, and once the stream fails to read what tmux sent, which detaches it.
-A stream gives up on a first Screen that has not come within 10 s (`FIRST_TIMEOUT`), e.g. as its server is stopped: tmux 3.4 captures 100000 lines of history in about a second, and `terminals.history` is 10000 by default; it detaches first, as it does when cancelled while it waits.
+A stream gives up on a first Screen that has not come within 10 s (`FIRST_TIMEOUT`), e.g. as its server is stopped: the Screen captures the history twice, as it is and joined, which for 100000 lines of colours took tmux 3.4 about 1.1 s and 0.8 s, and `terminals.history` is 10000 by default; it detaches first, as it does when cancelled while it waits.
 Closing ends the client by the end of its input, then by SIGTERM, then by SIGKILL, each after 5 s (`CLOSE_TIMEOUT`), so that a client that hangs never holds the Daemon; the client is ours, so killing it detaches it, as any client of tmux that ends, and its session runs on.
 
 ### Versions
