@@ -104,13 +104,14 @@ def test_install_start_stop_uninstall(
         f"The daemon is running (pid {first})",
     ]
 
-    monkeypatch.setenv("XDG_DATA_HOME", "/elsewhere")
+    elsewhere = tmp_path / "elsewhere"
+    monkeypatch.setenv("XDG_DATA_HOME", str(elsewhere))
     assert run("install", "--yes") == 0  # another installation, as the next test shows
     second = _pid(paths)
     assert second != first
     assert capsys.readouterr().out.splitlines()[:3] == [
         f"Updated {UNIT}:",
-        '  + Environment="XDG_DATA_HOME=/elsewhere"',
+        f'  + Environment="XDG_DATA_HOME={elsewhere}"',
         f"Restarted the daemon (pid {second})",
     ]
 
@@ -346,13 +347,16 @@ def test_another_daemon_beside_the_units_is_not_under_systemd(
 
 @pytest.mark.usefixtures("repo")
 def test_status_warns_about_its_unit(
-    systemd: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    systemd: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert run_cli(monkeypatch, "daemon", "install", program=str(systemd)) == 0
     assert run_cli(monkeypatch, "daemon", "stop", program=str(systemd)) == 0
     text = unit.unit_file().read_text().replace(str(systemd), "/gone/hephaistos")
     unit.unit_file().write_text(text)
-    monkeypatch.setenv("XDG_STATE_HOME", "/s")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "s"))
     capsys.readouterr()
     assert run_cli(monkeypatch, "daemon", "status", program=str(systemd)) == 3
     assert capsys.readouterr().err.splitlines() == [
@@ -362,7 +366,8 @@ def test_status_warns_about_its_unit(
         ),
         (
             "warning: unit: it uses other directories than this shell"
-            " (XDG_STATE_HOME: not set in the unit, /s in this shell); `hephaistos daemon install`"
+            f" (XDG_STATE_HOME: not set in the unit, {tmp_path / 's'} in this shell);"
+            " `hephaistos daemon install`"
         ),
     ]
 

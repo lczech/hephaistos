@@ -10,19 +10,25 @@ from typing import NoReturn
 
 import pytest
 
-from hephaistos.core.utils.paths import DATABASE_NAME, HOME_VARIABLE, Paths
+from hephaistos.core.utils.paths import DATABASE_NAME, HOME_VARIABLE, PATH_VARIABLES, Paths
 from hephaistos.daemon import unit
 from hephaistos.desktop import entry
 
-#: The variables that lead to the files of the user.
+#: The variables that lead to the files of the user, which each test sets.
 HOMES = ("HOME", HOME_VARIABLE)
+#: Those that lead there where set to an absolute path; else the Core takes those under HOME.
+XDG = PATH_VARIABLES[1:]
 DATABASE = "the database"
+LAUNCHER = "the launcher entry"
 
 
 def homes(env: Mapping[str, str]) -> dict[str, str | None]:
-    """The values of HOMES in `env`, and the database the Core would use with it."""
+    """The values of HOMES and XDG in `env`, and the database and launcher entry that the Core
+    would use with it."""
     found: dict[str, str | None] = {name: env.get(name) for name in HOMES}
+    found |= {name: value for name in XDG if (value := env.get(name)) and Path(value).is_absolute()}
     found[DATABASE] = str(Paths.from_environment(env).database)
+    found[LAUNCHER] = str(entry.Files.from_environment(env).entry)
     return found
 
 
@@ -30,27 +36,41 @@ def homes(env: Mapping[str, str]) -> dict[str, str | None]:
 REAL = {name: Path(value).resolve() for name, value in homes(os.environ).items() if value}
 
 
-def check_homes(base: Path, env: Mapping[str, str] = os.environ) -> None:
-    """Fails the test unless HOME, HEPHAISTOS_HOME and the database are in `base`, the temporary
-    folder of pytest, and none is the real one.
+def unguarded(base: Path, env: Mapping[str, str] = os.environ) -> list[str]:
+    """Why `env` may lead a test to the real files: unless HOME, HEPHAISTOS_HOME, the XDG
+    folders set, the database and the launcher entry are in `base`, the temporary folder of
+    pytest, and none is the real one.
 
     A relative path counts from the current directory; where that is gone, it leads nowhere.
     """
+    found: list[str] = []
     for name, value in homes(env).items():
         if value is None:
-            pytest.fail(f"{name} is not set: a test could reach the real files", pytrace=False)
+            found.append(f"{name} is not set: a test could reach the real files")
+            continue
         try:
             path = Path(value).resolve()
         except FileNotFoundError:  # relative, in a current directory that is gone
             continue
         if path == REAL.get(name):
-            pytest.fail(f"{name} is {value}, the real one", pytrace=False)
-        if not path.is_relative_to(base):
-            pytest.fail(
+            found.append(f"{name} is {value}, the real one")
+        elif not path.is_relative_to(base):
+            found.append(
                 f"{name} is {value}, not in {base}, the temporary folder of pytest:"
-                " a test could reach the real files",
-                pytrace=False,
+                " a test could reach the real files"
             )
+    return found
+
+
+#: The tools of the user that the tests reach in a stand-in that fails: their services.
+FAILING = ("systemctl", "loginctl")
+
+
+def failing_tools() -> Path:
+    """The folder of the FAILING stand-ins, first on PATH in each test (`guarded`)."""
+    found = Path(os.environ["PATH"].split(os.pathsep)[0])
+    assert all((found / name).exists() for name in FAILING)
+    return found
 
 
 @dataclass(frozen=True)

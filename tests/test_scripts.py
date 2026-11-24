@@ -1,11 +1,13 @@
 """The development scripts under scripts/, run as a developer runs them, on throwaway checkouts."""
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
+import guards
 from support import ROOT, create, git
 
 
@@ -19,9 +21,17 @@ def worktree_with_scripts(tmp_path: Path, name: str) -> Path:
 
 
 def worktree_gui(worktree: Path, root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Runs the script in the environment of the test, as the guards made it, with the system
+    tools alone on its PATH, so that it finds no uv or hephaistos of the user; but first the
+    failing systemctl and loginctl of the guards."""
     return subprocess.run(
         ["sh", str(worktree / "scripts" / "worktree_gui.sh"), *args],
-        env={"PATH": "/usr/bin:/bin", "HOME": str(root.parent), "WORKTREE_GUI_ROOT": str(root)},
+        env={
+            **os.environ,
+            "PATH": os.pathsep.join([str(guards.failing_tools()), "/usr/bin", "/bin"]),
+            "HOME": str(root.parent),
+            "WORKTREE_GUI_ROOT": str(root),
+        },
         capture_output=True,
         text=True,
         check=False,

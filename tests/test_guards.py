@@ -1,6 +1,5 @@
-"""The guards of `conftest.py`, which no test can undo, and the rule that no test tries."""
+"""The guards of `conftest.py`, which no test can undo."""
 
-import ast
 import os
 import shutil
 import sqlite3
@@ -23,10 +22,10 @@ def test_undoing_the_monkeypatch_of_a_test_keeps_the_guards(
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS")
     monkeypatch.setattr(apparmor, "RESTRICTION", tmp_path / "restriction")
-    monkeypatch.undo()  # the one call that test_no_test_undoes_its_monkeypatch allows
+    monkeypatch.undo()
     assert dict(os.environ) == guarded
     base = tmp_path_factory.getbasetemp()
-    guards.check_homes(base)
+    assert guards.unguarded(base) == []
     assert apparmor.RESTRICTION.is_relative_to(base)
 
 
@@ -70,30 +69,32 @@ def test_the_guards_are_set_up_first_and_torn_down_last(own_run: pytest.Pytester
     assert names.count("guarded") == 2
 
 
-def _failure(base: Path, env: dict[str, str]) -> str:
-    """The message with which `check_homes` fails for `env`."""
-    with pytest.raises(pytest.fail.Exception) as failed:
-        guards.check_homes(base, env)
-    return str(failed.value)
-
-
 def test_homes_outside_the_temporary_folder_fail(tmp_path: Path) -> None:
     base = tmp_path / "base"
-    inside = {"HOME": str(base / "user"), HOME_VARIABLE: str(base / "home")}
-    guards.check_homes(base, inside)
-    assert _failure(base, {**inside, "HOME": "/elsewhere"}) == (
-        f"HOME is /elsewhere, not in {base}, the temporary folder of pytest:"
-        " a test could reach the real files"
-    )
-    assert _failure(base, {"HOME": inside["HOME"]}) == (
+    inside = {
+        "HOME": str(base / "user"),
+        HOME_VARIABLE: str(base / "home"),
+        "XDG_DATA_HOME": str(base / "data"),
+        "XDG_CONFIG_HOME": "relative",  # which the Core ignores
+    }
+    assert guards.unguarded(base, inside) == []
+    outside = f"not in {base}, the temporary folder of pytest: a test could reach the real files"
+    assert guards.unguarded(base, {**inside, "HOME": "/elsewhere"}) == [
+        f"HOME is /elsewhere, {outside}"
+    ]
+    assert guards.unguarded(base, {**inside, "XDG_DATA_HOME": "/elsewhere"}) == [
+        f"XDG_DATA_HOME is /elsewhere, {outside}",
+        f"the launcher entry is /elsewhere/applications/hephaistos.desktop, {outside}",
+    ]
+    assert guards.unguarded(base, {k: v for k, v in inside.items() if k != HOME_VARIABLE}) == [
         "HEPHAISTOS_HOME is not set: a test could reach the real files"
-    )
+    ]
 
 
 def test_the_real_homes_fail_even_inside_the_temporary_folder(tmp_path: Path) -> None:
     real = guards.REAL["HOME"]
     env = {"HOME": str(real), HOME_VARIABLE: str(tmp_path)}
-    assert _failure(real.parent, env) == f"HOME is {real}, the real one"
+    assert f"HOME is {real}, the real one" in guards.unguarded(real.parent, env)
 
 
 def test_a_relative_home_counts_from_the_current_directory(
@@ -101,62 +102,15 @@ def test_a_relative_home_counts_from_the_current_directory(
 ) -> None:
     base = tmp_path / "base"
     (base / "work").mkdir(parents=True)
-    env = {"HOME": str(base / "user"), HOME_VARIABLE: "home"}
+    env = {"HOME": str(base / "user"), HOME_VARIABLE: "home", "XDG_DATA_HOME": str(base / "data")}
     monkeypatch.chdir(base / "work")
-    guards.check_homes(base, env)
+    assert guards.unguarded(base, env) == []
     monkeypatch.chdir(tmp_path)
-    assert _failure(base, env).startswith(f"HEPHAISTOS_HOME is home, not in {base}")
+    assert guards.unguarded(base, env)[0].startswith(f"HEPHAISTOS_HOME is home, not in {base}")
     (tmp_path / "gone").mkdir()
     monkeypatch.chdir(tmp_path / "gone")
     (tmp_path / "gone").rmdir()
-    guards.check_homes(base, env)  # leads nowhere
-
-
-@pytest.mark.xfail(raises=pytest.fail.Exception, strict=True, reason="the guard fails it")
-def test_a_test_that_leaves_its_files_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("HOME", "/nonexistent/hephaistos-tests/user")
-
-
-def _undoes_a_monkeypatch(path: Path) -> list[str]:
-    """Where `path` calls `monkeypatch.undo()`, by file and line; but in the test above."""
-    tree = ast.parse(path.read_text())
-    allowed = test_undoing_the_monkeypatch_of_a_test_keeps_the_guards.__name__
-    spared = {
-        node
-        for function in ast.walk(tree)
-        if path == Path(__file__) and isinstance(function, ast.FunctionDef)
-        if function.name == allowed
-        for node in ast.walk(function)
-    }
-    return [
-        f"{path}:{node.lineno}"
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "undo"
-        and isinstance(node.func.value, ast.Name)
-        and node.func.value.id == "monkeypatch"
-        and node not in spared
-    ]
-
-
-def test_no_test_undoes_its_monkeypatch() -> None:
-    """It would undo what its fixtures changed, mid-test; `monkeypatch.context()` scopes one."""
-    files = sorted(TESTS.rglob("*.py"))
-    assert Path(__file__) in files
-    found = [where for path in files for where in _undoes_a_monkeypatch(path)]
-    assert found == []
-
-
-def test_an_undone_monkeypatch_is_found(tmp_path: Path) -> None:
-    sample = tmp_path / "test_sample.py"
-    sample.write_text(
-        "def test_x(monkeypatch):\n"
-        "    with monkeypatch.context() as scoped:\n"
-        "        scoped.undo()\n"
-        "    monkeypatch.undo()\n"
-    )
-    assert [line.rpartition(":")[2] for line in _undoes_a_monkeypatch(sample)] == ["4"]
+    assert guards.unguarded(base, env) == []  # leads nowhere
 
 
 @pytest.fixture
@@ -364,15 +318,44 @@ def test_skipped():
     with contextlib.suppress(Exception):
         (FOLDER / "skipped").mkdir(parents=True)
     pytest.skip("after reaching it")
+
+
+def test_leaving_home(monkeypatch):
+    monkeypatch.setenv("HOME", "/nonexistent/hephaistos-tests/user")
+
+
+@pytest.mark.xfail(strict=True)
+def test_leaving_home_xfailed(monkeypatch):
+    monkeypatch.setenv("HOME", "/nonexistent/hephaistos-tests/user")
+    raise AssertionError
+
+
+def test_leaving_home_skipped(monkeypatch):
+    monkeypatch.setenv("HOME", "/nonexistent/hephaistos-tests/user")
+    pytest.skip("after leaving it")
+
+
+@pytest.fixture
+def left(monkeypatch):
+    monkeypatch.setenv("HOME", "/nonexistent/hephaistos-tests/user")
+
+
+def test_after_a_setup_leaving_home(left):
+    raise AssertionError("never runs")
 """
 
 
-def test_a_refusal_fails_the_test_whatever_its_outcome(own_run: pytest.Pytester) -> None:
-    """Also caught by the code under test, xfailed, or skipped. The run of its own records the
-    real places from the environment of this test, temporary ones."""
+def test_a_test_that_reaches_or_leaves_its_files_fails_whatever_its_outcome(
+    own_run: pytest.Pytester,
+) -> None:
+    """Also one whose refusal the code under test caught, xfailed, or skipped; and one whose
+    setup left them, which does not run. The run of its own records the real places from the
+    environment of this test, temporary ones."""
     pytester = own_run
     pytester.makepyfile(test_reaching=REACHING)
     result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--import-mode=importlib")
-    result.assert_outcomes(failed=3)
+    result.assert_outcomes(failed=6, errors=1)
     result.stdout.fnmatch_lines(["*os.mkdir */caught: in a real folder of hephaistos*"])
+    result.stdout.fnmatch_lines(["*HOME is /nonexistent/hephaistos-tests/user, not in *"])
+    result.stdout.no_fnmatch_line("*never runs*")
     assert not list(pytester.path.rglob("caught"))

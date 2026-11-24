@@ -10,7 +10,6 @@ from typing import cast
 import pytest
 
 import guards
-from guards import check_homes
 from hephaistos.core import config
 from hephaistos.core.registry import machines
 from hephaistos.core.terminals.tmux import TERMINAL_UNIT, TmuxKeeper, scope_of
@@ -66,7 +65,7 @@ def guarded(
             guard.delenv(name, raising=False)
         guard.setenv("DBUS_SESSION_BUS_ADDRESS", NO_BUS)
         bin_dir = tmp_path_factory.mktemp("bin")
-        for name in ("systemctl", "loginctl"):
+        for name in guards.FAILING:
             failing = bin_dir / name
             failing.write_text("#!/bin/sh\nexit 1\n")
             failing.chmod(0o755)
@@ -84,29 +83,27 @@ def guarded(
             guard.setenv(f"GIT_{role}_NAME", "Test")
             guard.setenv(f"GIT_{role}_EMAIL", "test@example.com")
         test = cast("pytest.Item", request.node)  # pyright: ignore[reportUnknownMemberType]
-        test.stash[BASE] = tmp_path_factory.getbasetemp()  # for `pytest_runtest_call`
+        test.stash[BASE] = tmp_path_factory.getbasetemp()  # for `pytest_runtest_makereport`
         yield
-
-
-@pytest.hookimpl(wrapper=True)
-def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
-    """Fails a test whose files may be the real ones, before it runs and after."""
-    check_homes(item.stash[BASE])
-    yield
-    check_homes(item.stash[BASE])
 
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(
     item: pytest.Item, call: pytest.CallInfo[None]
 ) -> Generator[None, pytest.TestReport, pytest.TestReport]:
-    """Fails each phase of a test in which the audit hook of `guards` refused something, whatever
-    its outcome: also one skipped, or xfailed, as this wraps the plugin of pytest that makes it so.
+    """Fails a phase of a test in which the audit hook of `guards` refused something, and its
+    setup or call if they left an environment that may lead to the real files, whatever their
+    outcome: also skipped, or xfailed, as this wraps the plugin of pytest that makes them so.
+
+    pytest makes the report of a phase as it ends, before the next begins: so the environment is
+    that of the test, as its setup left it, and as it ran.
     """
-    del item, call
     report = yield
-    if refused := guards.refused():
-        guards.fail(report, "\n".join(refused))
+    found = guards.refused()
+    if call.when != "teardown" and BASE in item.stash:
+        found += guards.unguarded(item.stash[BASE])
+    if found:
+        guards.fail(report, "\n".join(found))
     return report
 
 
@@ -173,8 +170,7 @@ def keeper(paths: Paths) -> Iterator[TmuxKeeper]:
 @pytest.fixture
 def systemd_keeper(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> Iterator[TmuxKeeper]:
     """A Keeper with the real systemd user manager; skips the test where there is none."""
-    fake = Path(os.environ["PATH"].split(os.pathsep)[0])  # the systemctl of the tests, which fails
-    assert (fake / "systemctl").exists()
+    fake = guards.failing_tools()
     monkeypatch.setenv("PATH", os.environ["PATH"].removeprefix(f"{fake}{os.pathsep}"))
     if USER_BUS is None:
         monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS")
