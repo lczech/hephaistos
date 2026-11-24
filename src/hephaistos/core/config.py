@@ -22,6 +22,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast, get_args, get_origin, get_type_hints
 
+from hephaistos.core.terminals.keeper import TERMINAL_VARIABLE
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import HOME_VARIABLE
 
@@ -344,7 +345,8 @@ def setting_type(key: str) -> SettingType:
 
 
 PREFIX = "HEPHAISTOS_"  # of our environment variables
-OTHER_VARIABLES = frozenset({HOME_VARIABLE})  # ours, but not settings
+# Ours, but not settings: where our files are, and the Terminal a program runs in.
+OTHER_VARIABLES = frozenset({HOME_VARIABLE, TERMINAL_VARIABLE})
 
 
 BOOLEAN_TEXTS = {"true": True, "1": True, "false": False, "0": False}  # in variables

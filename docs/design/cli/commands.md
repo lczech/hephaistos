@@ -188,6 +188,7 @@ An unexpected error's message names `log show --pid`.
 `config show` shows each setting, its value, and where that comes from: `default`, a file, or a variable.
 Then it shows each source in the order it applies: files by full path, as read, broken or not found.
 It also shows files for other hosts, as unused here, and unknown `HEPHAISTOS_*` variables, each with the variable of the closest setting.
+Ours that are not settings are known: `HEPHAISTOS_HOME`, and `HEPHAISTOS_TERMINAL`, which a Terminal sets for its programs.
 Given a section, it shows that section's settings; given one setting, just its value.
 A broken file or variable is left out and its error shown, and the command fails.
 `config defaults` prints the shipped `defaults.toml`.

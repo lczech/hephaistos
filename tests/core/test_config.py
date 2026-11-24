@@ -304,6 +304,7 @@ def test_other_hosts_files(tmp_path: Path) -> None:
 def test_unknown_variables() -> None:
     env = {
         "HEPHAISTOS_HOME": "/x",
+        "HEPHAISTOS_TERMINAL": "0199e000-0000-7000-8000-00000000aaaa",  # in a Terminal
         "HEPHAISTOS_GIT_TIMEOUT": "3",
         "HEPHAISTOS_GIT_TIMOUT": "3",
         "HEPHAISTOS_COLOUR": "1",
