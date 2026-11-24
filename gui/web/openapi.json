@@ -1794,6 +1794,20 @@
         ],
         "type": "string"
       },
+      "HeartbeatJson": {
+        "description": "The Server is alive, at this time: on live connections, and on streams of Terminals.",
+        "properties": {
+          "heartbeat": {
+            "title": "Heartbeat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "heartbeat"
+        ],
+        "title": "HeartbeatJson",
+        "type": "object"
+      },
       "HephaistosPathsJson": {
         "description": "Where hephaistos keeps its files, as the process that answers sees them.",
         "properties": {
@@ -1982,20 +1996,6 @@
           "other"
         ],
         "type": "string"
-      },
-      "LiveHeartbeatJson": {
-        "description": "The Server is alive, at this time.",
-        "properties": {
-          "heartbeat": {
-            "title": "Heartbeat",
-            "type": "string"
-          }
-        },
-        "required": [
-          "heartbeat"
-        ],
-        "title": "LiveHeartbeatJson",
-        "type": "object"
       },
       "LiveHintsJson": {
         "description": "What changed; the client asks the API again for what shows it.",

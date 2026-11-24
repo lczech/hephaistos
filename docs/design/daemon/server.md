@@ -143,6 +143,10 @@ A Terminal with nothing to show says why, then closes: `closed`, `lost` (to rest
 A stream that ends while its Terminal is still there, e.g. as its pane was killed by hand beside another, closes with 4000, and the View connects again; one that tmux cannot show at all closes with 1011, its reason cut to the 123 bytes of UTF-8 a close frame holds.
 Flow control follows the [guide of xterm.js](https://xtermjs.org/docs/guides/flowcontrol/): the View acknowledges the bytes of each binary message once it has shown them; past 512 KiB not acknowledged, the Server takes no events from the stream until they fall to 128 KiB, so the stream holds what comes, then drops it; once they are down to 128 KiB after a drop, the Server asks the stream for a Screen.
 Keys wait while tmux is behind, e.g. on a long paste, so the Server reads no more from the View meanwhile, and the View waits too.
+From the token admitted on, while it sends nothing else, the Server sends a heartbeat every 10 s, as on live connections (`{"heartbeat": "<time>"}`): also while it observes the Terminals to find the one to show, while the stream starts, and while flow control holds the output; never between a Screen and its bytes, also while a slow View takes them; so the View finds a connection that stalls without closing ([connection](../gui/data.md#connection)).
+The Server finds a View that stalls so by the pings of WebSocket, which uvicorn sends every 20 s and browsers answer by themselves, closing a connection that does not answer one within 20 s (`PING_INTERVAL` and `PING_TIMEOUT` in `server.py`, as websockets has them); its stream ends then, so that its client detaches.
+A pong comes only after what was sent before its ping, so the timeout leaves a slow link time to carry that.
+A View that stalls while much is on its way to it, e.g. a large Screen, detaches only once the transport of asyncio has sent what it holds, or TCP gives up on the connection: uvicorn closes the transport, which sends what it holds first, and the stream learns of it only then.
 The Server closes the streams still open as it stops, so that their clients detach.
 
 ## Errors
@@ -168,7 +172,7 @@ Hints never carry the data; GUIs ask the endpoints again.
 While any connection is open, one loop looks every second, and at once after `POST /api/observe`.
 It looks at the database's `data_version`, at the Daemon's status except its counts (which asking again changes), and at the log's size.
 A `data` hint also has the Daemon look at the Terminals that close ([daemon](daemon.md#running)), as another process, e.g. `terminal close`, may have left one closing; a hint does not say what changed, and a look that finds none closing only reads.
-A heartbeat every 10 s lets GUIs notice a Server that hangs.
+A heartbeat every 10 s lets GUIs notice a Server that hangs, or a connection that stalls without closing, e.g. half open after a suspend; streams send it too.
 With each heartbeat, the loop checks that the clock did not move without a `data` hint; it logs a change it missed, and hints it.
 A client that falls behind is closed, rather than sent fewer hints.
 Renewing the token closes all connections.

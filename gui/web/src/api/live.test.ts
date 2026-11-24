@@ -11,12 +11,11 @@ import {
   ON_CONNECT,
   ON_FOCUS,
   ON_FOCUS_GAP,
-  SILENCE,
   useConnection,
   useLiveUpdates,
 } from "./live";
 import { KEYS, type KeyName, listingsAskedAgain } from "./queries";
-import { FIRST_DELAY, LAST_DELAY } from "./sockets";
+import { FIRST_DELAY, LAST_DELAY, SILENCE } from "./sockets";
 
 function Live() {
   useLiveUpdates();
@@ -184,6 +183,33 @@ describe("the live connection", () => {
     expect(connection()).toMatchObject({ state: "disconnected", since: Date.now() });
     wait(FIRST_DELAY);
     expect(lastSocket()).not.toBe(silent);
+  });
+
+  it("counts as lost when stalled, which focus and the network coming back do not end", () => {
+    const { connection } = start();
+    act(() => lastSocket().open());
+    const stalled = lastSocket();
+    wait(SILENCE - 1_000);
+    act(() => window.dispatchEvent(new Event("focus")));
+    act(() => onlineManager.setOnline(false));
+    act(() => onlineManager.setOnline(true));
+    expect([lastSocket(), connection().state]).toEqual([stalled, "live"]);
+    wait(2_000);
+    expect(stalled.closed).toBe(true);
+    wait(FIRST_DELAY);
+    expect(lastSocket()).not.toBe(stalled);
+  });
+
+  it("counts as lost when it never opens, also the first time", () => {
+    const { connection } = start();
+    const stuck = lastSocket();
+    wait(SILENCE);
+    expect(connection().state).toBe("connecting");
+    wait(1_000);
+    expect(stuck.closed).toBe(true);
+    expect(connection()).toMatchObject({ state: "disconnected", since: Date.now() });
+    wait(FIRST_DELAY);
+    expect(lastSocket()).not.toBe(stuck);
   });
 
   it("tries again ever later, and from the start once connected", () => {

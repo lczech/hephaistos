@@ -7,17 +7,25 @@ import json
 import logging
 import os
 import signal
+import socket as sockets
 import subprocess
+import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
 from starlette.websockets import WebSocket, WebSocketDisconnect
+from websockets.client import ClientProtocol
+from websockets.frames import Frame, Opcode
+from websockets.http11 import Response
+from websockets.uri import parse_uri
 
 from hephaistos.core import config
 from hephaistos.core.db.sessions import write_session
@@ -35,6 +43,7 @@ from hephaistos.core.terminals.tmux import MissingError, TmuxKeeper
 from hephaistos.core.terminals.tmux_stream import TmuxStream
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
+from hephaistos.daemon.server import server as daemon_server
 from hephaistos.daemon.server import streams, token
 from hephaistos.daemon.server.app import create_app
 from hephaistos.daemon.server.guard import Counts, Guard
@@ -50,6 +59,12 @@ def laptop(paths: Paths, keeper: TmuxKeeper) -> None:
     """This Machine, its Keeper that of this test, its server ended afterwards."""
     del keeper
     machines.set_up(paths, "laptop")
+
+
+@pytest.fixture(autouse=True)
+def rarely_beating(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Streams beat less often than a test runs, so that it sees the messages it waits for."""
+    monkeypatch.setattr(streams, "HEARTBEAT", 60.0)
 
 
 @pytest.fixture
@@ -638,6 +653,187 @@ def test_a_stream_passes_over_messages_it_cannot_read(
         until(socket, b"still")
     passed = [r for r in caplog.messages if r.startswith("passed over a message")]
     assert len(passed) == 9
+
+
+# Heartbeats, and clients that stall.
+
+
+def test_a_stream_beats_while_it_sends_nothing_else(
+    client: TestClient, paths: Paths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(streams, "HEARTBEAT", 0.2)
+    terminal = created(client, tmp_path, name="idle", command=["sleep", "600"])
+    with connect(client, terminal["id"]) as socket:
+        opened(socket, paths)
+        until(socket, "screen")
+        assert isinstance(received(socket), bytes)
+        shown = time.monotonic()
+        for _ in range(2):
+            beat = json.loads(received(socket))
+            assert datetime.fromisoformat(beat["heartbeat"]) <= datetime.now(UTC)
+        assert time.monotonic() - shown >= 2 * streams.HEARTBEAT
+
+
+def test_a_stream_beats_while_the_server_finds_its_terminal(
+    client: TestClient, paths: Paths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Finding it observes the Terminals first, which may take long, e.g. under load."""
+    monkeypatch.setattr(streams, "HEARTBEAT", 0.2)
+    terminal = created(client, tmp_path, name="slow", command=["sleep", "600"])
+    real = observer.observe
+
+    def slowly(paths: Paths, keeper: TmuxKeeper) -> None:
+        time.sleep(3 * streams.HEARTBEAT)
+        real(paths, keeper)
+
+    monkeypatch.setattr(observer, "observe", slowly)
+    with connect(client, terminal["id"]) as socket:
+        opened(socket, paths)
+        assert "heartbeat" in json.loads(received(socket))
+        until(socket, "screen")
+
+
+class FakeSocket:
+    """Stands in for the WebSocket of a client: notes what is sent, and when; sending the first
+    message takes `slow` seconds, as to a client whose connection holds what was sent before."""
+
+    def __init__(self, slow: float = 0.0) -> None:
+        self.sent: list[tuple[float, str | bytes]] = []
+        self._slow = slow
+
+    async def _sending(self) -> None:
+        slow, self._slow = self._slow, 0.0
+        await asyncio.sleep(slow)
+
+    async def send_text(self, data: str) -> None:
+        await self._sending()
+        self.sent.append((time.monotonic(), data))
+
+    async def send_bytes(self, data: bytes) -> None:
+        await self._sending()
+        self.sent.append((time.monotonic(), data))
+
+
+SCREEN = streams.StreamScreenJson(screen={"columns": 80, "rows": 24, "history": 1})
+
+
+def test_a_stream_beats_not_while_it_sends_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only once nothing else went for HEARTBEAT."""
+    monkeypatch.setattr(streams, "HEARTBEAT", 0.5)
+    fake = FakeSocket()
+
+    async def scenario() -> None:
+        sender = streams.Sender(cast("WebSocket", fake))
+        async with sender.beating():
+            await sender.binary(b"screen", first=SCREEN)
+            for _ in range(50):  # for 1 s, twice HEARTBEAT
+                await asyncio.sleep(0.02)
+                await sender.binary(b"output")
+            await asyncio.sleep(streams.HEARTBEAT * 1.5)
+
+    asyncio.run(scenario())
+    texts = [data for _, data in fake.sent if isinstance(data, str)]
+    assert [json.loads(text).keys() for text in texts] == [{"screen"}, {"heartbeat"}]
+    assert fake.sent[1][1] == b"screen"
+    beat_at = next(at for at, data in fake.sent if isinstance(data, str) and "heartbeat" in data)
+    assert beat_at - fake.sent[-2][0] >= streams.HEARTBEAT  # after the last output
+
+
+def test_a_stream_beats_not_between_a_screen_and_its_bytes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Also when a heartbeat is due while the Screen waits to be sent to a slow client."""
+    monkeypatch.setattr(streams, "HEARTBEAT", 0.1)
+    fake = FakeSocket(slow=3 * streams.HEARTBEAT)
+
+    async def scenario() -> None:
+        sender = streams.Sender(cast("WebSocket", fake))
+        async with sender.beating():
+            await sender.binary(b"screen", first=SCREEN)
+            await asyncio.sleep(streams.HEARTBEAT * 1.5)
+
+    asyncio.run(scenario())
+    assert [data for _, data in fake.sent][:2] == [json.dumps(SCREEN), b"screen"]
+    assert "heartbeat" in json.loads(fake.sent[2][1])
+
+
+def test_a_view_that_lags_still_hears_heartbeats(
+    client: TestClient, paths: Paths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its output held by flow control, it is not taken for a connection that stalled."""
+    monkeypatch.setattr(streams, "HIGH", 16 * 1024)
+    monkeypatch.setattr(streams, "LOW", 4 * 1024)
+    monkeypatch.setattr(streams, "HEARTBEAT", 0.2)
+    terminal = created(
+        client, tmp_path, name="seq", command=["sh", "-c", "seq 1 200000; sleep 600"]
+    )
+    with connect(client, terminal["id"]) as socket:
+        opened(socket, paths)
+        sent = 0
+        while sent <= streams.HIGH:  # acknowledging nothing
+            if isinstance(message := received(socket), bytes):
+                sent += len(message)
+        while isinstance(message := received(socket), bytes) or "heartbeat" not in message:
+            pass
+
+
+def _stalled(port: int, terminal_id: str, paths: Paths) -> sockets.socket:
+    """A client of a stream that, once shown its Screen, reads nothing more, so answers no ping:
+    as one half open after a suspend, its connection never closing."""
+    url = f"ws://127.0.0.1:{port}/api/terminals/{terminal_id}/stream"
+    protocol = ClientProtocol(parse_uri(url))
+    connection = sockets.create_connection(("127.0.0.1", port), timeout=10)
+
+    def until_received(wanted: Callable[[object], bool]) -> None:
+        """Reads until an event is `wanted`, answering pings meanwhile."""
+        while not any(wanted(event) for event in protocol.events_received()):
+            data = connection.recv(65536)
+            assert data, "the Server closed the connection"
+            protocol.receive_data(data)
+            connection.sendall(b"".join(protocol.data_to_send()))
+
+    protocol.send_request(protocol.connect())
+    connection.sendall(b"".join(protocol.data_to_send()))
+    until_received(lambda event: isinstance(event, Response))
+    first = {"token": token.token(paths), "columns": 80, "rows": 24}
+    protocol.send_text(json.dumps(first).encode())
+    connection.sendall(b"".join(protocol.data_to_send()))
+    until_received(lambda event: isinstance(event, Frame) and event.opcode is Opcode.BINARY)
+    return connection
+
+
+def test_uvicorn_pings_as_we_say(paths: Paths) -> None:
+    app = create_app(paths, Counts(), "0.1.0", FakeWatcher().observe, None)
+    config = daemon_server.uvicorn_config(app)
+    assert (config.ws_ping_interval, config.ws_ping_timeout) == (
+        daemon_server.PING_INTERVAL,
+        daemon_server.PING_TIMEOUT,
+    )
+
+
+def test_a_client_that_stalls_is_closed_by_the_pings_of_uvicorn(
+    paths: Paths, keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its stream ends, so its tmux client detaches, without the connection ever closing."""
+    monkeypatch.setattr(daemon_server, "PING_INTERVAL", 0.2)
+    monkeypatch.setattr(daemon_server, "PING_TIMEOUT", 0.2)
+    terminal = terminal_actions.create(paths, tmp_path, name="api", command=["sleep", "600"])
+    app = create_app(paths, Counts(), "0.1.0", FakeWatcher().observe, None)
+    server = uvicorn.Server(daemon_server.uvicorn_config(app))
+    listening = sockets.create_server(("127.0.0.1", 0))
+    serving = threading.Thread(target=server.run, kwargs={"sockets": [listening]})
+    serving.start()
+    try:
+        eventually(lambda: server.started)
+        stalled = _stalled(listening.getsockname()[1], str(terminal.id), paths)
+        with stalled:
+            assert keeper.session("api").attached == 1
+            eventually(lambda: keeper.session("api").attached == 0)
+    finally:
+        server.should_exit = True
+        serving.join(10)
+        listening.close()
+    assert not serving.is_alive()
 
 
 # Flow control.

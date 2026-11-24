@@ -510,7 +510,7 @@ def test_the_schema_describes_the_messages(paths: Paths) -> None:
         "daemon",
         "log",
     ]
-    assert {"LiveTokenJson", "LiveHeartbeatJson"} <= set(schemas)
+    assert {"LiveTokenJson", "HeartbeatJson"} <= set(schemas)
 
 
 def test_shows_live_connections_in_the_status(tmp_path: Path) -> None:

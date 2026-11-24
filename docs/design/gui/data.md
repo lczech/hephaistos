@@ -28,7 +28,9 @@ A refetch with the same parameters, e.g. on a live hint, keeps what shows, the c
 ## Connection
 
 The live connection reconnects after 1, 2, 4 … 30 s, as the streams of Terminals do (`api/sockets.ts`), and at once on focus or as the network comes back (`focusManager` and `onlineManager` of TanStack Query).
-25 s without a heartbeat count as lost.
+25 s without opening or any message count as lost, for the live connection and the streams alike (`Silence` in `api/sockets.ts`), connecting included: once it admitted the token, the Server sends a message at least every 10 s, a heartbeat where it has nothing else to send ([live](../daemon/server.md#live)).
+So a connection stuck before it opens, or half open after a suspend, is dropped and made again, which focus, the network coming back and typing cannot do, as they cannot tell it from one that is fine.
+Each connection looks for a silence every second; probing only after a silence, and only while the page is visible, as the web client of Orca does, would cost less, a candidate where CPU matters.
 The status bar says live, or since when disconnected; the health icon turns lost, and the Status View says what to check.
 
 ## Failed requests

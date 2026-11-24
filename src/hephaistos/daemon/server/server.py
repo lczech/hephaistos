@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from typing import override
 
 import uvicorn
+from fastapi import FastAPI
 
 from hephaistos.core import config
 from hephaistos.core.utils.paths import Paths
@@ -32,6 +33,13 @@ from hephaistos.daemon.status import ServerStatus
 HOST = "127.0.0.1"  # never other interfaces: SSH or Tailscale reach it from elsewhere
 REPORT_INTERVAL = 2.0  # seconds between writing the counts to the status file, if changed
 SHUTDOWN_TIME = 3  # seconds that requests may take to finish once stopping; then cut off
+#: Seconds between the pings of WebSocket, which uvicorn sends to each client and browsers answer
+#: by themselves, and how long a client has to answer one before it is closed: so a View that
+#: stalls without closing, e.g. half open after a suspend, ends its stream within both, and its
+#: tmux client detaches. A pong comes only after what was sent before its ping, so the timeout
+#: leaves a slow link time to carry that. Those of websockets too.
+PING_INTERVAL = 20.0
+PING_TIMEOUT = 20.0
 
 log = logging.getLogger(__name__)
 
@@ -56,6 +64,21 @@ def _check_websockets() -> None:
         raise PartError(
             "the websockets package is missing; reinstall hephaistos with its dependencies"
         ) from None
+
+
+def uvicorn_config(app: FastAPI) -> uvicorn.Config:
+    """How uvicorn serves `app`: logging left to us, and our pings of WebSocket."""
+    return uvicorn.Config(
+        app,
+        ws="websockets-sansio",
+        ws_ping_interval=PING_INTERVAL,
+        ws_ping_timeout=PING_TIMEOUT,
+        log_config=None,
+        access_log=False,
+        lifespan="off",
+        server_header=False,
+        timeout_graceful_shutdown=SHUTDOWN_TIME,
+    )
 
 
 def address(port: int) -> str:
@@ -163,17 +186,7 @@ class Server:
             closing=self._closing,
         )
         logging.getLogger("uvicorn").setLevel(logging.WARNING)  # we log what it would say
-        server = _Uvicorn(
-            uvicorn.Config(
-                app,
-                ws="websockets-sansio",
-                log_config=None,
-                access_log=False,
-                lifespan="off",
-                server_header=False,
-                timeout_graceful_shutdown=SHUTDOWN_TIME,
-            )
-        )
+        server = _Uvicorn(uvicorn_config(app))
         reporting = asyncio.create_task(self._keep_reporting(where))
         log.info("listening on %s", where)
         serving = asyncio.create_task(server.serve(sockets=[sock]))

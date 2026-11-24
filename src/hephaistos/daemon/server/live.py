@@ -33,7 +33,12 @@ from hephaistos.daemon import report, status
 from hephaistos.daemon.server.guard import Counts, Guard
 
 INTERVAL = 1.0  # seconds between looking for changes
-HEARTBEAT = 10.0  # seconds between heartbeats
+#: Seconds between heartbeats, on live connections, and on streams while nothing else is sent, so
+#: that a GUI finds a connection that stalls without closing, e.g. half open after a suspend; it
+#: drops one silent for over twice as long (`SILENCE` in gui/web/src/api/sockets.ts).
+#: A candidate to save CPU later, as the web client of Orca does: the GUI probing only after a
+#: silence, and only while its page is visible, and the Server sending nothing meanwhile.
+HEARTBEAT = 10.0
 TOKEN_TIME = 5.0  # seconds a client has to send the token
 BEHIND = 64  # messages a client may have waiting before it is closed
 
@@ -61,16 +66,21 @@ class LiveHintsJson(TypedDict):
     hints: list[Hint]
 
 
-class LiveHeartbeatJson(TypedDict):
-    """The Server is alive, at this time."""
+class HeartbeatJson(TypedDict):
+    """The Server is alive, at this time: on live connections, and on streams of Terminals."""
 
     heartbeat: str
 
 
-type Message = LiveHintsJson | LiveHeartbeatJson
+def heartbeat() -> HeartbeatJson:
+    """A heartbeat, now."""
+    return HeartbeatJson(heartbeat=_now().isoformat())
+
+
+type Message = LiveHintsJson | HeartbeatJson
 
 #: The messages, for the API's schema, which describes only what HTTP endpoints use.
-MESSAGES = (LiveTokenJson, LiveHintsJson, LiveHeartbeatJson)
+MESSAGES = (LiveTokenJson, LiveHintsJson, HeartbeatJson)
 
 
 @dataclass(frozen=True)
@@ -310,7 +320,7 @@ class Live:
                     if "data" in hints and self._closing is not None:
                         self._closing()
                     if beat:
-                        self._send(LiveHeartbeatJson(heartbeat=_now().isoformat()))
+                        self._send(heartbeat())
                         next_heartbeat = time.monotonic() + HEARTBEAT
             except Exception:
                 log.exception("live hints failed")

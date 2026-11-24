@@ -3,7 +3,7 @@
 
 import { focusManager, onlineManager } from "@tanstack/react-query";
 import type { Schemas } from "../../api/client";
-import { AGAIN, Backoff, FIRST_DELAY, REFUSED } from "../../api/sockets";
+import { AGAIN, Backoff, FIRST_DELAY, REFUSED, Silence } from "../../api/sockets";
 import { forgetToken, token } from "../../token";
 
 export type Size = Schemas["SizeJson"];
@@ -40,13 +40,18 @@ type Socket = Pick<WebSocket, "send" | "close"> & {
  * The stream of a Terminal: connects again until stopped or gone, ever later after each failure,
  * but at once as the page is shown or gains focus, e.g. after a suspend, or the network comes
  * back, as the `focusManager` and `onlineManager` of TanStack Query tell, which the live connection
- * follows too. Output goes on whether the page has focus or not.
+ * follows too. A connection that stalls without closing it drops after a silence, as the live
+ * connection does (`Silence`). Output goes on whether the page has focus or not.
  */
 export class TerminalStream {
   private socket: Socket | null = null;
   private open = false;
   private readonly backoff = new Backoff();
   private retry: ReturnType<typeof setTimeout> | undefined;
+  private readonly silence = new Silence(() => {
+    this.drop();
+    if (!this.finished) this.later(false);
+  });
   private unsubscribe: (() => void)[] = [];
   private screen: ScreenSize | null = null; // a Screen's size, while its bytes are to come
   private written: Promise<void> = Promise.resolve(); // what is shown, in order
@@ -110,19 +115,25 @@ export class TerminalStream {
     const socket = this.connectTo(url);
     socket.binaryType = "arraybuffer";
     this.socket = socket;
+    this.silence.start();
     this.screen = null;
     const sent = token();
     socket.onopen = () => {
       this.open = true;
+      this.silence.heard();
       socket.send(JSON.stringify({ token: sent, ...this.size }));
       if (this.colouring) socket.send(JSON.stringify({ colours: this.colouring }));
       this.shown.state("live");
     };
-    socket.onmessage = (event: MessageEvent) => this.take(socket, event.data);
+    socket.onmessage = (event: MessageEvent) => {
+      this.silence.heard();
+      this.take(socket, event.data);
+    };
     socket.onclose = (event: CloseEvent) => {
       if (socket !== this.socket) return;
       this.socket = null;
       this.open = false;
+      this.silence.stop();
       if (this.finished) return;
       if (event.code === REFUSED) {
         forgetToken(sent); // the page then shows how to get one, unless a newer one came
@@ -148,6 +159,7 @@ export class TerminalStream {
       });
       return;
     }
+    // A heartbeat, which only says that the connection is alive, is none of these.
     const message = JSON.parse(data) as Record<string, unknown>;
     if ("screen" in message) this.screen = message.screen as ScreenSize;
     else if ("resized" in message)
@@ -177,6 +189,7 @@ export class TerminalStream {
     const socket = this.socket;
     this.socket = null;
     this.open = false;
+    this.silence.stop();
     if (socket === null) return;
     socket.onopen = socket.onmessage = socket.onclose = null;
     socket.close();

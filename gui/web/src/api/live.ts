@@ -12,7 +12,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { forgetToken, token } from "../token";
 import type { Schemas } from "./client";
 import { KEYS, type KeyName, listingsAskedAgain, observe } from "./queries";
-import { Backoff, REFUSED } from "./sockets";
+import { Backoff, REFUSED, Silence } from "./sockets";
 
 export type Hint = Schemas["LiveHintsJson"]["hints"][number];
 
@@ -53,9 +53,7 @@ export const ON_FOCUS_GAP: KeyName[] = ["history", "graph"];
 /** Asked again only on connecting, as everything is: what changes only with the Daemon. */
 export const ON_CONNECT: KeyName[] = ["info", "eventKinds"];
 
-export const SILENCE = 25_000; // without any message, the connection counts as lost
 export const FOCUS_GAP = 10_000; // between passes asked for on gaining focus, with ON_FOCUS_GAP
-const WATCH_INTERVAL = 1_000;
 
 export type Connection =
   | { state: "connecting" } // never connected yet
@@ -132,25 +130,25 @@ class AskAgain {
   }
 }
 
-/** One live connection: reconnects until stopped, ever later after each failure. */
+/** One live connection: reconnects until stopped, ever later after each failure, or a silence. */
 class LiveConnection {
   private socket: WebSocket | null = null;
   private readonly backoff = new Backoff();
   private retry: ReturnType<typeof setTimeout> | undefined;
-  private watch: ReturnType<typeof setInterval> | undefined;
-  private heard = 0; // when a message last arrived
+  private readonly silence = new Silence(() => {
+    this.drop();
+    this.lost();
+  });
 
   constructor(private readonly asking: AskAgain) {}
 
   start(): void {
     set({ state: "connecting" });
-    this.watch = setInterval(() => this.checkSilence(), WATCH_INTERVAL);
     this.connect();
   }
 
   stop(): void {
     clearTimeout(this.retry);
-    clearInterval(this.watch);
     this.drop();
   }
 
@@ -169,23 +167,25 @@ class LiveConnection {
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(url);
     this.socket = socket;
+    this.silence.start();
     const sent = token();
     socket.onopen = () => {
       socket.send(JSON.stringify({ token: sent }));
-      this.heard = Date.now();
+      this.silence.heard();
       this.backoff.reset();
       set({ state: "live", since: Date.now() });
       // As hints are asked again: what is shown, letting what loads end.
       this.asking.names(Object.keys(KEYS) as KeyName[]);
     };
     socket.onmessage = (event: MessageEvent) => {
-      this.heard = Date.now();
+      this.silence.heard();
       const message = JSON.parse(String(event.data)) as Partial<Schemas["LiveHintsJson"]>;
       for (const hint of message.hints ?? []) this.asking.names(HINTED[hint] ?? []);
     };
     socket.onclose = (event: CloseEvent) => {
       if (socket !== this.socket) return;
       this.socket = null;
+      this.silence.stop();
       // Refused: the page then shows how to get the token; unless a newer one came meanwhile,
       // tried next.
       if (event.code === REFUSED) forgetToken(sent);
@@ -197,16 +197,10 @@ class LiveConnection {
   private drop(): void {
     const socket = this.socket;
     this.socket = null;
+    this.silence.stop();
     if (socket === null) return;
     socket.onopen = socket.onmessage = socket.onclose = null;
     socket.close();
-  }
-
-  private checkSilence(): void {
-    if (connection.state === "live" && Date.now() - this.heard > SILENCE) {
-      this.drop();
-      this.lost();
-    }
   }
 
   private lost(): void {

@@ -4,7 +4,9 @@ Between its terminal emulator and the Keeper.
 The client sends the token and its size first, as a live connection sends the token; then keys
 as binary messages, and sizes, acknowledgements and colours as JSON. The Server sends output as
 binary messages; a Screen as JSON with its size and history limit, then its bytes in one binary
-message; and new sizes, output dropped, the end of the program, and why nothing shows, as JSON.
+message; and new sizes, output dropped, the end of the program, and why nothing shows, as JSON;
+and, while it sends nothing else, a heartbeat, as a live connection does, so that the client
+finds a connection that stalls.
 
 Flow control, as the guide of xterm.js has it: the Server takes events from the stream only
 while the client has acknowledged enough of the bytes sent. Meanwhile the stream holds what
@@ -17,7 +19,7 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import Coroutine
+from collections.abc import AsyncGenerator, Coroutine
 from functools import partial
 from typing import Any, Literal, TypedDict, cast
 
@@ -46,7 +48,16 @@ from hephaistos.core.utils import logs
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon.server.guard import Guard
-from hephaistos.daemon.server.live import FAILED, INTERVAL, REFUSED, RENEWED, TOKEN_TIME
+from hephaistos.daemon.server.live import (
+    FAILED,
+    HEARTBEAT,
+    INTERVAL,
+    REFUSED,
+    RENEWED,
+    TOKEN_TIME,
+    HeartbeatJson,
+    heartbeat,
+)
 
 #: Bytes sent and not acknowledged past which the Server takes no events, and to which they must
 #: fall before it takes them again.
@@ -165,7 +176,12 @@ class StreamGoneJson(TypedDict):
 
 
 type Message = (
-    StreamScreenJson | StreamResizedJson | StreamDroppedJson | StreamEndedJson | StreamGoneJson
+    StreamScreenJson
+    | StreamResizedJson
+    | StreamDroppedJson
+    | StreamEndedJson
+    | StreamGoneJson
+    | HeartbeatJson
 )
 
 #: The messages, for the API's schema, which describes only what HTTP endpoints use.
@@ -179,7 +195,65 @@ MESSAGES = (
     StreamDroppedJson,
     StreamEndedJson,
     StreamGoneJson,
+    HeartbeatJson,
 )
+
+
+async def _send(websocket: WebSocket, message: Message) -> None:
+    await websocket.send_text(json.dumps(message))
+
+
+class Sender:
+    """Sends to a client, and a heartbeat whenever it sent nothing else for `HEARTBEAT`.
+
+    From the token admitted on: also while the Server finds the session to show, which observes
+    the Terminals, while the stream starts, which may take long (`tmux_stream.first_timeout`),
+    and while the client lags, as flow control holds the output. One message at a time, so that
+    no heartbeat comes between a Screen and its bytes, also while sending the Screen waits for a
+    slow client.
+    """
+
+    def __init__(self, websocket: WebSocket) -> None:
+        """Sends to `websocket`, counting the time from now."""
+        self._websocket = websocket
+        self._lock = asyncio.Lock()
+        self._sent = time.monotonic()  # when it last sent
+
+    async def text(self, message: Message) -> None:
+        """Sends a JSON message."""
+        async with self._lock:
+            await _send(self._websocket, message)
+            self._sent = time.monotonic()
+
+    async def binary(self, data: bytes, *, first: Message | None = None) -> None:
+        """Sends a binary message, right after the JSON message `first`, if given."""
+        async with self._lock:
+            if first is not None:
+                await _send(self._websocket, first)
+            await self._websocket.send_bytes(data)
+            self._sent = time.monotonic()
+
+    @contextlib.asynccontextmanager
+    async def beating(self) -> AsyncGenerator[None]:
+        """Beats while in the context."""
+        beat = asyncio.create_task(self._beat())
+        try:
+            yield
+        finally:
+            beat.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await beat
+
+    async def _beat(self) -> None:
+        """Sends a heartbeat whenever nothing else was sent for `HEARTBEAT`, until cancelled."""
+        # Until the client is gone: WebSocketDisconnect, or RuntimeError while sending as it closes.
+        with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+            while True:
+                await asyncio.sleep(self._sent + HEARTBEAT - time.monotonic())
+                async with self._lock:
+                    if time.monotonic() - self._sent >= HEARTBEAT:
+                        await _send(self._websocket, heartbeat())
+                        self._sent = time.monotonic()
 
 
 class Streams:
@@ -219,8 +293,10 @@ class Streams:
         self._guard.admitted()
         started = time.monotonic()
         log.debug("terminal stream of %s from %s", terminal_id, where)
+        sender = Sender(websocket)
         try:
-            await self._show(websocket, terminal_id, size, given)
+            async with sender.beating():  # from now: finding the session may take long too
+                await self._show(websocket, sender, terminal_id, size, given)
         except HephaistosError as error:
             log.warning("terminal stream of %s failed: %s", terminal_id, error)
             with contextlib.suppress(WebSocketDisconnect, RuntimeError):
@@ -230,12 +306,18 @@ class Streams:
             log.debug("terminal stream of %s closed", terminal_id, extra={"duration": duration})
 
     async def _show(
-        self, websocket: WebSocket, terminal_id: uuid.UUID, size: tuple[int, int], token: str
+        self,
+        websocket: WebSocket,
+        sender: Sender,
+        terminal_id: uuid.UUID,
+        size: tuple[int, int],
+        token: str,
     ) -> None:
         keeper = TmuxKeeper.from_settings(self._paths)
         found = await asyncio.to_thread(_find, self._paths, keeper, terminal_id)
         if isinstance(found, Session):
-            shown, left = await self._pump(websocket, keeper.stream(found, size), token)
+            stream = keeper.stream(found, size)
+            shown, left = await self._pump(websocket, sender, stream, token)
             if left:
                 return
             found = await asyncio.to_thread(_find, self._paths, keeper, terminal_id)
@@ -245,11 +327,11 @@ class Streams:
             if isinstance(found, Session):
                 await websocket.close(AGAIN, "the stream ended; connect again")
             else:
-                await _send(websocket, StreamGoneJson(gone=found))
+                await sender.text(StreamGoneJson(gone=found))
                 await websocket.close()
 
     async def _pump(
-        self, websocket: WebSocket, stream: TmuxStream, token: str
+        self, websocket: WebSocket, sender: Sender, stream: TmuxStream, token: str
     ) -> tuple[bool, bool]:
         """Starts a stream, then passes on events and what the client sends, until either ends.
 
@@ -274,7 +356,7 @@ class Streams:
                     shown = True
                     flow = Flow(stream)
                     await inbox.start(stream, flow)
-                    await _send_events(websocket, stream, flow)
+                    await _send_events(sender, stream, flow)
             except NoSuchSessionError:
                 pass  # gone meanwhile: found so after
             except HephaistosError as error:
@@ -374,11 +456,7 @@ class Flow:
         await self._room.wait()
 
 
-async def _send(websocket: WebSocket, message: Message) -> None:
-    await websocket.send_text(json.dumps(message))
-
-
-async def _send_events(websocket: WebSocket, stream: Stream, flow: Flow) -> None:
+async def _send_events(sender: Sender, stream: Stream, flow: Flow) -> None:
     """Sends the events of the stream, while the client acknowledges them, until they end."""
     events = stream.events()
     while True:
@@ -389,23 +467,20 @@ async def _send_events(websocket: WebSocket, stream: Stream, flow: Flow) -> None
         match event:
             case Screen(data=data, columns=columns, rows=rows, history=history):
                 screen = ScreenJson(columns=columns, rows=rows, history=history)
-                await _send(websocket, StreamScreenJson(screen=screen))
-                await websocket.send_bytes(data)
+                await sender.binary(data, first=StreamScreenJson(screen=screen))
                 flow.sent(len(data))
             case Output(data=data):
-                await websocket.send_bytes(data)
+                await sender.binary(data)
                 flow.sent(len(data))
             case Resized(columns=columns, rows=rows):
-                await _send(
-                    websocket, StreamResizedJson(resized=SizeJson(columns=columns, rows=rows))
-                )
+                await sender.text(StreamResizedJson(resized=SizeJson(columns=columns, rows=rows)))
             case Dropped():
-                await _send(websocket, StreamDroppedJson(dropped=True))
+                await sender.text(StreamDroppedJson(dropped=True))
                 flow.dropped()
             case Ended(ending=ending):
                 at = None if ending.at is None else ending.at.isoformat()
                 ended = EndingJson(status=ending.status, signal=ending.signal, at=at)
-                await _send(websocket, StreamEndedJson(ended=ended))
+                await sender.text(StreamEndedJson(ended=ended))
 
 
 class Inbox:

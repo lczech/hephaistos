@@ -1,6 +1,6 @@
 import { focusManager, onlineManager } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FIRST_DELAY } from "../../api/sockets";
+import { FIRST_DELAY, SILENCE } from "../../api/sockets";
 import { FakeStreamSocket as FakeSocket } from "../../test/terminal";
 import { forgetToken, takeTokenFromUrl } from "../../token";
 import { type Shown, TerminalStream } from "./stream";
@@ -23,6 +23,9 @@ function recording(): { shown: Shown; seen: string[] } {
   };
   return { shown, seen };
 }
+
+/** Lets what was given be shown, without running on the watch for a silence of an open stream. */
+const shownAll = () => vi.advanceTimersByTimeAsync(0);
 
 const streams: TerminalStream[] = []; // stopped after each test, which else would act on focus
 
@@ -61,7 +64,7 @@ describe("the stream of a Terminal", () => {
     last().bytes("all of it");
     last().json({ resized: { columns: 90, rows: 30 } });
     last().bytes("more");
-    await vi.runAllTimersAsync();
+    await shownAll();
     expect(seen).toEqual([
       "state connecting",
       "state live",
@@ -137,13 +140,13 @@ describe("the stream of a Terminal", () => {
     last().open();
     last().bytes("one");
     last().bytes("two");
-    await vi.runAllTimersAsync();
+    await shownAll();
     expect(last().messages).toHaveLength(1); // none acknowledged yet
     shownAt[0]?.();
-    await vi.runAllTimersAsync();
+    await shownAll();
     expect(last().messages.slice(1)).toEqual([{ ack: 3 }]);
     shownAt[1]?.();
-    await vi.runAllTimersAsync();
+    await shownAll();
     expect(last().messages.slice(1)).toEqual([{ ack: 3 }, { ack: 3 }]);
   });
 });
@@ -237,5 +240,78 @@ describe("connecting again after failing", () => {
     last().drop();
     vi.advanceTimersByTime(FIRST_DELAY);
     expect(FakeSocket.opened).toHaveLength(4);
+  });
+});
+
+describe("a connection that stalls without closing", () => {
+  const heartbeat = () => ({ heartbeat: new Date().toISOString() });
+
+  it("stays while heartbeats come, which show nothing", async () => {
+    const { shown, seen } = recording();
+    started(shown);
+    last().open();
+    last().json({ screen: { columns: 80, rows: 24, history: 500 } });
+    last().bytes("all of it");
+    for (let beat = 0; beat < 6; beat++) {
+      vi.advanceTimersByTime(SILENCE - 1_000);
+      last().json(heartbeat());
+    }
+    await vi.runOnlyPendingTimersAsync();
+    expect(FakeSocket.opened).toHaveLength(1);
+    expect(seen).toEqual(["state connecting", "state live", "screen 80x24 (500) all of it"]);
+  });
+
+  it("is dropped after a silence, which focus, the network and typing do not end", () => {
+    const { shown, seen } = recording();
+    const stream = started(shown);
+    last().open();
+    last().json({ screen: { columns: 80, rows: 24, history: 500 } });
+    last().bytes("all of it");
+    const stalled = last();
+    vi.advanceTimersByTime(SILENCE - 1_000);
+    focusManager.onFocus();
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
+    stream.keys(new TextEncoder().encode("ls\r")); // sent to it, and lost
+    expect(FakeSocket.opened).toHaveLength(1);
+    vi.advanceTimersByTime(2_000);
+    expect(stalled.closed).toBe(true);
+    expect(seen.at(-1)).toBe("state reconnecting");
+    vi.advanceTimersByTime(FIRST_DELAY); // the first wait, as a Screen came
+    expect(FakeSocket.opened).toHaveLength(2);
+    last().open();
+    stream.keys(new TextEncoder().encode("pwd\r"));
+    expect(decoded(last().sent.at(-1) as Uint8Array)).toBe("pwd\r");
+    expect(decoded(stalled.sent.at(-1) as Uint8Array)).toBe("ls\r");
+  });
+
+  it("is dropped when it never opens, or never says anything after the token", () => {
+    const { shown } = recording();
+    const stream = started(shown);
+    const stuck = last();
+    focusManager.onFocus();
+    stream.keys(new TextEncoder().encode("x"));
+    vi.advanceTimersByTime(SILENCE + 1_000);
+    expect(stuck.closed).toBe(true);
+    vi.advanceTimersByTime(FIRST_DELAY);
+    expect(FakeSocket.opened).toHaveLength(2);
+    const silent = last();
+    silent.open(); // the token sent, and then nothing
+    vi.advanceTimersByTime(SILENCE + 1_000);
+    expect(silent.closed).toBe(true);
+    vi.advanceTimersByTime(FIRST_DELAY * 2); // no Screen came: the next wait
+    expect(FakeSocket.opened).toHaveLength(3);
+  });
+
+  it("connects no more once gone, also when the Server never closes", async () => {
+    const { shown, seen } = recording();
+    started(shown);
+    last().open();
+    last().json({ gone: "closed" });
+    vi.advanceTimersByTime(SILENCE + 1_000);
+    await vi.runAllTimersAsync();
+    expect(last().closed).toBe(true);
+    expect(FakeSocket.opened).toHaveLength(1);
+    expect(seen.at(-1)).toBe("gone closed");
   });
 });
