@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -20,6 +21,20 @@ from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.scopes import Scopes
 from hephaistos.daemon import closing
 from hephaistos.daemon.closing import Closing
+from support import eventually
+
+#: Looks it would take meanwhile, were it not idle: a check of idleness waits as long.
+IDLE_LOOKS = 5
+
+
+async def reached(check: Callable[[], bool]) -> None:
+    """Waits until `check()` comes true, as `eventually` does, without holding the event loop."""
+    await asyncio.to_thread(eventually, check)
+
+
+async def idle() -> None:
+    """Waits for as long as `IDLE_LOOKS` looks would take, for a check that none came."""
+    await asyncio.sleep(IDLE_LOOKS * closing.INTERVAL)
 
 
 def test_it_looks_while_any_closes_and_again_once_woken(
@@ -40,12 +55,12 @@ def test_it_looks_while_any_closes_and_again_once_woken(
     async def run() -> None:
         watch = Closing(paths)
         task = asyncio.create_task(watch.run())
-        for _ in range(50):
-            await asyncio.sleep(0.01)
+        await reached(lambda: len(looked) == 3)
+        await idle()
         assert len(looked) == 3  # idle once none closes
         await asyncio.to_thread(watch.wake)
-        for _ in range(50):
-            await asyncio.sleep(0.01)
+        await reached(lambda: len(looked) == 5)
+        await idle()
         assert len(looked) == 5
         task.cancel()
 
@@ -70,13 +85,11 @@ def test_a_failure_is_looked_at_again_and_logged_once(
 
     async def run() -> None:
         task = asyncio.create_task(Closing(paths).run())
-        for _ in range(50):
-            await asyncio.sleep(0.01)
+        await reached(lambda: looked > 3)
         task.cancel()
 
     caplog.set_level(logging.INFO)
     asyncio.run(run())
-    assert looked > 3
     assert [r.getMessage() for r in caplog.records if r.name == closing.log.name] == [
         "cannot look at the terminals that close: the database is busy"
     ]
@@ -109,8 +122,8 @@ def test_it_looks_until_a_look_succeeds_and_none_closes(
 
     async def run() -> None:
         task = asyncio.create_task(Closing(paths).run())
-        for _ in range(50):
-            await asyncio.sleep(0.01)
+        await reached(lambda: looked == len(answers))
+        await idle()
         task.cancel()
 
     caplog.set_level(logging.INFO)
@@ -196,14 +209,14 @@ def test_a_keeper_whose_systemd_did_not_answer_is_made_anew(
 
     monkeypatch.setattr(TmuxKeeper, "from_settings", made)
 
+    def closed() -> bool:
+        with read_session(paths) as read:
+            return not state.on_this_machine(read)
+
     async def run() -> None:
         task = asyncio.create_task(Closing(paths).run())
-        while True:
-            with read_session(paths) as read:
-                if not state.on_this_machine(read):
-                    break
-            await asyncio.sleep(0.01)
+        await reached(closed)
         task.cancel()
 
-    asyncio.run(asyncio.wait_for(run(), timeout=20))
+    asyncio.run(run())
     assert asked == len(answers)

@@ -1062,16 +1062,22 @@ def test_a_session_killed_by_hand_with_programs_left_shows_them_at_once(
     assert eventually(lambda: closing_looked_at(set_up, keeper) is None)
 
 
-#: Starts a job that ignores SIGHUP, as `nohup` makes it, for a shell to leave running; then
-#: waits for nohup to ignore it, which the end of the session would send.
-NOHUP_JOB = "nohup python3 -c 'import time; time.sleep(600)' >/dev/null 2>&1 & sleep 0.5"
+#: Starts a job that ignores SIGHUP, as `nohup` makes it, for a shell to leave running.
+NOHUP_JOB = "nohup python3 -c 'import time; time.sleep(600)' >/dev/null 2>&1 &"
 
 
-def nohup_job(paths: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int], then: str) -> int:
-    """A shell Terminal `sh` with a job started by `nohup`, then `then` typed; its process."""
+def nohup_job(
+    paths: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int], then: str | None = None
+) -> int:
+    """A shell Terminal `sh` with a job started by `nohup`, then `then` typed, if given; its
+    process.
+
+    `then` is typed once the job runs python3: nohup ignores SIGHUP before it starts python3,
+    so the end of the session no longer ends the job then.
+    """
     created = actions.create(paths, proj, name="sh", environment={"SHELL": "/bin/sh"})
     prompted(keeper, "sh")
-    tmux(keeper, "send-keys", "-t", "=sh:", f"{NOHUP_JOB}{then}", "Enter")
+    tmux(keeper, "send-keys", "-t", "=sh:", NOHUP_JOB, "Enter")
 
     def started() -> list[processes.Process]:
         return [
@@ -1082,6 +1088,8 @@ def nohup_job(paths: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int], t
 
     job = eventually(started)
     reaped.extend(found.pid for found in job)
+    if then is not None:
+        tmux(keeper, "send-keys", "-t", "=sh:", then, "Enter")
     return job[0].pid
 
 
@@ -1090,7 +1098,7 @@ def test_a_shell_that_exits_leaving_a_job_shows_it_at_once(
 ) -> None:
     """`exit` while a job of it ignores SIGHUP: ended, not closing, as hephaistos closed nothing;
     what is left shows at once, with no grace, and Kill ends it, then removes the row."""
-    pid = nohup_job(set_up, keeper, proj, reaped, "; exit")
+    pid = nohup_job(set_up, keeper, proj, reaped, "exit")
     eventually(lambda: not keeper.sessions())
     actions.observer.observe(set_up, keeper)
     ended = stored(set_up)["sh"]
@@ -1112,7 +1120,7 @@ def test_closing_a_shell_with_a_job_left_is_closing(
 ) -> None:
     """As hephaistos closed it: its job shows after `terminals.kill_after_seconds`, with Kill."""
     kill_after(1.0)
-    pid = nohup_job(set_up, keeper, proj, reaped, "")
+    pid = nohup_job(set_up, keeper, proj, reaped)
     closed = actions.close(set_up, "sh", keeper=keeper)
     assert closed.closing is not None
     assert (closed.closing.status, closed.closing.still_running) == ("closing", ())
