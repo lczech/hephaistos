@@ -7,7 +7,7 @@ import { useLook } from "../../look";
 import { noticeAtom } from "../../notice";
 import { info, json, renderWithQueries, secondsAgo, serve, setting } from "../../test/server";
 import { FakeStreamSocket } from "../../test/terminal";
-import { InPanel } from "../../test/view";
+import { expectSettled, InPanel } from "../../test/view";
 import { forgetToken, takeTokenFromUrl } from "../../token";
 import { RestoredContext } from "../opening";
 import { droppedPaths, quoted, scrollbackFor, TerminalView } from "./TerminalView";
@@ -278,8 +278,18 @@ describe("the Terminal View", () => {
     expect(closed).not.toHaveBeenCalled();
   });
 
-  it("says when its Terminal is lost, and restores it to show it", async () => {
-    const requests = serveTerminal();
+  it("says when its Terminal is lost, and restores it to show it, by one stream", async () => {
+    const open = { id: ID, name: "api", status: "open", command: null, program: "bash" };
+    let listed: object = { ...open, status: "lost", active_at: secondsAgo(1) };
+    const requests = serveTerminal({
+      answers: {
+        "GET /api/terminals": () => json([listed]),
+        [`POST /api/terminals/${ID}/restore`]: () => {
+          listed = { ...open, program_pid: 4242, at_prompt: true, active_at: secondsAgo(0) };
+          return json(listed);
+        },
+      },
+    });
     renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
     await connecting();
     act(() => last().open());
@@ -291,6 +301,8 @@ describe("the Terminal View", () => {
     act(() => screen.getByRole("button", { name: "Restore" }).click());
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2)); // shown again
     expect(requests.some((request) => request.url.endsWith(`/${ID}/restore`))).toBe(true);
+    await expectSettled();
+    expect(FakeStreamSocket.opened).toHaveLength(2); // its row open again too: no other
   });
 
   it("says why a Restore failed", async () => {
@@ -309,6 +321,49 @@ describe("the Terminal View", () => {
     await waitFor(() => expect(noticeAtom.get()).toBe("Could not restore it: tmux is gone"));
     expect(await screen.findByRole("button", { name: "Restore" })).toBeInTheDocument(); // again
     expect(FakeStreamSocket.opened).toHaveLength(1);
+  });
+
+  it("shows its Terminal again once restored otherwise, as the Terminals say", async () => {
+    const open = {
+      id: ID,
+      name: "api",
+      status: "open",
+      command: null,
+      program: "bash",
+      program_pid: 4242,
+      at_prompt: true,
+      active_at: secondsAgo(1),
+    };
+    let listed: object = open;
+    serveTerminal({ answers: { "GET /api/terminals": () => json([listed]) } });
+    const { client } = renderWithQueries(
+      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />,
+    );
+    await connecting();
+    act(() => last().open());
+    act(() => {
+      last().json({ gone: "lost" }); // before the Terminals say so
+      last().drop(1000);
+    });
+    await screen.findByText(/This terminal is lost/);
+    listed = { ...open, status: "lost", program_pid: null, at_prompt: false };
+    await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
+    await expectSettled(); // drawn with it, as a live hint would come a while before the next
+    expect(FakeStreamSocket.opened).toHaveLength(1); // still lost
+    // Restored from the Terminals View, the CLI or another GUI, which a live hint tells.
+    listed = { ...open, program_pid: 4343 };
+    await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
+    await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2));
+    expect(screen.queryByText(/This terminal is lost/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Restore" })).toBeNull();
+    act(() => last().open());
+    act(() => {
+      last().json({ screen: { columns: 100, rows: 30, history: 10_000 } });
+      last().bytes("$ ");
+    });
+    await waitFor(() => expect(xterm.written.at(-1)).toBe("$ "));
+    await expectSettled();
+    expect(FakeStreamSocket.opened).toHaveLength(2); // one stream, however often it is told
   });
 
   it("restores a lost Terminal at once if the saved Layout held its View", async () => {

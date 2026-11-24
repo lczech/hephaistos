@@ -47,6 +47,23 @@ const GONE: Record<Gone, string> = {
   screen: "Its program ended, and its last screen went with tmux.",
 };
 
+/** The stream shown now, a new one for each attempt, e.g. once restored: how its program ended,
+ * or why it shows nothing; and whether the Terminals said its Terminal was not open, or not
+ * there, since they last said it was open. */
+interface Run {
+  attempt: number;
+  ended: Ending | null;
+  gone: Gone | null;
+  away: boolean;
+}
+
+/** A new stream, once its Terminal is there again: one only, however that came to be known. */
+function shownAgain(run: Run): Run {
+  return run.gone === null
+    ? run
+    : { attempt: run.attempt + 1, ended: null, gone: null, away: false };
+}
+
 /** The Terminals restored as the page opened, once each: one lost again offers Restore. */
 const AUTO_RESTORED = new Set<string>();
 
@@ -142,14 +159,14 @@ function focused(terminal: Terminal): boolean {
  */
 export function TerminalView({ params, setTitle, setTooltip, close: closePanel }: ViewProps) {
   const id = typeof params.id === "string" ? params.id : undefined;
-  const terminal = useTerminals().data?.find((each) => each.id === id);
+  const listed = useTerminals().data;
+  const terminal = listed?.find((each) => each.id === id);
   const actions = useTerminalActions();
   useTitle(setTitle, terminal?.name);
   const box = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<StreamState>("connecting");
-  const [ended, setEnded] = useState<Ending | null>(null);
-  const [gone, setGone] = useState<Gone | null>(null);
-  const [attempt, setAttempt] = useState(0); // a new stream, e.g. once restored
+  const [run, setRun] = useState<Run>({ attempt: 0, ended: null, gone: null, away: false });
+  const { attempt, ended, gone } = run;
   const shown = useRef<{ terminal: Terminal; restyle: (look: string) => void } | null>(null);
   // What the colours and font of xterm.js follow: the theme, and the font of code.
   const [codeFont, codeSize] = [useSetting("gui.code.font"), useSetting("gui.code.size")];
@@ -187,17 +204,21 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
 
   function restore(terminalId: string) {
     actions.restore.mutate(terminalId, {
-      onSuccess: () => {
-        setGone(null);
-        setEnded(null);
-        setAttempt((was) => was + 1);
-      },
+      onSuccess: () => setRun(shownAgain),
       onError: (error) => {
-        setGone("lost"); // Restore offered again
+        setRun((was) => ({ ...was, gone: "lost" })); // Restore offered again
         notify(`Could not restore it: ${error.message}`);
       },
     });
   }
+
+  // Open again while it shows nothing, e.g. restored from the Terminals View, the CLI or another
+  // GUI: shown again, as after its own Restore. Only once the Terminals said it was not open since
+  // they last said it was: as its stream went, they may say open still, not having followed yet.
+  const open = terminal?.status === "open";
+  if (listed !== undefined && !open && !run.away) setRun((was) => ({ ...was, away: true }));
+  if (open && run.away)
+    setRun((was) => (was.gone === null ? { ...was, away: false } : shownAgain(was)));
 
   // Ctrl+D, which the user typed: as `terminal attach` exits then, the Panel closes too.
   const closeEnded = useEffectEvent((terminalId: string) =>
@@ -205,12 +226,11 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   );
   // Lost: restored at once if the saved Layout held this View as the GUI opened, and only then.
   const showGone = useEffectEvent((why: Gone) => {
+    setRun((was) => ({ ...was, gone: why }));
     if (why === "lost" && id && restoredWithLayout && !AUTO_RESTORED.has(id)) {
       AUTO_RESTORED.add(id);
       restore(id);
-      return;
     }
-    setGone(why);
   });
 
   // The theme switched, or the font of code: as the page shows them, once it does, as the App
@@ -309,7 +329,7 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
       dropped: () => {}, // a Screen follows
       ended: (ending) => {
         shownEnded.current = true;
-        setEnded(ending);
+        setRun((was) => ({ ...was, ended: ending }));
       },
       gone: showGone,
       state: (next) => {

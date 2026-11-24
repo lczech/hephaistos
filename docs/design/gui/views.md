@@ -72,6 +72,8 @@ It connects again as the live connection does, after 1, 2, 4 … 30 s, and at on
 It connects at once too as the user types or clicks in it while it waits; the keys typed meanwhile are lost.
 It says why a Restore or close failed.
 While it connects, it says so; an ended one says how, and Ctrl+D closes it and its Panel, as `terminal attach` exits then; a lost one offers Restore, then shows it; a closed one, or one ended with its last screen gone, says so, its Panel staying.
+It follows the Terminals the GUI knows (`useTerminals`): once they say its Terminal is open again while it shows nothing, e.g. restored from the Terminals View, the CLI or another GUI, it shows it again by a new stream, as after its own Restore, and by one only, however it learns of it.
+Open again means open after they said it was not, or not there: as its stream goes, they may still say open, not having followed yet.
 Closing its Panel only detaches.
 Its bar closes its Terminal, as a row of the Terminals View does, asking where the Core finds a program running.
 One closing has no screen, which went with its session: the View says what the Core says, "closing…", then "python3 is still running", its bar offering Kill then, and once it is gone, that it is closed.

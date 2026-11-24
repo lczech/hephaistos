@@ -175,7 +175,8 @@ Decided with the user after step 9, each step by an agent, reviewed by another:
   - [ ] the look in layout effects, and the Terminal View restyling in a plain effect, without waiting a frame;
   - [x] at most 16 WebSockets waiting for their token at once;
   - [x] 503 for a busy database;
-  - [x] the scrollback from the history limit of the pane, in the Screen, without waiting for the settings.
+  - [x] the scrollback from the history limit of the pane, in the Screen, without waiting for the settings;
+  - [x] a Terminal View shown again once the Terminals say its Terminal is open again, e.g. restored from the CLI.
 - [x] 11 The foreground process: `program_pid` in the State of Terminals, `program_pid` and `at_prompt` in the API; closing only at its prompt unless asked, in the Server, the GUI and the CLI; no list of shells.
   Found: at its prompt, the foreground group of the pane (`tpgid`, by one `ps` for all panes) is the process tmux started, with tmux 3.2a, 3.4 and 3.8; State keeps that `pid` too, and whether each pane is so (`in_foreground`, schema 5), as closing ends every pane.
 - [x] 12 Closing: the status `closing`, processes left found by scope or by `HEPHAISTOS_TERMINAL`, checked each second while one closes; 5 s then Kill, decided in the Core; `terminal close` names `terminal kill`.
