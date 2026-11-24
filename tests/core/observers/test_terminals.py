@@ -20,7 +20,7 @@ from hephaistos.core.utils import scopes
 from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.scopes import Scopes
 from hephaistos.daemon.watcher import worker
-from support import Spawn, eventually
+from support import Reaped, Spawn, eventually
 
 pytestmark = pytest.mark.tmux
 
@@ -176,7 +176,7 @@ def test_an_open_one_in_a_scope_stays_open_until_systemd_answers(  # noqa: PLR09
     boot: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    reaped: list[int],
+    reaped: Reaped,
     how: str,
 ) -> None:
     """Its session ended, but what is left of it is unknown while systemd does not answer about

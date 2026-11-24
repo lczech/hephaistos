@@ -1,12 +1,9 @@
 """The Terminals through the Server: the actions, and the stream of a Terminal View."""
 
 import asyncio
-import contextlib
 import dataclasses
 import json
 import logging
-import os
-import signal
 import socket as sockets
 import subprocess
 import threading
@@ -47,7 +44,7 @@ from hephaistos.daemon.server import server as daemon_server
 from hephaistos.daemon.server import streams, token
 from hephaistos.daemon.server.app import create_app
 from hephaistos.daemon.server.guard import Counts, Guard
-from support import FakeWatcher, eventually, kill_nothing, running, silent_client
+from support import FakeWatcher, Reaped, eventually, kill_nothing, running, silent_client
 
 pytestmark = pytest.mark.tmux
 
@@ -241,7 +238,9 @@ def test_kill_a_lost_terminal_keeps_it_lost(
     assert client.get(path).status_code == 404
 
 
-def test_a_terminal_whose_program_ignores_sighup_is_closing(paths: Paths, tmp_path: Path) -> None:
+def test_a_terminal_whose_program_ignores_sighup_is_closing(
+    paths: Paths, tmp_path: Path, reaped: Reaped
+) -> None:
     """Until killed; the Daemon is told to look at it each second."""
     stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
     woken: list[bool] = []
@@ -258,33 +257,29 @@ def test_a_terminal_whose_program_ignores_sighup_is_closing(paths: Paths, tmp_pa
 
         found = eventually(pid)
         assert found is not None
-        try:
-            assert client.post(f"/api/terminals/{terminal['id']}/close").status_code == 204
-            closing = client.get(f"/api/terminals/{terminal['id']}").json()
-            assert (closing["status"], closing["still_running"]) == ("closing", [])
-            assert closing["closed_at"] is not None
-            assert woken == [True]
-            with connect(client, terminal["id"]) as socket:  # no screen to show, until gone
-                opened(socket, paths)
-                assert json.loads(received(socket)) == {"gone": "closing"}
-            with pytest.MonkeyPatch.context() as unkillable:  # e.g. a process of root
-                unkillable.setattr(TmuxKeeper, "kill_leftovers", kill_nothing)
-                refused = client.post(f"/api/terminals/{terminal['id']}/kill")
-            assert refused.status_code == 400
-            assert refused.json()["error"] == (
-                "terminal api is closing, and python3 is still running in it, which could not be"
-                " killed"
-            )
-            assert woken == [True, True]  # still closing
-            assert client.post(f"/api/terminals/{terminal['id']}/kill").status_code == 204
-            assert client.get(f"/api/terminals/{terminal['id']}").status_code == 404
-            assert woken == [True, True]  # nothing left to look at
-            with connect(client, terminal["id"]) as socket:
-                opened(socket, paths)
-                assert json.loads(received(socket)) == {"gone": "closed"}
-        finally:
-            with contextlib.suppress(ProcessLookupError):
-                os.kill(found, signal.SIGKILL)
+        reaped.append(found)
+        assert client.post(f"/api/terminals/{terminal['id']}/close").status_code == 204
+        closing = client.get(f"/api/terminals/{terminal['id']}").json()
+        assert (closing["status"], closing["still_running"]) == ("closing", [])
+        assert closing["closed_at"] is not None
+        assert woken == [True]
+        with connect(client, terminal["id"]) as socket:  # no screen to show, until gone
+            opened(socket, paths)
+            assert json.loads(received(socket)) == {"gone": "closing"}
+        with pytest.MonkeyPatch.context() as unkillable:  # e.g. a process of root
+            unkillable.setattr(TmuxKeeper, "kill_leftovers", kill_nothing)
+            refused = client.post(f"/api/terminals/{terminal['id']}/kill")
+        assert refused.status_code == 400
+        assert refused.json()["error"] == (
+            "terminal api is closing, and python3 is still running in it, which could not be killed"
+        )
+        assert woken == [True, True]  # still closing
+        assert client.post(f"/api/terminals/{terminal['id']}/kill").status_code == 204
+        assert client.get(f"/api/terminals/{terminal['id']}").status_code == 404
+        assert woken == [True, True]  # nothing left to look at
+        with connect(client, terminal["id"]) as socket:
+            opened(socket, paths)
+            assert json.loads(received(socket)) == {"gone": "closed"}
 
 
 def test_close_only_at_its_prompt(
@@ -473,7 +468,7 @@ def test_a_stream_says_why_nothing_shows(
 
 
 def test_a_stream_of_one_that_closed_by_itself_says_it_ended(
-    client: TestClient, paths: Paths, keeper: TmuxKeeper, tmp_path: Path
+    client: TestClient, paths: Paths, keeper: TmuxKeeper, tmp_path: Path, reaped: Reaped
 ) -> None:
     """Its session killed by hand while a program of it ignores SIGHUP: ended, not closed, as
     its row stays while what is left of it runs, which the Terminals name."""
@@ -486,19 +481,16 @@ def test_a_stream_of_one_that_closed_by_itself_says_it_ended(
 
     found = eventually(pid)
     assert found is not None
-    try:
-        tmux(keeper, "kill-session", "-t", f"={terminal['name']}")
-        with connect(client, terminal["id"]) as socket:
-            opened(socket, paths)
-            assert json.loads(received(socket)) == {"gone": "ended"}
-        listed = client.get("/api/terminals").json()
-        assert [(t["status"], t["lost_because"], t["still_running"]) for t in listed] == [
-            ("ended", "closed", ["python3"])
-        ]
-        assert listed[0]["ending_known"] is False  # nothing says how it ended, as the Core knows
-    finally:
-        with contextlib.suppress(ProcessLookupError):
-            os.kill(found, signal.SIGKILL)
+    reaped.append(found)
+    tmux(keeper, "kill-session", "-t", f"={terminal['name']}")
+    with connect(client, terminal["id"]) as socket:
+        opened(socket, paths)
+        assert json.loads(received(socket)) == {"gone": "ended"}
+    listed = client.get("/api/terminals").json()
+    assert [(t["status"], t["lost_because"], t["still_running"]) for t in listed] == [
+        ("ended", "closed", ["python3"])
+    ]
+    assert listed[0]["ending_known"] is False  # nothing says how it ended, as the Core knows
 
 
 def test_a_stream_says_when_the_program_ends_and_when_the_terminal_closes(

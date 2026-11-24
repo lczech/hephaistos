@@ -18,6 +18,8 @@ import sys
 import time
 from pathlib import Path
 
+from hephaistos.core.utils import processes
+
 UNIT = "hephaistos.service"
 STATE = Path(os.environ["FAKE_SYSTEMD"])
 READ_ONLY = frozenset({"show-environment", "daemon-reload", "show"})
@@ -60,12 +62,23 @@ def _start(state: dict[str, object]) -> None:
 
 
 def _stop(state: dict[str, object]) -> None:
+    """SIGTERM for the Daemon started, held by a pidfd once it is found to be that one: of this
+    FAKE_SYSTEMD, so that no other process that took its ID gets it (pidfd_open(2))."""
     pid = state["pid"]
     if _alive(pid):
         assert isinstance(pid, int)
-        os.kill(pid, signal.SIGTERM)
-        while _alive(pid):
-            time.sleep(0.02)
+        try:
+            held = os.pidfd_open(pid)
+        except ProcessLookupError:  # ended meanwhile
+            held = None
+        if held is not None:
+            try:
+                if processes.has_variable(pid, "FAKE_SYSTEMD", str(STATE)):
+                    signal.pidfd_send_signal(held, signal.SIGTERM)
+                    while _alive(pid):
+                        time.sleep(0.02)
+            finally:
+                os.close(held)
     state["pid"] = None
 
 

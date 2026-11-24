@@ -1,7 +1,9 @@
 """The guards of `conftest.py`, which no test can undo."""
 
 import os
+import signal
 import socket
+import subprocess
 import sys
 from pathlib import Path
 
@@ -10,6 +12,7 @@ import pytest
 import guards
 from hephaistos.core.utils.paths import DATABASE_NAME, HOME_VARIABLE, machine_key
 from hephaistos.desktop import apparmor
+from support import Reaped, eventually
 
 TESTS = Path(__file__).parent
 
@@ -168,6 +171,7 @@ from pathlib import Path
 import pytest
 
 import guards
+from support import Reaped, eventually
 
 FOLDER = Path(guards.PLACES.folders[0])
 
@@ -234,6 +238,7 @@ LEAVING = """
 import subprocess
 
 import guards
+from support import Reaped, eventually
 
 guards.LEFTOVERS_END = 0.5  # it never ends
 
@@ -246,7 +251,7 @@ def test_leaving(tmp_path_factory):
 
 
 def test_a_run_that_leaves_a_process_running_fails(
-    own_run: pytest.Pytester, reaped: list[int]
+    own_run: pytest.Pytester, reaped: Reaped
 ) -> None:
     """Naming it; its test passed."""
     pytester = own_run
@@ -333,6 +338,7 @@ import os
 import pytest
 
 import guards
+from support import Reaped, eventually
 
 
 @pytest.fixture(scope="session")
@@ -356,3 +362,23 @@ def test_a_fixture_of_a_wider_scope_starts_without_the_real_homes(
     pytester.makepyfile(test_wide=SESSION_WIDE)
     result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--import-mode=importlib")
     result.assert_outcomes(passed=1)
+
+
+def test_reaped_signals_each_process_by_the_pidfd_it_holds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never by its ID, which another process may have taken once it ended; a child is reaped,
+    another waited for until it ended."""
+
+    def by_id(*_: object) -> None:
+        raise AssertionError("signalled by its ID")
+
+    monkeypatch.setattr(os, "kill", by_id)
+    orphan = "sleep 60 >/dev/null 2>&1 & echo $!"
+    with Reaped() as reaped, subprocess.Popen(["sleep", "60"]) as child:
+        reaped.append(child.pid)
+        reaped.kill(child.pid)
+        assert child.wait() == -signal.SIGKILL
+        reaped.kill(child.pid)  # ended and reaped: nothing
+        pid = int(subprocess.run(["sh", "-c", orphan], capture_output=True, check=True).stdout)
+        reaped.append(pid)
+        assert Path(f"/proc/{pid}").exists()
+    eventually(lambda: not Path(f"/proc/{pid}").exists())  # ended, reaped by its new parent

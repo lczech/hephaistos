@@ -37,7 +37,7 @@ from hephaistos.core.terminals.tmux import (
 from hephaistos.core.utils import processes
 from hephaistos.core.utils import scopes as scopes_module
 from hephaistos.core.utils.scopes import Scopes
-from support import eventually
+from support import Reaped, eventually
 
 pytestmark = pytest.mark.tmux
 
@@ -476,15 +476,13 @@ def test_nothing_shows_without_a_server(keeper: TmuxKeeper, tmp_path: Path) -> N
     assert not keeper.shows(api, "/dev/pts/0")
 
 
-def test_kill_hangs_up(keeper: TmuxKeeper, tmp_path: Path) -> None:
+def test_kill_hangs_up(keeper: TmuxKeeper, tmp_path: Path, reaped: Reaped) -> None:
     pids = stubborn(keeper, tmp_path)
+    reaped.extend(pids)
     keeper.kill(keeper.session("stubborn"))
     assert keeper.sessions() == []
     time.sleep(0.2)
-    survivors = [pid for pid in pids if not gone(pid)]
-    assert survivors  # what ignores SIGHUP outlives its Terminal: `force` is for that
-    for pid in survivors:
-        os.kill(pid, signal.SIGKILL)
+    assert any(not gone(pid) for pid in pids)  # what ignores SIGHUP outlives its Terminal
 
 
 def test_kill_with_force(keeper: TmuxKeeper, tmp_path: Path) -> None:
@@ -678,18 +676,17 @@ def test_ended_ones_are_renamed_and_killed(keeper: TmuxKeeper, tmp_path: Path) -
 
 
 def test_kill_with_force_of_an_ended_one_ends_what_it_left(
-    keeper: TmuxKeeper, tmp_path: Path
+    keeper: TmuxKeeper, tmp_path: Path, reaped: Reaped
 ) -> None:
     """A command may end and leave a process behind, e.g. started with `setsid`, which keeps
-    running in its scope; `force` ends that too, where tmux still says its process."""
+    running in its scope; `force` ends that too, where tmux still says its process. tmux 3.8
+    forgets the process of a dead pane, and so its kin, which `reaped` ends then."""
     script = f"setsid sleep 1002 & echo $! > {tmp_path}/pid; exit 4"
     new(keeper, "left", tmp_path, "sh", "-c", script)
-    pid = int(written(tmp_path / "pid"))
+    reaped.append(int(written(tmp_path / "pid")))
     assert ending(keeper, "left").status == 4
     keeper.kill(keeper.session("left"), force=True)
     assert keeper.sessions() == []
-    if not gone(pid):  # tmux 3.8 forgets the process of a dead pane, and so its kin
-        os.kill(pid, signal.SIGKILL)
 
 
 def test_shells_that_exit_close_one_after_another(keeper: TmuxKeeper, tmp_path: Path) -> None:

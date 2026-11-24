@@ -5,7 +5,7 @@ import pytest
 
 from hephaistos.core.utils.paths import Paths
 from hephaistos.desktop import launch
-from support import desktop_checkout
+from support import Reaped, desktop_checkout
 
 NPM = "uv run npm --prefix gui"
 
@@ -44,7 +44,7 @@ def quick(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("quick")
 def test_opening_starts_electron_apart_from_this_process(
-    paths: Paths, tmp_path: Path, reaped: list[int]
+    paths: Paths, tmp_path: Path, reaped: Reaped
 ) -> None:
     marker = tmp_path / "started"
     script = f'echo "$1 $HEPHAISTOS_TOKEN_FILE" > {marker}; exec sleep 30'

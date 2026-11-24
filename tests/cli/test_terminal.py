@@ -1,10 +1,8 @@
-import contextlib
 import dataclasses
 import json
 import os
 import re
 import shlex
-import signal
 import subprocess
 import sys
 import time
@@ -29,7 +27,7 @@ from hephaistos.core.terminals.keeper import TERMINAL_VARIABLE, Session
 from hephaistos.core.terminals.tmux import SIZED, TmuxKeeper, installation
 from hephaistos.core.utils import scopes
 from hephaistos.core.utils.paths import Paths
-from support import clone, create, eventually, git, kill_nothing, slow_scopes
+from support import Reaped, clone, create, eventually, git, kill_nothing, slow_scopes
 
 pytestmark = pytest.mark.tmux
 
@@ -427,7 +425,7 @@ def test_attach_becomes_tmux(
 
 
 def test_attach_refuses_a_lost_one_with_a_program_left(
-    keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: list[int]
+    keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: Reaped
 ) -> None:
     """Its new shell would end at once with systemd, as its old scope runs on."""
     stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
@@ -893,7 +891,9 @@ def test_a_shell_that_exits_ends_the_attach(outer: Outer, tmp_path: Path, keys: 
     assert ok("list") == ["name  status  repository  directory  program  attached  active"]
 
 
-def test_close_names_what_is_still_running(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_close_names_what_is_still_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: Reaped
+) -> None:
     """`terminal close` waits up to `terminals.kill_after_seconds`, then names `terminal kill`."""
     # Activated here: CliRunner calls the app, not `main.run`, which would read the environment.
     shown_soon = dataclasses.replace(config.DEFAULTS.terminals, kill_after_seconds=0.5)
@@ -906,27 +906,25 @@ def test_close_names_what_is_still_running(tmp_path: Path, monkeypatch: pytest.M
 
     found = eventually(pid)
     assert found is not None
-    try:
-        said = "Closed terminal api; python3 is still running in it;"
-        assert ok("close", "api") == [f"{said} `hephaistos terminal kill api` kills it"]
-        assert ok("list")[1].split()[1:5] == ["closing", "(python3", "is", "still"]
-        shown = fields_of(ok("show", "api")[1:])
-        assert shown["status"] == "closing (python3 is still running)"
-        assert shown["next"] == "`hephaistos terminal kill api` kills what still runs in it"
-        with monkeypatch.context() as unkillable:  # e.g. a process of root in its scope
-            unkillable.setattr(TmuxKeeper, "kill_leftovers", kill_nothing)
-            assert failed("kill", "api") == (
-                "terminal api is closing, and python3 is still running in it, which could not be"
-                " killed"
-            )
-        assert ok("kill", "api") == ["Killed terminal api"]
-        assert len(ok("list")) == 1
-    finally:
-        with contextlib.suppress(ProcessLookupError):
-            os.kill(found, signal.SIGKILL)
+    reaped.append(found)
+    said = "Closed terminal api; python3 is still running in it;"
+    assert ok("close", "api") == [f"{said} `hephaistos terminal kill api` kills it"]
+    assert ok("list")[1].split()[1:5] == ["closing", "(python3", "is", "still"]
+    shown = fields_of(ok("show", "api")[1:])
+    assert shown["status"] == "closing (python3 is still running)"
+    assert shown["next"] == "`hephaistos terminal kill api` kills what still runs in it"
+    with monkeypatch.context() as unkillable:  # e.g. a process of root in its scope
+        unkillable.setattr(TmuxKeeper, "kill_leftovers", kill_nothing)
+        assert failed("kill", "api") == (
+            "terminal api is closing, and python3 is still running in it, which could not be killed"
+        )
+    assert ok("kill", "api") == ["Killed terminal api"]
+    assert len(ok("list")) == 1
 
 
-def test_a_lost_one_says_what_is_still_running(keeper: TmuxKeeper, tmp_path: Path) -> None:
+def test_a_lost_one_says_what_is_still_running(
+    keeper: TmuxKeeper, tmp_path: Path, reaped: Reaped
+) -> None:
     """What ignored SIGHUP as its server ended: `close` leaves it closing, `kill` ends it."""
     shown_at_once = dataclasses.replace(config.DEFAULTS.terminals, kill_after_seconds=0)
     config.activate(dataclasses.replace(config.DEFAULTS, terminals=shown_at_once))
@@ -938,26 +936,23 @@ def test_a_lost_one_says_what_is_still_running(keeper: TmuxKeeper, tmp_path: Pat
 
     found = eventually(pid)
     assert found is not None
-    try:
-        kill_server(keeper)
-        shown = fields_of(ok("show", "api"))
-        assert shown["status"] == "lost (tmux server ended; python3 is still running)"
-        assert shown["next"] == (
-            "`hephaistos terminal kill api` kills what still runs of it;"
-            " then `hephaistos terminal attach api` restores it, as a new shell"
-        )
-        said = "Closed lost terminal api; python3 is still running in it;"
-        assert ok("close", "api") == [f"{said} `hephaistos terminal kill api` kills it"]
-        assert ok("list")[1].split()[1:3] == ["closing", "(python3"]
-        assert ok("kill", "api") == ["Killed terminal api"]
-        assert len(ok("list")) == 1
-    finally:
-        with contextlib.suppress(ProcessLookupError):
-            os.kill(found, signal.SIGKILL)
+    reaped.append(found)
+    kill_server(keeper)
+    shown = fields_of(ok("show", "api"))
+    assert shown["status"] == "lost (tmux server ended; python3 is still running)"
+    assert shown["next"] == (
+        "`hephaistos terminal kill api` kills what still runs of it;"
+        " then `hephaistos terminal attach api` restores it, as a new shell"
+    )
+    said = "Closed lost terminal api; python3 is still running in it;"
+    assert ok("close", "api") == [f"{said} `hephaistos terminal kill api` kills it"]
+    assert ok("list")[1].split()[1:3] == ["closing", "(python3"]
+    assert ok("kill", "api") == ["Killed terminal api"]
+    assert len(ok("list")) == 1
 
 
 def test_kill_kills_what_a_lost_one_left_and_keeps_it(
-    keeper: TmuxKeeper, tmp_path: Path, reaped: list[int]
+    keeper: TmuxKeeper, tmp_path: Path, reaped: Reaped
 ) -> None:
     """What ignored SIGHUP as its server ended: killed, the Terminal stays lost, to be restored."""
     stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
@@ -981,7 +976,7 @@ def test_kill_kills_what_a_lost_one_left_and_keeps_it(
 
 
 def test_one_that_closed_by_itself_says_what_is_still_running(
-    keeper: TmuxKeeper, tmp_path: Path
+    keeper: TmuxKeeper, tmp_path: Path, reaped: Reaped
 ) -> None:
     """E.g. its session killed by hand: ended, its programs at once; `kill` ends them."""
     stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
@@ -992,16 +987,13 @@ def test_one_that_closed_by_itself_says_what_is_still_running(
 
     found = eventually(pid)
     assert found is not None
-    try:
-        command = [keeper.binary, "-L", keeper.socket, "kill-session", "-t", "=api"]
-        subprocess.run(command, check=True)
-        shown = fields_of(ok("show", "api"))
-        assert shown["status"] == "ended (session closed; python3 is still running)"
-        assert shown["next"] == (
-            "`hephaistos terminal kill api` kills what still runs of it, and removes it"
-        )
-        assert ok("kill", "api") == ["Removed ended terminal api"]
-        assert len(ok("list")) == 1
-    finally:
-        with contextlib.suppress(ProcessLookupError):
-            os.kill(found, signal.SIGKILL)
+    reaped.append(found)
+    command = [keeper.binary, "-L", keeper.socket, "kill-session", "-t", "=api"]
+    subprocess.run(command, check=True)
+    shown = fields_of(ok("show", "api"))
+    assert shown["status"] == "ended (session closed; python3 is still running)"
+    assert shown["next"] == (
+        "`hephaistos terminal kill api` kills what still runs of it, and removes it"
+    )
+    assert ok("kill", "api") == ["Removed ended terminal api"]
+    assert len(ok("list")) == 1

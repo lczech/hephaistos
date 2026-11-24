@@ -61,15 +61,20 @@ def script(tmp_path: Path, name: str, text: str) -> Path:
 
 @contextmanager
 def paused(keeper: TmuxKeeper) -> Generator[None]:
-    """The tmux server stopped, as if hung, then going on."""
+    """The tmux server stopped, as if hung, then going on; held by a pidfd, so that no signal
+    reaches another process (pidfd_open(2))."""
     command = [keeper.binary, "-L", keeper.socket, "display-message", "-p", "#{pid}"]
     server = int(subprocess.run(command, capture_output=True, text=True, check=True).stdout)
-    assert Path(f"/proc/{server}/comm").read_text().strip() == "tmux: server"
-    os.kill(server, signal.SIGSTOP)
+    held = os.pidfd_open(server)
     try:
-        yield
+        assert Path(f"/proc/{server}/comm").read_text().strip() == "tmux: server"  # once held
+        signal.pidfd_send_signal(held, signal.SIGSTOP)
+        try:
+            yield
+        finally:
+            signal.pidfd_send_signal(held, signal.SIGCONT)
     finally:
-        os.kill(server, signal.SIGCONT)
+        os.close(held)
 
 
 def test_tmux_hung_during_a_pass(set_up: Paths, keeper: TmuxKeeper, tmp_path: Path) -> None:

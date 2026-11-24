@@ -1,7 +1,6 @@
 import contextlib
 import functools
 import os
-import signal
 import subprocess
 import sys
 import tempfile
@@ -22,7 +21,7 @@ from hephaistos.core.terminals.tmux import TERMINAL_UNIT, TmuxKeeper, scope_of
 from hephaistos.core.utils import commit_graph, scopes
 from hephaistos.core.utils.paths import HOME_VARIABLE, PATH_VARIABLES, Paths
 from hephaistos.desktop import apparmor
-from support import Spawn, eventually, hostnamectl
+from support import Reaped, Spawn, eventually, hostnamectl
 
 # Typer reads this when it first formats output: plain text, even where GITHUB_ACTIONS or
 # FORCE_COLOR would colour usage errors and help.
@@ -214,18 +213,12 @@ def spawned(guarded: None) -> Iterator[Spawn]:
 
 
 @pytest.fixture
-def reaped(guarded: None) -> Iterator[list[int]]:
-    """The processes a test leaves behind, killed by their IDs once it ended, whatever it did,
-    and waited for where they are children of this process, which no Popen waits for; those
-    that a test starts itself, `spawned` ends."""
+def reaped(guarded: None) -> Iterator[Reaped]:
+    """The processes a test leaves behind, each held from the moment it adds it, killed and
+    waited for once it ended, whatever it did; those that a test starts itself, `spawned` ends."""
     del guarded
-    pids: list[int] = []
-    yield pids
-    for pid in pids:
-        with contextlib.suppress(ProcessLookupError):
-            os.kill(pid, signal.SIGKILL)
-        with contextlib.suppress(ChildProcessError):  # not a child
-            os.waitpid(pid, 0)
+    with Reaped() as found:
+        yield found
 
 
 @contextlib.contextmanager

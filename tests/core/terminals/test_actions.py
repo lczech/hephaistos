@@ -26,7 +26,7 @@ from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import Timestamp, new_id
 from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.scopes import Scopes
-from support import Spawn, eventually, kill_nothing, slow_scopes
+from support import Reaped, Spawn, eventually, kill_nothing, slow_scopes
 
 pytestmark = pytest.mark.tmux
 
@@ -537,7 +537,7 @@ def test_at_its_prompt_after_exec(set_up: Paths, keeper: TmuxKeeper, proj: Path)
 
 
 def test_at_its_prompt_where_the_shell_does_not_say(
-    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped
 ) -> None:
     """Known limits: a shell without job control keeps what it runs in its own process group, so
     in the foreground; a job in the background is not in the foreground either way."""
@@ -1041,7 +1041,7 @@ def kill_after(seconds: float) -> None:
 
 
 def stubborn(
-    paths: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int], seconds: float = 600
+    paths: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped, seconds: float = 600
 ) -> TerminalState:
     """A Terminal whose program ignores SIGHUP and runs `seconds`, once observed running."""
     command = ["python3", "-c", STUBBORN.format(seconds)]
@@ -1072,7 +1072,7 @@ def test_closing_one_whose_program_ignores_sighup(
     set_up: Paths,
     request: pytest.FixtureRequest,
     proj: Path,
-    reaped: list[int],
+    reaped: Reaped,
     scoped: bool,  # noqa: FBT001
 ) -> None:
     """Without systemd, by `HEPHAISTOS_TERMINAL` in their environment; with, by its scope."""
@@ -1105,7 +1105,7 @@ def test_closing_one_whose_program_ignores_sighup(
 
 
 def test_closing_waits_for_a_program_that_ends_by_itself(
-    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped
 ) -> None:
     """`terminal close` waits up to `terminals.kill_after_seconds`; it ends within it."""
     found = stubborn(set_up, keeper, proj, reaped, seconds=2)
@@ -1117,7 +1117,7 @@ def test_closing_waits_for_a_program_that_ends_by_itself(
 
 
 def test_a_closing_one_goes_once_its_program_ends(
-    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped
 ) -> None:
     """As the Daemon finds, looking each second."""
     stubborn(set_up, keeper, proj, reaped, seconds=2)
@@ -1127,7 +1127,7 @@ def test_a_closing_one_goes_once_its_program_ends(
 
 
 def test_a_closing_one_shows_nothing(
-    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped
 ) -> None:
     stubborn(set_up, keeper, proj, reaped)
     actions.close(set_up, "stub", keeper=keeper)
@@ -1145,7 +1145,7 @@ def test_a_closing_one_shows_nothing(
 
 
 def test_an_ended_one_closed_with_a_job_left_is_closing(
-    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped
 ) -> None:
     """A job its command left, e.g. by nohup, keeps it closing too, once closed by hephaistos."""
     # Its shell waits for nohup to ignore SIGHUP, which its end sends to its process group.
@@ -1164,7 +1164,7 @@ def test_an_ended_one_closed_with_a_job_left_is_closing(
 
 
 def test_a_session_killed_by_hand_with_programs_left_shows_them_at_once(
-    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped
 ) -> None:
     """hephaistos closed nothing: it is ended, its session gone, until nothing of it is left."""
     found = stubborn(set_up, keeper, proj, reaped)
@@ -1177,7 +1177,7 @@ def test_a_session_killed_by_hand_with_programs_left_shows_them_at_once(
         ("python3",),
     )
     assert found.pid is not None
-    os.kill(found.pid, signal.SIGKILL)
+    reaped.kill(found.pid)
     assert eventually(lambda: closing_looked_at(set_up, keeper) is None)
 
 
@@ -1186,7 +1186,7 @@ NOHUP_JOB = "nohup python3 -c 'import time; time.sleep(600)' >/dev/null 2>&1 &"
 
 
 def nohup_job(
-    paths: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int], then: str | None = None
+    paths: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped, then: str | None = None
 ) -> int:
     """A shell Terminal `sh` with a job started by `nohup`, then `then` typed, if given; its
     process.
@@ -1213,7 +1213,7 @@ def nohup_job(
 
 
 def test_a_shell_that_exits_leaving_a_job_shows_it_at_once(
-    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped
 ) -> None:
     """`exit` while a job of it ignores SIGHUP: ended, not closing, as hephaistos closed nothing;
     what is left shows at once, with no grace, and Kill ends it, then removes the row."""
@@ -1235,7 +1235,7 @@ def test_a_shell_that_exits_leaving_a_job_shows_it_at_once(
 
 
 def test_closing_a_shell_with_a_job_left_is_closing(
-    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped
 ) -> None:
     """As hephaistos closed it: its job shows after `terminals.kill_after_seconds`, with Kill."""
     kill_after(1.0)
@@ -1303,7 +1303,7 @@ def test_a_close_ends_a_session_renamed_meanwhile(
 
 
 def test_the_server_counts_as_left_in_no_terminal(
-    set_up: Paths, proj: Path, monkeypatch: pytest.MonkeyPatch, reaped: list[int]
+    set_up: Paths, proj: Path, monkeypatch: pytest.MonkeyPatch, reaped: Reaped
 ) -> None:
     """A server started where `HEPHAISTOS_TERMINAL` is set, e.g. by `terminal create` in a
     Terminal, is of none: else it would keep that one closing."""
@@ -1316,7 +1316,7 @@ def test_the_server_counts_as_left_in_no_terminal(
 
 
 def test_a_closing_one_names_programs_as_tmux_does(
-    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped
 ) -> None:
     """A script by its interpreter, as its `#!` line runs it, not by the 15 characters of its
     file the kernel keeps."""
@@ -1340,7 +1340,7 @@ def test_a_kill_that_leaves_processes_fails(
     set_up: Paths,
     keeper: TmuxKeeper,
     proj: Path,
-    reaped: list[int],
+    reaped: Reaped,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """E.g. a process of root in its scope: it says what is left, and stays closing."""
@@ -1361,7 +1361,7 @@ def test_a_kill_that_leaves_processes_fails(
 
 
 def test_what_a_lost_one_left_shows_and_is_killed_keeping_it_lost(
-    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped
 ) -> None:
     """Its server killed in the same boot, a program that ignores SIGHUP runs on: the Terminal
     is lost, with that program left; Kill ends it, and it stays lost, to be restored."""
@@ -1398,7 +1398,7 @@ def test_killing_a_lost_one_that_left_nothing_keeps_it_lost(
 
 
 def test_what_a_lost_one_left_that_cannot_be_killed_keeps_it_lost(
-    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped
 ) -> None:
     found = stubborn(set_up, keeper, proj, reaped)
     assert found.pid is not None
@@ -1420,7 +1420,7 @@ def test_killing_what_a_lost_one_left_spares_it_once_restored_meanwhile(
     set_up: Paths,
     request: pytest.FixtureRequest,
     proj: Path,
-    reaped: list[int],
+    reaped: Reaped,
     scoped: bool,  # noqa: FBT001
 ) -> None:
     """By another client, between two looks of the Kill, once what was left ended: its new shell
@@ -1457,7 +1457,7 @@ def test_restoring_a_lost_one_with_a_program_left_is_refused(
     set_up: Paths,
     request: pytest.FixtureRequest,
     proj: Path,
-    reaped: list[int],
+    reaped: Reaped,
     scoped: bool,  # noqa: FBT001
 ) -> None:
     """While a program that ignored SIGHUP as its server ended runs on: with systemd, a second
@@ -1475,7 +1475,7 @@ def test_restoring_a_lost_one_with_a_program_left_is_refused(
     assert stored(set_up)["stub"] == lost
     assert keeper.sessions() == []
     assert found.pid is not None
-    os.kill(found.pid, signal.SIGKILL)
+    reaped.kill(found.pid)
     pid = found.pid
     eventually(lambda: not alive(pid))
     restored = actions.restore(set_up, "stub", keeper=keeper, environment={"SHELL": "/bin/sh"})
@@ -1483,7 +1483,7 @@ def test_restoring_a_lost_one_with_a_program_left_is_refused(
 
 
 def test_closing_a_lost_one_with_a_program_left_keeps_it_closing(
-    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped
 ) -> None:
     """As one whose session closed when it was found lost: nothing is forgotten while it runs;
     its programs show once `terminals.kill_after_seconds` passed since."""
@@ -1504,13 +1504,13 @@ def test_closing_a_lost_one_with_a_program_left_keeps_it_closing(
 
 
 def test_a_lost_one_keeps_its_row_once_nothing_of_it_is_left(
-    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped
 ) -> None:
     """Once the program left ends, the Daemon stops looking at it; it stays lost, to restore."""
     pid = stubborn(set_up, keeper, proj, reaped).pid
     assert pid is not None
     lose_all(keeper, set_up)
-    os.kill(pid, signal.SIGKILL)
+    reaped.kill(pid)
     eventually(lambda: not alive(pid))
     assert not actions.observer.observe_closing(set_up, keeper)
     lost = stored(set_up)["stub"]
@@ -1560,7 +1560,7 @@ def test_the_process_asking_is_left_of_no_terminal(
 
 
 def test_one_started_in_another_scope_from_inside_is_left_of_none(
-    set_up: Paths, systemd_keeper: TmuxKeeper, proj: Path, reaped: list[int]
+    set_up: Paths, systemd_keeper: TmuxKeeper, proj: Path, reaped: Reaped
 ) -> None:
     """Its scope gone, nothing is left of a Terminal that ran in one, though a process that
     went into another scope, by `systemd-run --scope`, keeps its environment."""
@@ -1599,7 +1599,7 @@ def test_one_whose_remains_cannot_be_told_keeps_its_row_and_the_others_go_on(
     set_up: Paths,
     keeper: TmuxKeeper,
     proj: Path,
-    reaped: list[int],
+    reaped: Reaped,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """E.g. as systemd does not answer about its scope: what is left of it is unknown, not none,
@@ -1623,7 +1623,7 @@ def test_one_whose_remains_cannot_be_told_keeps_its_row_and_the_others_go_on(
         return leftovers(self, terminal_id, scoped=scoped)
 
     monkeypatch.setattr(TmuxKeeper, "leftovers", unanswered)
-    os.kill(pids["other"], signal.SIGKILL)
+    reaped.kill(pids["other"])
     eventually(lambda: not alive(pids["other"]))
     unknown = "cannot tell what is left of terminal stub, as systemctl failed"
     # The caller looks again, with a new Keeper.
@@ -1648,7 +1648,7 @@ def test_a_scope_systemd_does_not_answer_about_keeps_its_terminal(
     set_up: Paths,
     systemd_keeper: TmuxKeeper,
     proj: Path,
-    reaped: list[int],
+    reaped: Reaped,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A process in its scope that removed `HEPHAISTOS_TERMINAL`: while systemd does not answer,

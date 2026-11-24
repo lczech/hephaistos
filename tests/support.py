@@ -1,19 +1,22 @@
 """Helpers for tests: git repositories, running the CLI as its entry point does, free ports, a
 stand-in for the Watcher, the API's schema, systemd's answers, a checkout with a Desktop, the
-texts of tracked files, and waiting for a condition."""
+texts of tracked files, waiting for a condition, and the processes a test leaves behind."""
 
+import contextlib
 import functools
 import json
 import os
 import re
+import select
+import signal
 import socket
 import subprocess
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import pytest
 
@@ -268,3 +271,67 @@ def kill_nothing(_: object, terminal_id: uuid.UUID, *, scoped: bool) -> bool:
     root."""
     del terminal_id, scoped
     return True
+
+
+#: Seconds a process killed by SIGKILL gets to end: the kernel ends it at once, but a loaded
+#: Machine may take a while.
+KILLED_END = 5.0
+
+
+class Reaped:
+    """The processes a test leaves behind, killed once it ended, whatever it did (`__exit__`).
+
+    Each held by a pidfd (pidfd_open(2)) from the moment it is added, so that no signal reaches
+    a process that took its ID since it ended; on Linux. Killed, then waited for: reaped where
+    it is a child of this process, which no Popen waits for, else until it ended.
+    """
+
+    def __init__(self) -> None:
+        """None held yet."""
+        self._held: dict[int, int] = {}  # each pid, and its pidfd
+        self._ending = contextlib.ExitStack()
+
+    def append(self, pid: int) -> None:
+        """Holds `pid`, to kill once the test ended; nothing for one that ended already."""
+        if pid in self._held:
+            return
+        try:
+            held = os.pidfd_open(pid)
+        except ProcessLookupError:
+            return
+        self._held[pid] = held
+        self._ending.callback(self._end, held)  # each, whatever the others raise
+
+    def extend(self, pids: Iterable[int]) -> None:
+        """Holds each of `pids`, as `append`."""
+        for pid in pids:
+            self.append(pid)
+
+    def kill(self, pid: int) -> None:
+        """SIGKILL for `pid`, which this holds; nothing for one that ended."""
+        with contextlib.suppress(ProcessLookupError):
+            signal.pidfd_send_signal(self._held[pid], signal.SIGKILL)
+
+    @staticmethod
+    def _end(held: int) -> None:
+        try:
+            with contextlib.suppress(ProcessLookupError):
+                signal.pidfd_send_signal(held, signal.SIGKILL)
+            try:
+                os.waitid(os.P_PIDFD, held, os.WEXITED)
+            except ChildProcessError:  # not a child: readable once it ended (pidfd_open(2))
+                ended = select.poll()
+                ended.register(held, select.POLLIN)
+                assert ended.poll(KILLED_END * 1000), (
+                    f"killed, but not ended within {KILLED_END:g} s"
+                )
+        finally:
+            os.close(held)
+
+    def __enter__(self) -> Self:
+        """Holds what is added, until the context ends."""
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        """Kills each process held, and waits for it."""
+        self._ending.close()

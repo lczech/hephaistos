@@ -1,7 +1,5 @@
-import contextlib
 import logging
 import os
-import signal
 import subprocess
 import time
 from collections.abc import Iterator
@@ -10,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from hephaistos.core.utils import processes
-from support import Spawn, eventually
+from support import Reaped, Spawn, eventually
 
 
 @pytest.fixture
@@ -71,7 +69,7 @@ def test_ps_failing_is_warned_of_once(tmp_path: Path, caplog: pytest.LogCaptureF
 
 
 @pytest.fixture
-def tagged() -> Iterator[tuple[str, int]]:
+def tagged(reaped: Reaped) -> tuple[str, int]:
     """A value of a variable of our own, and a process whose environment sets it, not a child.
 
     Its shell exits once it started it, so another process takes it as a child (`_parent`).
@@ -86,9 +84,8 @@ def tagged() -> Iterator[tuple[str, int]]:
         check=True,
     )
     pid = int(started.stdout)
-    yield value, pid
-    with contextlib.suppress(ProcessLookupError):
-        os.kill(pid, signal.SIGKILL)
+    reaped.append(pid)
+    return value, pid
 
 
 def test_with_a_variable(tagged: tuple[str, int]) -> None:
@@ -100,7 +97,7 @@ def test_with_a_variable(tagged: tuple[str, int]) -> None:
 
 
 def test_with_a_variable_leaves_out_this_process_and_its_descendants(
-    spawned: Spawn, reaped: list[int]
+    spawned: Spawn, reaped: Reaped
 ) -> None:
     value = f"tag-{os.getpid()}-{time.monotonic_ns()}"
     # Its shell waits for sleep, which is not its last command: a grandchild.

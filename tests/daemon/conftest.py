@@ -1,8 +1,7 @@
-import contextlib
+import functools
 import json
 import os
 import shutil
-import signal
 import stat
 import sys
 from collections.abc import Iterator
@@ -12,6 +11,7 @@ import pytest
 
 from hephaistos.core.db.sessions import write_session
 from hephaistos.core.registry import clones, machines, repositories
+from hephaistos.core.utils import processes
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon import unit
 from support import SlowGit, clone, create
@@ -29,9 +29,14 @@ def repo(paths: Paths, tmp_path: Path) -> Path:
     return repo
 
 
+#: Set in the process of a SlowGit as it sleeps, to the file that names it.
+SLOW_VARIABLE = "PYTEST_SLOW_GIT"
+
+
 @pytest.fixture
 def slow_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[SlowGit]:
-    """A SlowGit, also for the Daemons that tests start; killed at the end if it still sleeps."""
+    """A SlowGit, also for the Daemons that tests start; killed at the end if it still sleeps,
+    held by a pidfd once found to be that one, by its variable (`SLOW_VARIABLE`)."""
     bin_dir = tmp_path / "slow"
     bin_dir.mkdir()
     slow = SlowGit(tmp_path / "hang", tmp_path / "git.pid")
@@ -39,13 +44,18 @@ def slow_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[SlowGi
         bin_dir / "git",
         f'#!/bin/sh\n[ -e {slow.hang} ] || exec {shutil.which("git")} "$@"\n'
         f"echo $$ > {slow.started}.new && mv {slow.started}.new {slow.started}\n"
-        "exec sleep 60 >/dev/null 2>&1\n",  # holding no pipe of the Daemon open
+        # Holding no pipe of the Daemon open.
+        f"exec env {SLOW_VARIABLE}={slow.started} sleep 60 >/dev/null 2>&1\n",
     )
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     yield slow
     if slow.started.exists():
-        with contextlib.suppress(ProcessLookupError):
-            os.kill(int(slow.started.read_text()), signal.SIGKILL)
+        pid = int(slow.started.read_text())
+        ours = functools.partial(
+            processes.has_variable, variable=SLOW_VARIABLE, value=str(slow.started)
+        )
+        with processes.Held([pid], ours) as held:
+            held.kill()
 
 
 FAKE = Path(__file__).with_name("fake_systemd.py")
@@ -83,5 +93,7 @@ def systemd(paths: Paths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> It
     yield program
     started = state / "state.json"
     if started.exists() and (pid := json.loads(started.read_text())["pid"]):
-        with contextlib.suppress(ProcessLookupError):
-            os.kill(pid, signal.SIGKILL)
+        # Held once found to be the Daemon of this fake, by its variable.
+        ours = functools.partial(processes.has_variable, variable="FAKE_SYSTEMD", value=str(state))
+        with processes.Held([pid], ours) as held:
+            held.kill()
