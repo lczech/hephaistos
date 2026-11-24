@@ -182,7 +182,8 @@ class Stream(Protocol):
     async def keys(self, data: bytes) -> None:
         """Passes `data` to the program as typed, byte for byte, e.g. ESC [ H for Home.
 
-        Returns once the Keeper takes more, e.g. after a long paste, so that its caller waits.
+        Ctrl+D alone, once the program ended, closes the session instead, as attached from the
+        CLI. Returns once the Keeper takes more, e.g. after a long paste, so that its caller waits.
         """
         ...
 

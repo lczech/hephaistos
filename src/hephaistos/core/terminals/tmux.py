@@ -35,7 +35,7 @@ from hephaistos.core.terminals.keeper import (
     ProgramRunningError,
     Session,
 )
-from hephaistos.core.terminals.tmux_stream import ENDED_OPTION, TmuxStream, ending, tmux_time
+from hephaistos.core.terminals.tmux_stream import DEAD, ENDED_OPTION, TmuxStream, ending, tmux_time
 from hephaistos.core.utils import logs, processes
 from hephaistos.core.utils import scopes as scopes_module
 from hephaistos.core.utils.errors import HephaistosError
@@ -384,7 +384,7 @@ set -g history-limit {history}
 set -g update-environment "{variables}"
 set -g remain-on-exit on
 set-hook -g pane-died {{ if-shell -F "{_CLOSED}" kill-pane "set-option -p {ENDED_OPTION} 1" }}
-bind -n C-d if-shell -F "#{{pane_dead}}" kill-pane "send-keys C-d"
+bind -n C-d if-shell -F "{DEAD}" kill-pane "send-keys C-d"
 """
     if hinting:
         body += f'set -g remain-on-exit-format "{_DEAD_LINE}"\n'

@@ -753,6 +753,44 @@ def test_an_ended_terminal_says_so_after_its_screen(keeper: TmuxKeeper, tmp_path
     assert ended.ending.status == 4
 
 
+def test_ctrl_d_closes_an_ended_terminal_as_attached_from_the_cli(
+    keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    """Control mode runs no key bindings, so the stream does what ours binds to Ctrl+D."""
+    session = new(keeper, tmp_path, ["sh", "-c", "exit 3"])
+    eventually(lambda: keeper.session("t").ending)
+
+    async def scenario() -> list[Event]:
+        async with keeper.stream(session, SIZE) as stream:
+            events = await collect(stream, lambda found: isinstance(found[-1], Ended))
+            await stream.keys(tmux_stream.CTRL_D)
+            return events + [event async for event in stream.events()]
+
+    events = run(scenario())
+    assert [type(event) for event in events] == [Screen, Ended]
+    assert not keeper.sessions()
+
+
+def test_ctrl_d_reaches_a_running_program_and_the_stream_goes_on(
+    keeper: TmuxKeeper, logger: tuple[Session, Path]
+) -> None:
+    """tmux answers the command that tells a dead pane apart in two blocks, which the stream
+    takes in order: a Screen asked for after it still comes."""
+    session, log = logger
+
+    async def scenario() -> list[Event]:
+        async with keeper.stream(session, SIZE) as stream:
+            await collect(stream, lambda found: isinstance(found[-1], Screen))
+            await stream.keys(tmux_stream.CTRL_D)
+            await stream.keys(b"x")
+            stream.repaint()
+            return await collect(stream, lambda found: isinstance(found[-1], Screen))
+
+    assert isinstance(run(scenario())[-1], Screen)
+    assert received(log) == b"\x04x"
+    assert keeper.session("t").ending is None
+
+
 def test_the_events_end_once_the_shell_exits(keeper: TmuxKeeper, tmp_path: Path) -> None:
     session = new(keeper, tmp_path, None)
 

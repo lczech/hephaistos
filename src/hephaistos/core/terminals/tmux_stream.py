@@ -74,6 +74,12 @@ FIRST_PER_LINE = 100e-6
 READ_SIZE = 1 << 16
 #: Our option on a pane kept once ended: a marker that our hook kept it (`TmuxKeeper`).
 ENDED_OPTION = "@hephaistos_ended"
+#: Ctrl+D, as a terminal emulator sends it, typed alone: our config binds it to close a dead
+#: pane, as a shell closes, and to pass it on to any other (`tmux.config_text`), for clients that
+#: run key bindings; control mode runs none, so the stream does the same.
+CTRL_D = b"\x04"
+#: Whether a pane is dead, its program ended: the condition of that binding.
+DEAD = "#{pane_dead}"
 #: Lines of a reply of tmux that a log record quotes at most.
 QUOTED_LINES = 3
 
@@ -841,8 +847,9 @@ class TmuxStream:
         done: Callable[[Reply], list[Event]] | None = None,
         *,
         warn: bool = False,
+        count: int = 1,
     ) -> None:
-        """Writes one command; `done` gets its reply.
+        """Writes one command, which tmux answers in `count` blocks; `done` gets each reply.
 
         Without `done`, a failure is logged, as a warning with `warn`, e.g. for one the stream
         needs.
@@ -856,7 +863,7 @@ class TmuxStream:
             return []
 
         handler = done or logged
-        self._write(line, 1, lambda replies: handler(replies[0]))
+        self._write(line, count, lambda replies: [e for reply in replies for e in handler(reply)])
 
     def _write(self, line: str, count: int, done: Callable[[list[Reply]], list[Event]]) -> bool:
         """Writes a line of `count` commands; False if the client takes no more.
@@ -990,10 +997,23 @@ class TmuxStream:
             yield event
 
     async def keys(self, data: bytes) -> None:
-        """See `Stream.keys`: by `send-keys -H`, which passes each byte as it is, unlike `-l`."""
-        for start in range(0, len(data), KEYS_PER_COMMAND):
-            chunk = data[start : start + KEYS_PER_COMMAND]
-            self._send(f"send-keys -t {self._target} -H {chunk.hex(' ')}")
+        """See `Stream.keys`: by `send-keys -H`, which passes each byte as it is, unlike `-l`.
+
+        Ctrl+D alone closes a dead pane, as our config binds it (`CTRL_D`): tmux tells, as it
+        runs the command, whether the pane is dead, and runs the one it chose in a block of its
+        own, after that of `if-shell`.
+        """
+        target = self._target
+        if data == CTRL_D:
+            passed = f"send-keys -t {target} -H {data.hex()}"
+            self._send(
+                f"if-shell -F -t {target} '{DEAD}' {{ kill-pane -t {target} }} {{ {passed} }}",
+                count=2,
+            )
+        else:
+            for start in range(0, len(data), KEYS_PER_COMMAND):
+                chunk = data[start : start + KEYS_PER_COMMAND]
+                self._send(f"send-keys -t {target} -H {chunk.hex(' ')}")
         stdin, _ = self._pipes()
         with contextlib.suppress(ConnectionError):  # the client ended: the keys go nowhere
             await stdin.drain()

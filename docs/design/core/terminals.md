@@ -66,7 +66,7 @@ Since tmux 3.3, `remain-on-exit-format` gives the line in a dead pane: what ende
 It is short, as tmux cuts it at the width of the pane, and names a signal by its number, all that tmux gives.
 tmux 3.2a shows its own line, "Pane is dead (status 1, …)", without the hint.
 tmux draws the line on the bottom row, after scrolling the screen up one line: the rows between the output and the line stay empty, and the top line, e.g. the only line of the message for a typo, moves into the scrollback, unless a larger client pulls it back.
-A client in control mode runs no key bindings, so the Terminal View does the same itself.
+A client in control mode runs no key bindings, so its stream does the same itself ([streaming](#streaming)).
 
 tmux before 3.6, built with utempter as Ubuntu's and Debian's are, sometimes never learns that the process of a pane ended ([tmux 4559](https://github.com/tmux/tmux/issues/4559)): utempter resets the handler of SIGCHLD while the pane closes.
 About one exit in five left a pane dead and blank, its hook not run, until another child of the server ended.
@@ -167,6 +167,8 @@ The stream ends a block of reply only with the `%end` or `%error` of the time an
 Keys go by `send-keys -H`, at most 256 bytes a command: it passes every byte as it is, with each version and keyboard mode.
 One command takes at most about 8000, past which tmux sends nothing and still says it did, and its time grows faster than its length.
 `send-keys -l` is not exact: it loses NUL, and from tmux 3.5, for a program that asked for modifyOtherKeys, control keys and the newlines of a paste.
+Ctrl+D typed alone goes as our binding has it ([ends](#ends)), on the same condition: `if-shell` on `#{pane_dead}`, which kills a dead pane, and else passes the key on by `send-keys -H`, so that tmux tells whether the pane is dead as it runs it.
+tmux answers the command it chose in a block of its own, after that of `if-shell`, so the stream expects two.
 
 The pane takes the size of the client used last (`window-size latest`, the default of tmux): of the stream once it attaches, or after its keys, else e.g. of the CLI attached beside, once that is used.
 The stream says when the size of the pane changes (`%layout-change`), as its output is written for that size.
