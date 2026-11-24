@@ -103,6 +103,9 @@
   --found: #ffd38a;
   --found-current: var(--accent);
   --found-text: #1e1e1e;
+  /* The selection in a Terminal View where `gui.terminal.selection_*` is auto: a grey seen
+   * through, which reads alike over light and dark text and backgrounds, so in both themes. */
+  --terminal-selection: rgba(128, 128, 128, 0.35);
 
   /* What the pointer or the keys are on, and what is marked or on (docs/design/gui/looks.md):
    * - hover: under the pointer, or, in menus and pickers, under the keys too: grey, lighter for

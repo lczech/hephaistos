@@ -74,6 +74,8 @@ The tab shown in the Group that has the focus is underlined in the accent (`--ma
 
 Lines between Groups and between a list's groups of rows have their own colours (`--divider`, `--line`).
 
+A Terminal View takes the colours of the theme unless `[gui.terminal]` sets them: its text and background (`--text`, `--background`), and its selection, a grey seen through, which reads alike over light and dark, so the same in both themes (`--terminal-selection`); it reads them from the page, as the theme shows them ([views](views.md#terminal)).
+
 Scrollbars are as VS Code's (`scrollbars.css`): no track, a quiet thumb (`--fill-scrollbar`), lighter while the pointer is over what scrolls, lighter again over the thumb, and most while dragged.
 The diffs keep their renderer's own, whose layout counts on their size, in the same shades; Firefox shows only the thumb's colour.
 

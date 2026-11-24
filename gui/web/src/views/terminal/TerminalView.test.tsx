@@ -159,11 +159,13 @@ function serveTerminal({
   });
 }
 
-/** The colours of `theme.css` that the View reads, which tests do not load. */
-const LIGHT = { background: "#ffffff", text: "#1f1f1f" };
-const DARK = { background: "#1e2024", text: "#d0d0d0" };
-const THEMES = `:root { --background: ${LIGHT.background}; --text: ${LIGHT.text}; }
-:root[data-theme="dark"] { --background: ${DARK.background}; --text: ${DARK.text}; }`;
+/** The colours of `theme.css` that the View reads, which tests do not load; without spaces, as
+ * jsdom gives them back so. */
+const LIGHT = { background: "#ffffff", text: "#1f1f1f", selection: "rgba(0,0,0,0.3)" };
+const DARK = { background: "#1e2024", text: "#d0d0d0", selection: "rgba(255,255,255,0.3)" };
+const themed = (selector: string, { background, text, selection }: typeof LIGHT) =>
+  `${selector} { --background: ${background}; --text: ${text}; --terminal-selection: ${selection}; }`;
+const THEMES = `${themed(":root", LIGHT)}\n${themed(':root[data-theme="dark"]', DARK)}`;
 
 /** The colours of the themes, for this test. */
 function showThemes(): void {
@@ -760,9 +762,9 @@ describe("the Terminal View", () => {
         background: DARK.background,
         cursor: "#00ff00", // as the text
         cursorAccent: DARK.background,
+        selectionBackground: DARK.selection, // of the theme, as selection_dark is auto
       },
     });
-    expect(options.theme).not.toMatchObject({ selectionBackground: "#abcdef" });
     expect(last().messages).toContainEqual({
       colours: { foreground: "#00ff00", background: DARK.background },
     });

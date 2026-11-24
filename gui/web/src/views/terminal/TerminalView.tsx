@@ -78,8 +78,6 @@ export function scrollbackFor(history: number): number {
 /** What a setting of [gui.terminal] says to take the look of the GUI, or of code, as
  * src/hephaistos/core/defaults.toml documents. */
 const AUTO = "auto";
-/** The colour of the selection where `selection_*` is `auto`, in either theme. */
-const SELECTION = "rgba(128, 128, 128, 0.35)";
 /** The 16 colours of a palette, as xterm.js names them, in the order of the setting. */
 const PALETTE = [
   "black",
@@ -152,7 +150,7 @@ function lookOf(element: Element, look: Look): ITerminalOptions & { theme: IThem
     foreground,
     cursor: ofScheme("cursor_colour") ?? foreground,
     cursorAccent: background,
-    selectionBackground: ofScheme("selection") ?? SELECTION,
+    selectionBackground: ofScheme("selection") ?? themed(element, "--terminal-selection"),
   };
   return { ...options, theme };
 }
