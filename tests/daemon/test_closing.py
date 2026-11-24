@@ -3,12 +3,21 @@
 import asyncio
 import logging
 import threading
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
+from hephaistos.core.db.sessions import read_session, write_session
 from hephaistos.core.observers import terminals as observer
+from hephaistos.core.registry import machines
+from hephaistos.core.state import terminals as state
+from hephaistos.core.terminals.keeper import Session
+from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils.errors import HephaistosError
+from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.paths import Paths
+from hephaistos.core.utils.scopes import Scopes
 from hephaistos.daemon import closing
 from hephaistos.daemon.closing import Closing
 
@@ -112,3 +121,89 @@ def test_it_looks_until_a_look_succeeds_and_none_closes(
         "looking at the terminals that close failed",
         "looking at the terminals that close again",
     ]
+
+
+def closing_in_a_scope(paths: Paths) -> None:
+    """A Terminal that ran in a scope, closing, as processes of it were left."""
+    machines.set_up(paths, "laptop")
+    terminal_id = new_id()
+    now = datetime.now(UTC)
+    found = Session(
+        key="$1",
+        terminal_id=terminal_id,
+        id_text=str(terminal_id),
+        name="stub",
+        directory=Path("/home/u/proj"),
+        current_directory=None,
+        program="python3",
+        pid=4242,
+        attached=0,
+        created_at=now,
+        active_at=now,
+        panes=1,
+        scoped=True,
+    )
+    boot = observer.boot_id()
+    for sessions, left in [([found], {}), ([], {terminal_id: ["python3"]})]:
+        if not sessions:
+            with write_session(paths) as written:
+                stored = state.by_id(written, terminal_id)
+                assert stored is not None
+                state.close_asked(written, stored, now)
+        with read_session(paths) as read:
+            started = read.clock_value
+        with write_session(paths) as written:
+            state.update(
+                written,
+                sessions,
+                running=True,
+                boot_id=boot,
+                started=started,
+                closing=state.Closing(left, timedelta(seconds=5)),
+            )
+    with read_session(paths) as read:
+        assert [t.status for t in state.on_this_machine(read)] == [state.TerminalStatus.CLOSING]
+
+
+def test_a_keeper_whose_systemd_did_not_answer_is_made_anew(
+    paths: Paths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """systemd did not answer the first Keeper, e.g. in time under load: what is left of a
+    Terminal in a scope is unknown then. A new Keeper asks again, so the Terminal closes once
+    its scope is gone, without being woken, e.g. by a pass of the Watcher."""
+    monkeypatch.setattr(closing, "INTERVAL", 0.01)
+    closing_in_a_scope(paths)
+    systemctl = tmp_path / "systemctl"  # shows no cgroup: the scope is gone
+    systemctl.write_text("#!/bin/sh\nexit 0\n")
+    systemctl.chmod(0o755)
+    answers: list[Scopes | None] = [None, Scopes("systemd-run", {}, str(systemctl))]
+    asked = 0
+
+    def made(paths: Paths) -> TmuxKeeper:
+        def detect() -> Scopes | None:
+            nonlocal asked
+            asked += 1
+            return answers[min(asked, len(answers)) - 1]
+
+        return TmuxKeeper(
+            binary="tmux",
+            socket="unused",
+            config_file=tmp_path / "unused",
+            history=0,
+            detect_scopes=detect,
+            daemon_status=paths.daemon_status,
+        )
+
+    monkeypatch.setattr(TmuxKeeper, "from_settings", made)
+
+    async def run() -> None:
+        task = asyncio.create_task(Closing(paths).run())
+        while True:
+            with read_session(paths) as read:
+                if not state.on_this_machine(read):
+                    break
+            await asyncio.sleep(0.01)
+        task.cancel()
+
+    asyncio.run(asyncio.wait_for(run(), timeout=20))
+    assert asked == len(answers)

@@ -7,7 +7,8 @@ closing until none is left. The Daemon looks each second, so that a program that
 3 min ends its Terminal within about a second, and a GUI hears of it by its live hints, as of any
 write. It starts looking as it starts, after each pass of the Watcher, which observes Terminals,
 and when its Server closes or kills one; idle otherwise. A look that fails, e.g. as the database
-is busy, says nothing of what closes, so it looks again each second until one succeeds.
+is busy, says nothing of what closes, so it looks again each second until one succeeds, with a
+new Keeper, which asks systemd again whether it has scopes, e.g. after it did not answer in time.
 """
 
 import asyncio
@@ -46,12 +47,13 @@ class Closing:
         while True:
             await self._woken.wait()
             self._woken.clear()
-            # One Keeper while they close, as it asks systemd once whether it has scopes.
+            # One Keeper while they close, as it asks systemd once whether it has scopes; a new
+            # one after a failed look, which asks again, as systemd may not have answered then.
             keeper = TmuxKeeper.from_settings(self._paths)
-            while True:
-                if await self._looked(keeper) is False:
-                    break
+            while (closing := await self._looked(keeper)) is not False:
                 await asyncio.sleep(INTERVAL)
+                if closing is None:
+                    keeper = TmuxKeeper.from_settings(self._paths)
 
     async def _looked(self, keeper: TmuxKeeper) -> bool | None:
         """Looks once; whether any still closes, None if looking failed.
