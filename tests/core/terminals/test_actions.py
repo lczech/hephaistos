@@ -19,7 +19,7 @@ from hephaistos.core.registry import machines
 from hephaistos.core.state import terminals
 from hephaistos.core.state.terminals import NoSuchTerminalError, TerminalState, TerminalStatus
 from hephaistos.core.terminals import actions
-from hephaistos.core.terminals.keeper import KeeperError, LeftUnknownError, Session
+from hephaistos.core.terminals.keeper import KeeperError, LeftoversUnknownError, Session
 from hephaistos.core.terminals.tmux import TERMINAL_UNIT, TmuxKeeper, scope_of
 from hephaistos.core.utils import processes, scopes
 from hephaistos.core.utils.errors import HephaistosError
@@ -1350,7 +1350,7 @@ def test_a_kill_that_leaves_processes_fails(
     assert actions.close(set_up, "stub", keeper=keeper).closing is not None
 
     with monkeypatch.context() as fault:
-        fault.setattr(TmuxKeeper, "kill_left", kill_nothing)
+        fault.setattr(TmuxKeeper, "kill_leftovers", kill_nothing)
         with pytest.raises(
             actions.NotKilledError,
             match=r"^terminal stub is closing, and python3 is still running in it, which could"
@@ -1448,9 +1448,9 @@ def test_a_lost_one_keeps_its_row_once_nothing_of_it_is_left(
     assert not actions.observer.observe_closing(set_up, keeper)
 
 
-#: A script for a pane: what `Keeper.left` finds of its own Terminal, written to the file `$1`;
+#: A script for a pane: what `Keeper.leftovers` finds of its own Terminal, written to the file `$1`;
 #: `$2` says whether by its scope. The Keeper runs no tmux for it.
-LEFT_OF_ITSELF = """
+LEFTOVERS_OF_ITSELF = """
 import os, sys, time, uuid
 from pathlib import Path
 from hephaistos.core.terminals.tmux import TmuxKeeper
@@ -1464,8 +1464,8 @@ keeper = TmuxKeeper(
     history=0,
     detect_scopes=scopes.detect if scoped else lambda: None,
 )
-left = keeper.left(uuid.UUID(os.environ["HEPHAISTOS_TERMINAL"]), scoped=scoped)
-Path(sys.argv[1] + ".new").write_text(" ".join(left) or "-")
+leftovers = keeper.leftovers(uuid.UUID(os.environ["HEPHAISTOS_TERMINAL"]), scoped=scoped)
+Path(sys.argv[1] + ".new").write_text(" ".join(leftovers) or "-")
 os.replace(sys.argv[1] + ".new", sys.argv[1])
 time.sleep(600)  # until its server ends
 """
@@ -1481,7 +1481,7 @@ def test_the_process_asking_is_left_of_no_terminal(
     """Not even of the one it runs in: e.g. the CLI closing the Terminal it runs in."""
     keeper: TmuxKeeper = request.getfixturevalue("systemd_keeper" if scoped else "keeper")
     said = proj / "left"
-    command = [sys.executable, "-c", LEFT_OF_ITSELF, str(said), "scoped" if scoped else "-"]
+    command = [sys.executable, "-c", LEFTOVERS_OF_ITSELF, str(said), "scoped" if scoped else "-"]
     created = actions.create(set_up, proj, name="asks", command=command, keeper=keeper)
     if scoped:
         assert scope_of(keeper.session("asks").pid) == f"{TERMINAL_UNIT}-{created.id}.scope"
@@ -1521,8 +1521,8 @@ def test_one_started_in_another_scope_from_inside_is_left_of_none(
     manager = keeper.scopes
     unit = f"{TERMINAL_UNIT}-{observed.id}.scope"
     assert eventually(lambda: manager.cgroup(unit) is None)  # collected
-    assert keeper.left(observed.id, scoped=True) == []
-    assert keeper.left(observed.id, scoped=False) == ["sleep"]  # by its variable
+    assert keeper.leftovers(observed.id, scoped=True) == []
+    assert keeper.leftovers(observed.id, scoped=False) == ["sleep"]  # by its variable
 
 
 def test_one_whose_remains_cannot_be_told_keeps_its_row_and_the_others_go_on(
@@ -1545,18 +1545,19 @@ def test_one_whose_remains_cannot_be_told_keeps_its_row_and_the_others_go_on(
         pids[name] = pid
         assert actions.close(set_up, name, keeper=keeper, wait=0).closing is not None
     before = stored(set_up)["stub"]
-    left = TmuxKeeper.left
+    leftovers = TmuxKeeper.leftovers
 
     def unanswered(self: TmuxKeeper, terminal_id: uuid.UUID, *, scoped: bool) -> list[str]:
         if terminal_id == before.id:
-            raise LeftUnknownError(str(terminal_id), "systemctl failed", lasting=False)
-        return left(self, terminal_id, scoped=scoped)
+            raise LeftoversUnknownError(str(terminal_id), "systemctl failed", lasting=False)
+        return leftovers(self, terminal_id, scoped=scoped)
 
-    monkeypatch.setattr(TmuxKeeper, "left", unanswered)
+    monkeypatch.setattr(TmuxKeeper, "leftovers", unanswered)
     os.kill(pids["other"], signal.SIGKILL)
     eventually(lambda: not alive(pids["other"]))
     unknown = "cannot tell what is left of terminal stub, as systemctl failed"
-    with pytest.raises(LeftUnknownError, match=f"^{unknown}$"):  # to look again, with a new Keeper
+    # The caller looks again, with a new Keeper.
+    with pytest.raises(LeftoversUnknownError, match=f"^{unknown}$"):
         actions.observer.observe_closing(set_up, keeper)
     assert stored(set_up) == {"stub": before}  # the other closed
     actions.create(set_up, proj, name="web", keeper=keeper, environment={"SHELL": "/bin/sh"})

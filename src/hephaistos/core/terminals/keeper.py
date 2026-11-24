@@ -32,8 +32,8 @@ class NoSuchSessionError(KeeperError):
     """No session has that name."""
 
 
-class LeftUnknownError(KeeperError):
-    """What is left of a Terminal cannot be told (`Keeper.left`), e.g. as systemd does not answer.
+class LeftoversUnknownError(KeeperError):
+    """The leftovers of a Terminal are unknown (`Keeper.leftovers`), e.g. as systemd cannot answer.
 
     It says why, the fact alone, as what to do depends on where it is asked; `lasting` where that
     stays so here, e.g. as no systemd user manager answers, else it may pass, e.g. as systemd did
@@ -47,9 +47,9 @@ class LeftUnknownError(KeeperError):
         self.why = why
         self.lasting = lasting
 
-    def named(self, name: str) -> "LeftUnknownError":
+    def named(self, name: str) -> "LeftoversUnknownError":
         """The same error, naming the Terminal by `name`."""
-        return LeftUnknownError(escaped(name), self.why, lasting=self.lasting)
+        return LeftoversUnknownError(escaped(name), self.why, lasting=self.lasting)
 
 
 class ProgramRunningError(HephaistosError):
@@ -293,30 +293,30 @@ class Keeper(Protocol):
         """
         ...
 
-    def left(self, terminal_id: uuid.UUID, *, scoped: bool) -> list[str]:
+    def leftovers(self, terminal_id: uuid.UUID, *, scoped: bool) -> list[str]:
         """The programs still running of a Terminal whose session is gone, each named once.
 
         E.g. one that ignores SIGHUP, which outlives closing its session. Empty once none is.
         `scoped` says whether it ran in a scope of its own (`Session.scoped`). Never the process
-        asking, nor the Daemon, nor what they started. Raises LeftUnknownError where what is
+        asking, nor the Daemon, nor what they started. Raises LeftoversUnknownError where what is
         left cannot be told, e.g. as systemd does not answer about its scope: never empty then.
         """
         ...
 
-    def check_left(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
-        """Raises LeftUnknownError where `left` cannot tell here what is left of a Terminal.
+    def check_leftovers(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
+        """Raises LeftoversUnknownError where `leftovers` cannot tell here those of a Terminal.
 
         That is known before asking about the Terminal: of one that ran in a scope, where the
         systemd user manager does not answer, e.g. in some sudo or container shells, or did not
-        answer in time (`LeftUnknownError.lasting`). The manager is asked unless this Keeper
+        answer in time (`LeftoversUnknownError.lasting`). The manager is asked unless this Keeper
         asked it already.
         """
         ...
 
-    def kill_left(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
-        """SIGKILL for what `left` finds of a Terminal, which none can ignore; best effort.
+    def kill_leftovers(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
+        """SIGKILL for what `leftovers` finds of a Terminal, which none can ignore; best effort.
 
-        Raises KeeperError as `left` does.
+        Raises KeeperError as `leftovers` does.
         """
         ...
 

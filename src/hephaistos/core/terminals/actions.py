@@ -23,7 +23,7 @@ from hephaistos.core.state.terminals import NAMES, TerminalState, TerminalStatus
 from hephaistos.core.terminals.keeper import (
     Keeper,
     KeeperError,
-    LeftUnknownError,
+    LeftoversUnknownError,
     NameTakenError,
     NoSuchSessionError,
     ProgramRunningError,
@@ -321,12 +321,12 @@ class ScopeUnreachableError(KeeperError):
     """What is left of a Terminal in a scope cannot be told, as the systemd user manager is silent.
 
     So what needs that is refused before anything is done to the Terminal: closing it, e.g.,
-    would end its session, then not know what is left. It states the fact (`LeftUnknownError`):
+    would end its session, then not know what is left. It states the fact (`LeftoversUnknownError`):
     `lasting` where no user manager answers here, e.g. in some sudo or container shells, where
     the CLI says where to do `done` instead; else it did not answer in time, which may pass.
     """
 
-    def __init__(self, terminal: TerminalState, done: str, unknown: LeftUnknownError) -> None:
+    def __init__(self, terminal: TerminalState, done: str, unknown: LeftoversUnknownError) -> None:
         """Creates the error, naming the Terminal, what is refused, e.g. `close`, and why."""
         runs = "runs" if terminal.status is TerminalStatus.OPEN else "ran"
         again = "" if unknown.lasting else "; try again"
@@ -345,8 +345,8 @@ def _check_reachable(keeper: Keeper, terminal: TerminalState, done: str) -> None
     if terminal.boot_id != observer.boot_id():
         return
     try:
-        keeper.check_left(terminal.id, scoped=terminal.scoped)
-    except LeftUnknownError as unknown:
+        keeper.check_leftovers(terminal.id, scoped=terminal.scoped)
+    except LeftoversUnknownError as unknown:
         raise ScopeUnreachableError(terminal, done, unknown) from None
 
 
@@ -382,8 +382,8 @@ def restore(
         raise HephaistosError(_closing_text(found))
     if found.status is TerminalStatus.LOST:
         _check_reachable(keeper, found, "restore")
-        if left := observer.left_of(keeper, found):
-            raise StillRunningError(found.name, left)
+        if leftovers := observer.leftovers_of(keeper, found):
+            raise StillRunningError(found.name, leftovers)
         _restore(paths, keeper, found, environment, size)
         _observed(paths, keeper)
         with read_session(paths) as session:
@@ -456,14 +456,14 @@ def _settled(keeper: Keeper, terminal: TerminalState, until: float, *, kill: boo
     With `kill`, it kills what it finds, each time, also what that started meanwhile. Returns
     the programs still running at the last look, none if none is.
     """
-    while left := observer.left_of(keeper, terminal):
+    while leftovers := observer.leftovers_of(keeper, terminal):
         if kill:
             try:
-                keeper.kill_left(terminal.id, scoped=terminal.scoped)
-            except LeftUnknownError as error:
+                keeper.kill_leftovers(terminal.id, scoped=terminal.scoped)
+            except LeftoversUnknownError as error:
                 raise error.named(terminal.name) from None
         if time.monotonic() >= until:
-            return left
+            return leftovers
         time.sleep(POLL)
     return []
 
@@ -532,7 +532,7 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
         until = time.monotonic() + wait
         if found.status is not TerminalStatus.CLOSING:
             _end(paths, keeper, found, force=force, only_at_prompt=only_at_prompt)
-        left = _settled(keeper, found, until, kill=force)
+        leftovers = _settled(keeper, found, until, kill=force)
         _observed(paths, keeper)
         with read_session(paths) as session:
             found_now = state.by_id(session, found.id)
@@ -541,13 +541,13 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
                 found_now if found_now and found_now.status is TerminalStatus.CLOSING else None
             )
             if closing is not None and force:
-                raise NotKilledError(closing.name, left or closing.still_running)
+                raise NotKilledError(closing.name, leftovers or closing.still_running)
             return Closed(found, closing)
         found = found_now  # gone meanwhile, with its server: it is forgotten as well
     # Nothing ends what is left of it, which ignored SIGHUP as its session went: no wait but
     # for what `force` kills. Nothing is left of one of an earlier boot, so nothing is looked for.
-    left = _settled(keeper, found, time.monotonic() + (wait if force else 0), kill=force)
-    if left:
+    leftovers = _settled(keeper, found, time.monotonic() + (wait if force else 0), kill=force)
+    if leftovers:
         with write_session(paths) as session:
             state.close_gone(session, found)
         _observed(paths, keeper)
@@ -555,7 +555,7 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
             found_now = state.by_id(session, found.id)
         closing = found_now if found_now and found_now.status is TerminalStatus.CLOSING else None
         if closing is not None and force:
-            raise NotKilledError(closing.name, left)
+            raise NotKilledError(closing.name, leftovers)
         return Closed(found, closing)
     with write_session(paths) as session:
         state.forget(session, found)

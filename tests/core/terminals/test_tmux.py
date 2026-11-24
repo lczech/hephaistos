@@ -15,7 +15,7 @@ from hephaistos.core import config
 from hephaistos.core.terminals.keeper import (
     Ending,
     KeeperError,
-    LeftUnknownError,
+    LeftoversUnknownError,
     NameTakenError,
     NoSuchSessionError,
     ProgramRunningError,
@@ -1026,14 +1026,14 @@ def test_what_is_left_in_a_scope_systemd_cannot_be_asked_about(tmp_path: Path) -
             detect_scopes=detect,
         )
         message = f"cannot tell what is left of terminal {terminal}, as {why}"
-        for asked in (keeper.left, keeper.kill_left):
-            with pytest.raises(LeftUnknownError, match=f"^{re.escape(message)}$") as unknown:
+        for asked in (keeper.leftovers, keeper.kill_leftovers):
+            with pytest.raises(LeftoversUnknownError, match=f"^{re.escape(message)}$") as unknown:
                 asked(terminal, scoped=True)
             assert unknown.value.lasting is lasting
-        assert keeper.left(terminal, scoped=False) == []
-        keeper.check_left(terminal, scoped=False)
+        assert keeper.leftovers(terminal, scoped=False) == []
+        keeper.check_leftovers(terminal, scoped=False)
         if why == "systemctl failed":  # known only once asked about the scope
-            keeper.check_left(terminal, scoped=True)
+            keeper.check_leftovers(terminal, scoped=True)
         else:
-            with pytest.raises(LeftUnknownError, match=f"^{re.escape(message)}$"):
-                keeper.check_left(terminal, scoped=True)
+            with pytest.raises(LeftoversUnknownError, match=f"^{re.escape(message)}$"):
+                keeper.check_leftovers(terminal, scoped=True)

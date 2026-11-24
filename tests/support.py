@@ -262,5 +262,6 @@ def running(pid_file: Path) -> bool:
 
 
 def kill_nothing(_: object, terminal_id: uuid.UUID, *, scoped: bool) -> None:
-    """Stands in for `TmuxKeeper.kill_left` where nothing can be killed, e.g. a process of root."""
+    """Stands in for `TmuxKeeper.kill_leftovers` where nothing can be killed, e.g. a process of
+    root."""
     del terminal_id, scoped

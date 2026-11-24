@@ -252,7 +252,7 @@ def test_a_terminal_whose_program_ignores_sighup_is_closing(paths: Paths, tmp_pa
             assert closing["closed_at"] is not None
             assert woken == [True]
             with pytest.MonkeyPatch.context() as unkillable:  # e.g. a process of root
-                unkillable.setattr(TmuxKeeper, "kill_left", kill_nothing)
+                unkillable.setattr(TmuxKeeper, "kill_leftovers", kill_nothing)
                 refused = client.post(f"/api/terminals/{terminal['id']}/kill")
             assert refused.status_code == 400
             assert refused.json()["error"] == (

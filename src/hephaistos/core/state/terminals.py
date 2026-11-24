@@ -505,8 +505,8 @@ class Changes:
 class Closing:
     """What an observation knows of Terminals whose session closed: what is left of each."""
 
-    #: The programs still running, by the ID of each Terminal looked at (`Keeper.left`).
-    left: Mapping[uuid.UUID, Sequence[str]]
+    #: The programs still running, by the ID of each Terminal looked at (`Keeper.leftovers`).
+    leftovers: Mapping[uuid.UUID, Sequence[str]]
     kill_after: timedelta  # `terminals.kill_after_seconds`
     #: The clock of the Machine as they were looked at, by which `kill_after` passes, and
     #: `closed_at` was taken.
@@ -549,7 +549,7 @@ def closing_changes(state: TerminalState, closing: Closing) -> bool:
     As `update_closing` would store it: one closing closes, or its programs show; one whose
     session is gone, e.g. lost, has other programs left.
     """
-    programs = closing.left.get(state.id, ())
+    programs = closing.leftovers.get(state.id, ())
     if state.session_gone:
         return tuple(programs) != state.still_running
     return not programs or _changed(state, _closing(state, programs, closing))
@@ -564,7 +564,7 @@ def looked_at(state: TerminalState) -> bool:
     return state.status is TerminalStatus.CLOSING or gone_with_programs
 
 
-def _left_of_gone(
+def _leftovers_of_gone(
     session: WriteSession, state: TerminalState, programs: tuple[str, ...], observed_at: Timestamp
 ) -> bool:
     """Stores what is left of a Terminal whose session is gone; returns whether its row went.
@@ -611,7 +611,7 @@ def _gone(
 
 
 def update_closing(session: WriteSession, closing: Closing, started: Timestamp) -> bool:
-    """Stores what is left of the Terminals in `closing.left`: each closing one closes once none is.
+    """Stores the leftovers of the Terminals in `closing`: each closing one closes once none is.
 
     For the Daemon, each second while one is `looked_at`; no Keeper listing is needed, as none
     has a session. One whose session is gone, e.g. lost, keeps its row, with the programs left of
@@ -623,19 +623,19 @@ def update_closing(session: WriteSession, closing: Closing, started: Timestamp) 
     closing_still = False
     for state in on_this_machine(session):
         if state.session_gone:
-            if state.id not in closing.left or state.observed_at > started:
+            if state.id not in closing.leftovers or state.observed_at > started:
                 closing_still = closing_still or looked_at(state)
                 continue
-            programs = tuple(closing.left[state.id])
-            _left_of_gone(session, state, programs, observed_at)
+            programs = tuple(closing.leftovers[state.id])
+            _leftovers_of_gone(session, state, programs, observed_at)
             closing_still = closing_still or bool(programs)
             continue
         if state.status is not TerminalStatus.CLOSING:
             continue
-        if state.id not in closing.left or state.observed_at > started:
+        if state.id not in closing.leftovers or state.observed_at > started:
             closing_still = True
             continue
-        if programs := closing.left[state.id]:
+        if programs := closing.leftovers[state.id]:
             closing_still = True
             if _changed(state, now := _closing(state, programs, closing)):
                 _write(session, replace(now, observed_at=observed_at))
@@ -657,7 +657,7 @@ def _close_or_lose(  # noqa: PLR0913 - keyword-only after the first two: what on
 
     A session closed if the server runs in the same boot: e.g. a shell exited, or someone killed
     it. Otherwise it went with the server: an open Terminal is lost, an ended one stays so, with
-    its screen gone; both say when and why, and what is left of them (`closing.left`). Returns
+    its screen gone; both say when and why, and what is left of them (`closing.leftovers`). Returns
     those closed and how many went so, or closed by themselves. Those whose session was gone
     already stay as they are, but for what is left of them. One that hephaistos closed, or that
     is closing already, with programs left in it, is closing until none is; one that closed by
@@ -666,9 +666,9 @@ def _close_or_lose(  # noqa: PLR0913 - keyword-only after the first two: what on
     closed: set[uuid.UUID] = set()
     lost = rebooted = by_itself = 0
     for state in missing:
-        programs = tuple(closing.left.get(state.id, ()))
+        programs = tuple(closing.leftovers.get(state.id, ()))
         if state.session_gone:
-            if _left_of_gone(session, state, programs, observed_at):
+            if _leftovers_of_gone(session, state, programs, observed_at):
                 closed.add(state.id)
             continue
         same_boot = running and state.boot_id == boot_id
@@ -763,7 +763,7 @@ def update(  # noqa: PLR0913 - keyword-only after the first two: what one observ
     rows another process stored first; others found anew run a shell, or whatever was started
     by hand, which the Keeper does not say. `kept` are the IDs of Terminals that could not be
     observed, whose rows stay as they were: of sessions it lists but could not read, e.g. renamed
-    by hand to no name, and of those whose remains could not be told (`Keeper.left`). `closing`
+    by hand to no name, and of those whose remains could not be told (`Keeper.leftovers`). `closing`
     holds what is left of those whose session is gone; one not in it has nothing left.
 
     `started` is the clock before the Keeper was asked. A row observed later, e.g. of a

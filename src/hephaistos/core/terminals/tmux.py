@@ -28,7 +28,7 @@ from hephaistos.core import config
 from hephaistos.core.terminals.keeper import (
     TERMINAL_VARIABLE,
     KeeperError,
-    LeftUnknownError,
+    LeftoversUnknownError,
     Listing,
     NameTakenError,
     NoSuchSessionError,
@@ -528,7 +528,7 @@ class TmuxKeeper:
             env = {**self.scopes.environment, **keep, BUS_VARIABLE: NO_BUS}
         if scoped:
             # The server is of no Terminal, though started in one: else it, and the job that
-            # reaps, would count as left running in that Terminal once closed (`left`).
+            # reaps, would count as left running in that Terminal once closed (`leftovers`).
             env = {
                 name: value
                 for name, value in (os.environ if env is None else env).items()
@@ -957,8 +957,8 @@ class TmuxKeeper:
     def _in_scope(self, terminal_id: uuid.UUID, *, scoped: bool) -> tuple[str, list[int]] | None:
         """The scope of a Terminal that ran in one, and the processes in it, none once it is gone.
 
-        None for one that never did. Raises LeftUnknownError where systemd cannot be asked here,
-        e.g. failing: what is left of it is unknown then, as a process in its scope may have
+        None for one that never did. Raises LeftoversUnknownError where systemd cannot be asked
+        here, e.g. failing: what is left of it is unknown then, as a process in its scope may have
         removed `TERMINAL_VARIABLE` from its environment.
         """
         if not scoped:
@@ -968,13 +968,14 @@ class TmuxKeeper:
             cgroup = self._scopes_of(terminal_id).cgroup(unit)
         except scopes_module.UnansweredError:
             # It answered `scopes`, so this may pass.
-            raise LeftUnknownError(str(terminal_id), "systemctl failed", lasting=False) from None
+            unknown = LeftoversUnknownError(str(terminal_id), "systemctl failed", lasting=False)
+            raise unknown from None
         return unit, [] if cgroup is None else scopes_module.processes(cgroup)
 
     def _scopes_of(self, terminal_id: uuid.UUID) -> Scopes:
-        """The user manager, to ask about the scope of a Terminal; see `Keeper.check_left`.
+        """The user manager, to ask about the scope of a Terminal; see `Keeper.check_leftovers`.
 
-        Raises LeftUnknownError where it does not answer: lasting where `systemctl --user`
+        Raises LeftoversUnknownError where it does not answer: lasting where `systemctl --user`
         fails, as it cannot connect to a user manager; passing where it did not answer within
         the timeout of `scopes`, e.g. under load.
         """
@@ -982,17 +983,20 @@ class TmuxKeeper:
             return self.scopes
         if self._scopes_unanswered:
             why = f"the systemd user manager did not answer within {scopes_module.TIMEOUT:g} s"
-            raise LeftUnknownError(str(terminal_id), why, lasting=False)
+            raise LeftoversUnknownError(str(terminal_id), why, lasting=False)
         why = "the systemd user manager does not answer here"
-        raise LeftUnknownError(str(terminal_id), why, lasting=True)
+        raise LeftoversUnknownError(str(terminal_id), why, lasting=True)
 
-    def check_left(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
-        """Raises LeftUnknownError where `left` cannot tell here; see `Keeper.check_left`."""
+    def check_leftovers(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
+        """Raises LeftoversUnknownError where `leftovers` cannot tell here.
+
+        See `Keeper.check_leftovers`.
+        """
         if scoped:
             self._scopes_of(terminal_id)
 
-    def left(self, terminal_id: uuid.UUID, *, scoped: bool) -> list[str]:
-        """What still runs of a Terminal whose session is gone; see `Keeper.left`.
+    def leftovers(self, terminal_id: uuid.UUID, *, scoped: bool) -> list[str]:
+        """What still runs of a Terminal whose session is gone; see `Keeper.leftovers`.
 
         For one that ran in a scope, the processes in it, none once it is gone: one started in
         another scope from inside, e.g. by `systemd-run --scope`, is no longer of it; where
@@ -1008,11 +1012,12 @@ class TmuxKeeper:
             found = processes.with_variable(TERMINAL_VARIABLE, str(terminal_id), spared=spared)
         return list(dict.fromkeys(process.name for process in found))
 
-    def kill_left(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
-        """SIGKILL for what `left` finds: its scope, else each process naming it; see `left`.
+    def kill_leftovers(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
+        """SIGKILL for what `leftovers` finds: its scope, else each process naming it.
 
         The whole scope at once, by systemd, unless it holds a process that never counts
-        (`left`): then each other one, checked to be in the scope still once held.
+        (`leftovers`): then each other one, checked to be in the scope still once held. See
+        `leftovers`.
         """
         spared = self._spared()
         scope = self._in_scope(terminal_id, scoped=scoped)

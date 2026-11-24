@@ -912,7 +912,7 @@ def test_close_names_what_is_still_running(tmp_path: Path, monkeypatch: pytest.M
         assert shown["status"] == "closing (python3 is still running)"
         assert shown["next"] == "`hephaistos terminal kill api` kills what still runs in it"
         with monkeypatch.context() as unkillable:  # e.g. a process of root in its scope
-            unkillable.setattr(TmuxKeeper, "kill_left", kill_nothing)
+            unkillable.setattr(TmuxKeeper, "kill_leftovers", kill_nothing)
             assert failed("kill", "api") == (
                 "terminal api is closing, and python3 is still running in it, which could not be"
                 " killed"

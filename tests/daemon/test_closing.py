@@ -157,7 +157,7 @@ def closing_in_a_scope(paths: Paths) -> None:
         scoped=True,
     )
     boot = observer.boot_id()
-    for sessions, left in [([found], {}), ([], {terminal_id: ["python3"]})]:
+    for sessions, leftovers in [([found], {}), ([], {terminal_id: ["python3"]})]:
         if not sessions:
             with write_session(paths) as written:
                 stored = state.by_id(written, terminal_id)
@@ -172,7 +172,7 @@ def closing_in_a_scope(paths: Paths) -> None:
                 running=True,
                 boot_id=boot,
                 started=started,
-                closing=state.Closing(left, timedelta(seconds=5)),
+                closing=state.Closing(leftovers, timedelta(seconds=5)),
             )
     with read_session(paths) as read:
         assert [t.status for t in state.on_this_machine(read)] == [state.TerminalStatus.CLOSING]

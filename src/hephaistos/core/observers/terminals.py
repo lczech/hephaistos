@@ -11,7 +11,13 @@ from hephaistos.core import config
 from hephaistos.core.db.sessions import read_session, write_session
 from hephaistos.core.state import terminals as state
 from hephaistos.core.state.terminals import Changes, TerminalState, TerminalStatus
-from hephaistos.core.terminals.keeper import Keeper, KeeperError, LeftUnknownError, Listing, Session
+from hephaistos.core.terminals.keeper import (
+    Keeper,
+    KeeperError,
+    LeftoversUnknownError,
+    Listing,
+    Session,
+)
 from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.paths import Paths
@@ -91,8 +97,8 @@ def _kill_after() -> timedelta:
     return timedelta(seconds=config.settings().terminals.kill_after_seconds)
 
 
-def left_of(keeper: Keeper, terminal: TerminalState, boot: str | None = None) -> list[str]:
-    """What is left of `terminal` (`Keeper.left`); where that cannot be told, the error names it.
+def leftovers_of(keeper: Keeper, terminal: TerminalState, boot: str | None = None) -> list[str]:
+    """The leftovers of `terminal` (`Keeper.leftovers`); where unknown, the error names it.
 
     Nothing of one of an earlier boot than `boot`, this one by default: nothing is looked for
     then, so that systemd is not asked, e.g. where it does not answer.
@@ -100,36 +106,36 @@ def left_of(keeper: Keeper, terminal: TerminalState, boot: str | None = None) ->
     if terminal.boot_id != (boot or boot_id()):
         return []
     try:
-        return keeper.left(terminal.id, scoped=terminal.scoped)
-    except LeftUnknownError as error:
+        return keeper.leftovers(terminal.id, scoped=terminal.scoped)
+    except LeftoversUnknownError as error:
         raise error.named(terminal.name) from None
 
 
-def _left(
+def _leftovers(
     keeper: Keeper, stored: list[TerminalState], listing: Listing, *, boot: str
-) -> tuple[dict[uuid.UUID, list[str]], dict[uuid.UUID, LeftUnknownError]]:
+) -> tuple[dict[uuid.UUID, list[str]], dict[uuid.UUID, LeftoversUnknownError]]:
     """What is left of each Terminal not listed in the same boot, or that closes already.
 
     Those whose session closed, or went with their server, e.g. a program that ignored SIGHUP
     as the server ended; of one whose session was gone already, e.g. lost, only while programs
     of it are left, as none joins them then. After a reboot, nothing of them is expected to be
-    left, so nothing is looked for. Apart, why it cannot be told of some (`Keeper.left`).
+    left, so nothing is looked for. Apart, why it cannot be told of some (`Keeper.leftovers`).
     """
     listed = {session.terminal_id for session in listing.sessions} | listing.unreadable.keys()
-    left: dict[uuid.UUID, list[str]] = {}
-    unknown: dict[uuid.UUID, LeftUnknownError] = {}
+    leftovers: dict[uuid.UUID, list[str]] = {}
+    unknown: dict[uuid.UUID, LeftoversUnknownError] = {}
     for terminal in stored:
         if terminal.id in listed or not _looked_for(terminal, boot):
             continue
         try:
-            left[terminal.id] = left_of(keeper, terminal, boot)
-        except LeftUnknownError as error:
+            leftovers[terminal.id] = leftovers_of(keeper, terminal, boot)
+        except LeftoversUnknownError as error:
             unknown[terminal.id] = error
-    return left, unknown
+    return leftovers, unknown
 
 
 def _looked_for(terminal: TerminalState, boot: str) -> bool:
-    """Whether what is left of a Terminal not listed is looked for; see `_left`."""
+    """Whether what is left of a Terminal not listed is looked for; see `_leftovers`."""
     return terminal.status is TerminalStatus.CLOSING or (
         terminal.boot_id == boot and (not terminal.session_gone or bool(terminal.still_running))
     )
@@ -152,11 +158,11 @@ def observe(
 
     The Keeper runs outside any transaction. A Machine without a working Keeper, e.g. without
     tmux, and without Terminals is no news; with Terminals, it is logged and their rows stay as
-    they were, their age showing that. One Terminal whose remains cannot be told (`Keeper.left`),
-    e.g. as systemd does not answer about its scope, keeps its row as it was, as none closes for
-    want of an answer, and so does one whose session the Keeper could not read, e.g. in a
-    directory it cannot look at; a session the Keeper fails to adopt is left for the next
-    observation; the others are observed: each is in `problems`.
+    they were, their age showing that. One Terminal whose remains cannot be told
+    (`Keeper.leftovers`), e.g. as systemd does not answer about its scope, keeps its row as it
+    was, as none closes for want of an answer, and so does one whose session the Keeper could not
+    read, e.g. in a directory it cannot look at; a session the Keeper fails to adopt is left for
+    the next observation; the others are observed: each is in `problems`.
     """
     keeper = keeper or TmuxKeeper.from_settings(paths)
     with read_session(paths) as session:
@@ -168,7 +174,7 @@ def observe(
         listing = keeper.listing()
         running = bool(listing.sessions or listing.unreadable) or keeper.running()
         found = _adopted(keeper, listing.sessions, stored, problems)
-        left, unknown = _left(keeper, stored, listing, boot=boot)
+        leftovers, unknown = _leftovers(keeper, stored, listing, boot=boot)
     except KeeperError as error:
         if not stored:
             log.debug("no terminals observed: %s", error)
@@ -184,7 +190,7 @@ def observe(
             started=started,
             command=command,
             kept={*listing.unreadable, *unknown},
-            closing=state.Closing(left, _kill_after()),
+            closing=state.Closing(leftovers, _kill_after()),
         )
     names = {terminal.id: terminal.name for terminal in stored}
     problems += [
@@ -207,7 +213,7 @@ def observe_closing(paths: Paths, keeper: Keeper, *, boot_file: Path = BOOT_ID) 
     programs show once `terminals.kill_after_seconds` passed, or one whose programs left changed.
     One that another process wrote meanwhile is still looked at, until looked at again. Where
     what is left of some cannot be told, e.g. as systemd does not answer about their scope, it
-    writes what it found of the others, then raises the LeftUnknownError of the first, so that
+    writes what it found of the others, then raises the LeftoversUnknownError of the first, so that
     the caller looks again, also with a new Keeper. Nothing of one of an earlier boot than that
     of `boot_file` is left, so it closes.
     """
@@ -217,15 +223,15 @@ def observe_closing(paths: Paths, keeper: Keeper, *, boot_file: Path = BOOT_ID) 
     if not looked:
         return False
     boot = boot_id(boot_file)
-    left: dict[uuid.UUID, list[str]] = {}
-    unknown: list[LeftUnknownError] = []
+    leftovers: dict[uuid.UUID, list[str]] = {}
+    unknown: list[LeftoversUnknownError] = []
     for terminal in looked:
         try:
-            left[terminal.id] = left_of(keeper, terminal, boot)
-        except LeftUnknownError as error:
+            leftovers[terminal.id] = leftovers_of(keeper, terminal, boot)
+        except LeftoversUnknownError as error:
             unknown.append(error)
-    found = state.Closing(left, _kill_after())
-    if any(state.closing_changes(t, found) for t in looked if t.id in left):
+    found = state.Closing(leftovers, _kill_after())
+    if any(state.closing_changes(t, found) for t in looked if t.id in leftovers):
         with write_session(paths) as session:
             closing = state.update_closing(session, found, started)
     else:
