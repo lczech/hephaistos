@@ -1,7 +1,10 @@
-"""What keeps the tests away from the real files of the user: the checks of `conftest.py`."""
+"""What keeps the tests away from the real files and Daemon of the user, and from other Machines:
+the checks of `conftest.py`."""
 
+import ipaddress
 import os
 import shlex
+import socket
 import subprocess
 import sys
 import time
@@ -11,10 +14,12 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 import pytest
 
+from hephaistos.core import config
+from hephaistos.core.terminals.tmux import DEFAULT_SOCKET, TmuxKeeper, socket_name
 from hephaistos.core.utils import processes
 from hephaistos.core.utils.paths import DATABASE_NAME, HOME_VARIABLE, PATH_VARIABLES, Paths
 from hephaistos.daemon import unit
@@ -81,11 +86,14 @@ def failing_tools() -> Path:
 
 @dataclass(frozen=True)
 class Places:
-    """Where the files of hephaistos are, which the audit hook keeps from the tests: real paths."""
+    """Where the files of hephaistos are, which the audit hook keeps from the tests: real paths;
+    the sockets of the real tmux servers, and the port of the real Daemon, which no test reaches."""
 
     folders: tuple[str, ...]  # nothing in them is written
     files: frozenset[str]  # nor are these
     databases: frozenset[str]  # nor even opened, also to read
+    sockets: frozenset[str] = frozenset()
+    port: int = 0
 
 
 def _real(path: Path) -> str:
@@ -97,6 +105,18 @@ def _inside(path: str, folder: str) -> bool:
     return path.startswith(folder + os.sep)
 
 
+#: The socket of a tmux server started without `-L`, as tmux(1) names it.
+TMUX_DEFAULT = "default"
+#: The port of the real Daemon, where its Server listens by default; the tests start theirs on
+#: others.
+DAEMON_PORT = config.DEFAULTS.server.port
+
+
+def _keeper(socket: str) -> TmuxKeeper:
+    """A Keeper on `socket`, for where it is: one that runs nothing."""
+    return TmuxKeeper(binary="tmux", socket=socket, config_file=Path(os.devnull), history=0)
+
+
 def real_places() -> Places:
     """Those of the user, as the environment of this process says, and `daemon install` and
     `desktop install` would write them.
@@ -104,7 +124,8 @@ def real_places() -> Places:
     The folders of the config, data and state as `Paths` gives them, of all Machines, as setup
     creates them with their parents: under HEPHAISTOS_HOME if set, and the XDG ones, which the
     Daemon of the user may use instead. The folder of the systemd user unit, and the launcher
-    entry and its icon.
+    entry and its icon. The sockets of tmux, where a Keeper finds them: that of the Daemon by
+    default, also as named under HEPHAISTOS_HOME, and the default one of tmux.
     """
     found = [Paths.from_environment(os.environ)]
     if HOME_VARIABLE in os.environ:
@@ -122,6 +143,11 @@ def real_places() -> Places:
         folders=tuple(sorted(f for f in folders if not any(_inside(f, o) for o in folders))),
         files=frozenset({_real(launcher.entry), _real(launcher.icon)}),
         databases=frozenset(_real(paths.database) for paths in found),
+        sockets=frozenset(
+            str(_keeper(name).socket_path)
+            for name in (DEFAULT_SOCKET, socket_name("auto"), TMUX_DEFAULT)
+        ),
+        port=DAEMON_PORT,
     )
 
 
@@ -130,8 +156,9 @@ def real_places() -> Places:
 PLACES = real_places()
 
 
-class RealFilesError(Exception):
-    """A test reached the real files of hephaistos, which the audit hook refused.
+class RefusedError(Exception):
+    """A test reached the real files or Daemon of hephaistos, or another Machine, which the audit
+    hook refused.
 
     Not an OSError, which code under test may catch and pass over.
     """
@@ -176,7 +203,9 @@ CHANGES: Mapping[str, tuple[Named, ...]] = MappingProxyType(
     }
 )
 
-WATCHED = frozenset({"open", "sqlite3.connect", *CHANGES})
+#: The audit events that reach a socket at an address: the second of their arguments.
+SENDING = frozenset({"socket.connect", "socket.sendto", "socket.sendmsg"})
+WATCHED = frozenset({"open", "sqlite3.connect", *CHANGES, *SENDING})
 
 
 def _where(path: object, dir_fd: object = None, *, entry: bool = False) -> str | None:
@@ -223,13 +252,13 @@ def _written(path: str | None, places: Places, *, entry: bool = False) -> str | 
     if path is None:
         return None
     if path in places.files or path in places.databases:
-        return "a real file"
+        return "a real file of hephaistos"
     if any(path == folder or _inside(path, folder) for folder in places.folders):
-        return "in a real folder"
+        return "in a real folder of hephaistos"
     if entry and any(
         _inside(place, path) for place in (*places.folders, *places.files, *places.databases)
     ):
-        return "above the real files"
+        return "above the real files of hephaistos"
     return None
 
 
@@ -244,7 +273,7 @@ def _opened(path: object, flags: object, places: Places, writes: int) -> tuple[s
         and os.fsdecode(path).endswith(DATABASE_NAME)
         and (found := _where(path)) in places.databases
     ):
-        return str(found), "the real database"
+        return str(found), "the real database of hephaistos"
     return None
 
 
@@ -252,8 +281,45 @@ def _connected(name: object, places: Places) -> tuple[str, str] | None:
     """What `sqlite3.connect` reaches of `places`: any database in a real folder."""
     found = _database(name)
     if found in places.databases:
-        return str(found), "the real database"
+        return str(found), "the real database of hephaistos"
     return None if (what := _written(found, places)) is None else (str(found), what)
+
+
+def _local(host: object) -> bool:
+    """Whether `host` is this Machine: a loopback address, `localhost`, or none, which reaches
+    this Machine too. Not a name to resolve, which a test does not need."""
+    if isinstance(host, bytes):
+        host = host.decode(errors="replace")
+    if not isinstance(host, str):
+        return False
+    if host == "" or host.lower().rstrip(".") == "localhost":
+        return True
+    try:
+        found = ipaddress.ip_address(host)
+    except ValueError:  # a name
+        return False
+    if isinstance(found, ipaddress.IPv6Address) and found.ipv4_mapped is not None:
+        found = found.ipv4_mapped
+    return found.is_loopback or found.is_unspecified
+
+
+def _sent(sock: object, address: object, places: Places) -> tuple[str, str] | None:
+    """What a socket reaches at `address` that no test does: another Machine, the port of the
+    real Daemon on this one, or the socket of a real tmux server."""
+    family = getattr(sock, "family", None)
+    if family == socket.AF_UNIX:
+        if isinstance(address, str | bytes) and (path := os.fsdecode(address)) in places.sockets:
+            return path, "a real tmux server"
+        return None
+    if family not in (socket.AF_INET, socket.AF_INET6) or not isinstance(address, tuple):
+        return None  # e.g. sent on a socket connected before
+    host, at = cast("tuple[object, ...]", address)[:2]
+    shown = f"[{host}]:{at}" if family == socket.AF_INET6 else f"{host}:{at}"
+    if not _local(host):
+        return shown, "another machine"
+    if at == places.port:
+        return shown, "the port of the real daemon of hephaistos"
+    return None
 
 
 def _refusal(
@@ -273,7 +339,9 @@ def _refusal(
         return _opened(args[0], args[2], places, writes)
     if event == "sqlite3.connect":
         return _connected(args[0], places)
-    for named in changes[event]:
+    if (named_paths := changes.get(event)) is None:  # one of SENDING
+        return _sent(args[0], args[1], places)
+    for named in named_paths:
         dir_fd = None if named.dir_fd is None else args[named.dir_fd]
         # The entry first, then where it leads: removing a symlink to a real file is refused too.
         for as_entry in (True, False) if named.entry else (False,):
@@ -287,8 +355,9 @@ def _guard(places: Places) -> Callable[[], list[str]]:
     """Adds the audit hook that keeps the tests from `places`; returns what takes the refusals
     it recorded since last asked.
 
-    The hook refuses, raising RealFilesError, what changes the real files of hephaistos or a
-    folder above them, any open of the real database, and any SQLite database in a real folder
+    The hook refuses, raising RefusedError, what changes the real files of hephaistos or a
+    folder above them, any open of the real database, any SQLite database in a real folder, and
+    what reaches another Machine, the port of the real Daemon or a real tmux server
     (`_refusal`). It holds `places`, its rules and what it refused, so
     that no test changes them by a name of this module. An audit hook (`sys.addaudithook`), which
     no test can remove, called in every thread for every event: so it returns at once for those
@@ -302,9 +371,9 @@ def _guard(places: Places) -> Callable[[], list[str]]:
         if event not in watched or (found := refusal(event, args, places)) is None:
             return
         path, what = found
-        message = f"{event} {path}: {what} of hephaistos, which no test reaches"
+        message = f"{event} {path}: {what}, which no test reaches"
         refusals.append(message)
-        raise RealFilesError(message)
+        raise RefusedError(message)
 
     def refused() -> list[str]:
         found = refusals[:]

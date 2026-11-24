@@ -148,7 +148,7 @@ def test_the_audit_hook_refuses_what_reaches_the_real_files(
     event: str, path: Path, what: str, act: Callable[[], object]
 ) -> None:
     before = _tree(HOME)
-    with pytest.raises(guards.RealFilesError) as refused:
+    with pytest.raises(guards.RefusedError) as refused:
         act()
     message = f"{event} {path}: {what} of hephaistos, which no test reaches"
     assert str(refused.value) == message

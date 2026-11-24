@@ -1,6 +1,8 @@
 """The guards of `conftest.py`, which no test can undo."""
 
 import os
+import socket
+import sys
 from pathlib import Path
 
 import pytest
@@ -255,3 +257,70 @@ def test_a_run_that_leaves_a_process_running_fails(
     result.assert_outcomes(passed=1)
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.stdout.fnmatch_lines(["the guards failed this run:", f"left running: {pid} sleep 60"])
+
+
+ANOTHER = "another machine"
+DAEMON = "the port of the real daemon of hephaistos"
+PORT = guards.PLACES.port
+
+#: What the audit hook refuses of the network, as `sys.audit` raises it, which connects nothing:
+#: the event, the family of the socket, the address and the place shown, and what it is there.
+SENT: list[tuple[str, socket.AddressFamily, object, str, str]] = [
+    ("socket.connect", socket.AF_INET, ("192.0.2.1", 80), "192.0.2.1:80", ANOTHER),
+    ("socket.connect", socket.AF_INET, ("example.com", 80), "example.com:80", ANOTHER),
+    ("socket.sendto", socket.AF_INET, ("192.0.2.1", 53), "192.0.2.1:53", ANOTHER),
+    ("socket.sendmsg", socket.AF_INET6, ("2001:db8::1", 53, 0, 0), "[2001:db8::1]:53", ANOTHER),
+    *(
+        ("socket.connect", family, (host, PORT), f"{shown}:{PORT}", DAEMON)
+        for family, host, shown in [
+            (socket.AF_INET, "127.0.0.1", "127.0.0.1"),
+            (socket.AF_INET, "localhost", "localhost"),
+            (socket.AF_INET, "0.0.0.0", "0.0.0.0"),  # noqa: S104 - an address to connect to
+            (socket.AF_INET6, "::1", "[::1]"),
+            (socket.AF_INET6, "::ffff:127.0.0.1", "[::ffff:127.0.0.1]"),
+        ]
+    ),
+    *(
+        ("socket.connect", socket.AF_UNIX, path, path, "a real tmux server")
+        for path in sorted(guards.PLACES.sockets)
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("event", "family", "address", "shown", "what"),
+    SENT,
+    ids=[f"{event} {shown}" for event, _, _, shown, _ in SENT],
+)
+def test_the_audit_hook_refuses_what_reaches_the_network_or_the_real_daemon(
+    event: str, family: socket.AddressFamily, address: object, shown: str, what: str
+) -> None:
+    message = f"{event} {shown}: {what}, which no test reaches"
+    with socket.socket(family) as sock, pytest.raises(guards.RefusedError) as refused:
+        sys.audit(event, sock, address)
+    assert str(refused.value) == message
+    assert guards.refused() == [message]
+
+
+def test_the_real_tmux_sockets_are_those_of_the_daemon_and_of_tmux() -> None:
+    folder = Path(next(iter(guards.PLACES.sockets))).parent
+    assert folder.name == f"tmux-{os.getuid()}"
+    assert {Path(each).name for each in guards.PLACES.sockets} >= {"default", "hephaistos"}
+
+
+def test_the_audit_hook_lets_this_machine_through(tmp_path: Path) -> None:
+    """A Server of a test on another port, and a Unix socket in a temporary folder."""
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+        with socket.create_connection(("127.0.0.1", port)):
+            pass
+        with socket.create_connection(("localhost", port)):
+            pass
+    path = tmp_path / "socket"
+    with socket.socket(socket.AF_UNIX) as listening:
+        listening.bind(str(path))
+        listening.listen()
+        with socket.socket(socket.AF_UNIX) as client:
+            client.connect(str(path))
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sent:
+        sent.sendto(b"", ("127.0.0.1", port))
