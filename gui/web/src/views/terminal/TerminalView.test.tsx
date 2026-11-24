@@ -698,6 +698,101 @@ describe("the Terminal View", () => {
     expect(frames).not.toHaveBeenCalled();
   });
 
+  it("takes [gui.terminal] as it is made and as it changes, the rest left to xterm.js", async () => {
+    showThemes();
+    const palette = Array.from({ length: 16 }, (_, n) => `#0000${n.toString(16).padStart(2, "0")}`);
+    const looks = (changed: ReturnType<typeof setting>[] = []) => [
+      setting("gui.code.font", "Iosevka"),
+      setting("gui.code.size", 13),
+      setting("gui.terminal.size", 0),
+      setting("gui.terminal.font", "auto"),
+      setting("gui.terminal.font_weight", 500),
+      setting("gui.terminal.line_height", 1.2),
+      setting("gui.terminal.cursor", "bar"),
+      setting("gui.terminal.cursor_blink", true),
+      setting("gui.terminal.palette_light", palette.join(" ")),
+      setting("gui.terminal.palette_dark", "auto"),
+      setting("gui.terminal.foreground_light", "auto"),
+      setting("gui.terminal.foreground_dark", "#00ff00"),
+      setting("gui.terminal.selection_light", "#abcdef"),
+      setting("gui.terminal.selection_dark", "auto"),
+      setting("gui.terminal.bold_is_bright", false),
+      setting("gui.terminal.minimum_contrast", 4.5),
+      ...changed,
+    ];
+    let settings = looks();
+    serveTerminal({ settings: () => settings });
+    const { client } = renderWithQueries(<Looked />);
+    await connecting();
+    await waitFor(() => expect(xterm.options).toMatchObject({ fontWeight: 500 }));
+    expect(xterm.options).toMatchObject({
+      fontFamily: "Iosevka", // as code
+      fontSize: 13,
+      lineHeight: 1.2,
+      cursorStyle: "bar",
+      cursorBlink: true,
+      drawBoldTextInBrightColors: false,
+      minimumContrastRatio: 4.5,
+      theme: {
+        black: palette[0],
+        brightWhite: palette[15],
+        foreground: LIGHT.text, // of the theme
+        cursor: LIGHT.text,
+        selectionBackground: "#abcdef",
+      },
+    });
+    expect(xterm.options).not.toHaveProperty("letterSpacing"); // not known: that of xterm.js
+    act(() => last().open());
+    const options = xterm.options;
+    settings = looks([
+      setting("gui.terminal.size", 16),
+      setting("gui.terminal.font", "Fira Code"),
+      setting("gui.theme", "dark"),
+    ]);
+    await act(() => client.invalidateQueries({ queryKey: KEYS.config }));
+    await waitFor(() => expect(options.fontFamily).toBe("Fira Code"));
+    expect(xterm.options).toBe(options); // the same xterm.js
+    expect(options).toMatchObject({
+      fontSize: 16,
+      theme: {
+        black: palette[0], // as in light mode
+        foreground: "#00ff00",
+        background: DARK.background,
+        cursor: "#00ff00", // as the text
+        cursorAccent: DARK.background,
+      },
+    });
+    expect(options.theme).not.toMatchObject({ selectionBackground: "#abcdef" });
+    expect(last().messages).toContainEqual({
+      colours: { foreground: "#00ff00", background: DARK.background },
+    });
+  });
+
+  it("keeps its look as other settings change, e.g. gui.diff.context", async () => {
+    showThemes();
+    const looks = (context: number) => [
+      setting("gui.terminal.cursor", "bar"),
+      setting("gui.terminal.foreground_light", "#00ff00"),
+      setting("gui.diff.context", context),
+    ];
+    let settings = looks(3);
+    serveTerminal({ settings: () => settings });
+    const { client } = renderWithQueries(<Looked />);
+    await connecting();
+    await waitFor(() => expect(xterm.options).toMatchObject({ cursorStyle: "bar" }));
+    act(() => last().open());
+    const theme = xterm.options.theme;
+    const colours = () =>
+      last().messages.filter((message) => Object.hasOwn(Object(message), "colours"));
+    const given = colours().length;
+    settings = looks(5);
+    await act(() => client.invalidateQueries({ queryKey: KEYS.config }));
+    const config = () => client.getQueryData<Schemas["ConfigJson"]>(KEYS.config);
+    await waitFor(() => expect(config()?.settings.at(-1)?.applied).toBe(5));
+    expect(xterm.options.theme).toBe(theme); // not set again: xterm.js would refresh it all
+    expect(colours()).toHaveLength(given); // nor given to tmux again
+  });
+
   it("follows the theme of the system as it switches", async () => {
     const listeners = new Set<() => void>();
     const system = {

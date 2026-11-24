@@ -479,11 +479,16 @@ export async function resolveRevision(checkout: HistoryQuery, revision: string):
   return commit.hash;
 }
 
-/** The settings as the Daemon finds them; they change by hand, so asked again on focus. */
-export function useConfig() {
+type Config = Schemas["ConfigJson"];
+
+/** The settings as the Daemon finds them; they change by hand, so asked again on focus. With
+ * `select`, what it picks of them, the same object while that stays equal, as TanStack Query
+ * shares what is equal of selected data with what it selected before. */
+export function useConfig<Picked = Config>(select?: (config: Config) => Picked) {
   return useQuery({
     queryKey: KEYS.config,
     queryFn: async () => unwrap(await api.GET("/api/config")),
+    select,
   });
 }
 

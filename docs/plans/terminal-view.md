@@ -188,7 +188,8 @@ Decided with the user after step 9, each step by an agent, reviewed by another:
 - [ ] 13 One pane: the hooks refusing splits and new windows.
 - [x] 14 The keys of the Desktop.
   Found: the Desktop has no menu (`Menu.setApplicationMenu(null)`, which also drops the accelerators of the default menu of Electron), so its keys are only those of `keyAction`; the waiting page named Ctrl+R, and names Ctrl+Shift+R now; letters match as before, by `letterOf`, the one typed in either case, else the one at the place of the key.
-- [ ] 15 `[gui.terminal]`, with the palette of GNOME Terminal.
+- [x] 15 `[gui.terminal]`, with the palette of GNOME Terminal.
+  Found: xterm.js draws bold text in bright colours by default, GNOME Terminal not, so `bold_is_bright` is false; xterm.js refuses a line height below 1, clamps the contrast to 1 to 21, takes weights from 1 to 1000 and rounds the spacing of letters to pixels, and shows an opaque selection at 0.3 opacity; a palette is one text of 16 colours, so the API and the variables stay as they were; `auto` and 0 take the look of code or of the GUI, as `palette_dark` that of light mode; the cursor blinks, as GNOME Terminal follows the system, which blinks it by default.
 
 Each with tests; to test across them:
 - keys (e.g. Home, End) and colours reach programs as xterm.js sends them;

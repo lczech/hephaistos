@@ -68,8 +68,12 @@ So it connects at once, without waiting for the settings.
 It sends the size of its Panel, and keeps the size of the pane, which the output was written for.
 A Screen resets it, then shows all again.
 tmux answers the queries of programs, so xterm.js answers none (`views/terminal/queries.ts`): device attributes, reports of the cursor, the size, modes and settings, colours asked for, and the clipboard, which is never read.
-Its colours are those of the theme, and its font that of code (`gui.code.font`, `gui.code.size`); both follow as they change, read from the page as the App applied them ([looks](looks.md#text)), in the same commit, the size of the Panel in cells sent again.
-It gives tmux the colours of the theme, for programs that ask, and again with those of xterm.js when the theme switches.
+Its look is that of `[gui.terminal]`, the settings GNOME Terminal offers, as xterm.js takes them: the size, font, weights, line height and spacing of letters, the shape of the cursor and whether it blinks, a palette of 16 colours, the colours of text, background, cursor and selection, whether bold text takes the bright colours, and the least contrast of text.
+Each colour is set for light and for dark mode (`_light`, `_dark`); the palette in dark mode is that of light mode unless set (`auto`), by default that of GNOME Terminal.
+Unless set, its font and size are those of code (`gui.code.font`, `gui.code.size`), and its text and background those of the theme, its cursor that of its text, and its selection a grey.
+It is made with that look, and follows it as the settings or the theme change, reading what follows the GUI from the page as the App applied it ([looks](looks.md#text)), in the same commit, the size of the Panel in cells sent again.
+Bold text keeps its colour unless `gui.terminal.bold_is_bright` says so, as in GNOME Terminal; xterm.js would show it bright.
+It gives tmux the colours of its text and background, for programs that ask, and again when they change.
 It connects again as the live connection does, after 1, 2, 4 … 30 s, and at once when the page is shown or gains focus, e.g. after a suspend, or the network comes back (`focusManager` and `onlineManager` of TanStack Query); output comes whether it has focus or not.
 It connects at once too as the user types or clicks in it while it waits; the keys typed meanwhile are lost.
 It says why a Restore or close failed.

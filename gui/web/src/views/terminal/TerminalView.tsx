@@ -75,27 +75,89 @@ export function scrollbackFor(history: number): number {
   return history + Math.ceil(history / 10);
 }
 
-/** The font of xterm.js: that of code, which theme.css holds until `gui.code.*` are known. A
- * family or size the page does not give, or a size that is no number, is left out, keeping the
- * one before, as xterm.js takes any. */
-function font(element: Element): Pick<ITerminalOptions, "fontFamily" | "fontSize"> {
-  const family = themed(element, "--font-mono");
-  const size = Number.parseFloat(themed(element, "--code-size"));
-  return { ...(family && { fontFamily: family }), ...(size > 0 && { fontSize: size }) };
+/** What a setting of [gui.terminal] says to take the look of the GUI, or of code, as
+ * src/hephaistos/core/defaults.toml documents. */
+const AUTO = "auto";
+/** The colour of the selection where `selection_*` is `auto`, in either theme. */
+const SELECTION = "rgba(128, 128, 128, 0.35)";
+/** The 16 colours of a palette, as xterm.js names them, in the order of the setting. */
+const PALETTE = [
+  "black",
+  "red",
+  "green",
+  "yellow",
+  "blue",
+  "magenta",
+  "cyan",
+  "white",
+  "brightBlack",
+  "brightRed",
+  "brightGreen",
+  "brightYellow",
+  "brightBlue",
+  "brightMagenta",
+  "brightCyan",
+  "brightWhite",
+] as const satisfies (keyof ITheme)[];
+const CURSORS: ITerminalOptions["cursorStyle"][] = ["block", "bar", "underline"];
+
+/** Only the options known, as xterm.js would take an undefined one as the value of it. */
+function known(options: ITerminalOptions): ITerminalOptions {
+  return Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined));
 }
 
-/** The colours of xterm.js in the theme shown. */
-function colours(element: Element): ITheme {
-  return {
-    background: themed(element, "--background"),
-    foreground: themed(element, "--text"),
-    cursor: themed(element, "--text"),
-    cursorAccent: themed(element, "--background"),
-    selectionBackground: "rgba(128, 128, 128, 0.35)", // in either theme
+/**
+ * The look of xterm.js: the settings [gui.terminal] the App gives (`Look.terminal`), each left to
+ * xterm.js until known. A font `auto` and a size 0 are those of code, colours `auto` those of the
+ * theme shown, as the page shows them (theme.css holds those of code until `gui.code.*` are
+ * known); a family or size the page does not give is left out, keeping the one before.
+ */
+function lookOf(element: Element, look: Look): ITerminalOptions & { theme: ITheme } {
+  const set = look.terminal;
+  const number = (name: string) => {
+    const value = set[name];
+    return typeof value === "number" ? value : undefined;
   };
+  const flag = (name: string) => {
+    const value = set[name];
+    return typeof value === "boolean" ? value : undefined;
+  };
+  const chosen = (name: string) => {
+    const value = set[name];
+    return typeof value === "string" && value !== AUTO ? value : undefined;
+  };
+  const ofScheme = (name: string) => chosen(`${name}_${look.scheme}`);
+  const family = chosen("font") ?? themed(element, "--font-mono");
+  const size = number("size") || Number.parseFloat(themed(element, "--code-size"));
+  const cursor = CURSORS.find((each) => each === set.cursor);
+  const colours = (ofScheme("palette") ?? chosen("palette_light"))?.split(/\s+/) ?? [];
+  const background = ofScheme("background") ?? themed(element, "--background");
+  const foreground = ofScheme("foreground") ?? themed(element, "--text");
+  const options = known({
+    fontFamily: family || undefined,
+    fontSize: size > 0 ? size : undefined,
+    fontWeight: number("font_weight"),
+    fontWeightBold: number("font_weight_bold"),
+    lineHeight: number("line_height"),
+    letterSpacing: number("letter_spacing"),
+    cursorStyle: cursor,
+    cursorBlink: flag("cursor_blink"),
+    drawBoldTextInBrightColors: flag("bold_is_bright"),
+    minimumContrastRatio: number("minimum_contrast"),
+  });
+  const theme: ITheme = {
+    ...(colours.length === PALETTE.length &&
+      Object.fromEntries(PALETTE.map((name, index) => [name, colours[index]]))),
+    background,
+    foreground,
+    cursor: ofScheme("cursor_colour") ?? foreground,
+    cursorAccent: background,
+    selectionBackground: ofScheme("selection") ?? SELECTION,
+  };
+  return { ...options, theme };
 }
 
-/** Gives the stream the colours programs get when they ask: those of the theme. */
+/** Gives the stream the colours programs get when they ask: those of xterm.js. */
 function giveColours(stream: TerminalStream, theme: ITheme): void {
   const { foreground, background } = theme;
   if (foreground && background && COLOUR.test(foreground) && COLOUR.test(background)) {
@@ -164,8 +226,8 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   const [state, setState] = useState<StreamState>("connecting");
   const [run, setRun] = useState<Run>({ attempt: 0, ended: null, gone: null, went: null });
   const { attempt, ended, gone } = run;
-  const shown = useRef<{ terminal: Terminal; restyle: () => void } | null>(null);
-  // What the colours and font of xterm.js follow: the theme, and the font of code.
+  const shown = useRef<{ terminal: Terminal; restyle: (applied: Look) => void } | null>(null);
+  // What the look of xterm.js follows: the theme, the font of code, and [gui.terminal].
   const look = useAppliedLook();
   const [asked, setAsked] = useState<Asked | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; groups: RowAction[][] } | null>(null);
@@ -221,22 +283,23 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
     close(terminalId, { onClosed: closePanel }),
   );
 
-  // The theme switched, or the font of code: read from the page, which shows them, as the App
-  // applied them in layout effects of the commit that changed `look` (`usePageLook`); so not
-  // from `look`, which only says when.
-  const restyleFor = useEffectEvent((_applied: Look) => shown.current?.restyle());
+  // The theme switched, the font of code, or [gui.terminal]: what follows the GUI is read from the
+  // page, which shows it, as the App applied it in layout effects of the commit that changed
+  // `look` (`usePageLook`); so not from `look`, which only says when.
+  const restyleFor = useEffectEvent((applied: Look) => shown.current?.restyle(applied));
   useEffect(() => restyleFor(look), [look]);
+  // The look as the App applies it now, for an xterm.js made anew, e.g. after a restore.
+  const lookNow = useEffectEvent((element: Element) => lookOf(element, look));
 
   useEffect(() => {
     const element = box.current;
     if (id === undefined || element === null || attempt < 0) return;
     const shownEnded = { current: false };
     let streamState: StreamState = "connecting";
-    const theme = colours(element);
+    const styled = lookNow(element);
     const terminal = new Terminal({
       allowProposedApi: true, // for Unicode 11's widths
-      ...font(element),
-      theme,
+      ...styled,
       // Links programs mark (OSC 8), http and https only, as plain ones.
       linkHandler: {
         activate: (event, uri) => opened(event, uri),
@@ -342,18 +405,17 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
       wake();
     });
     element.addEventListener("pointerdown", wake);
-    giveColours(stream, theme);
+    giveColours(stream, styled.theme);
     stream.start();
     const refit = () => {
       const fits = size();
       if (fits) stream.resize(fits);
     };
-    // The colours and font as the page shows them now, tmux given the colours again.
-    const restyle = () => {
-      const next = colours(element);
-      terminal.options.theme = next;
-      giveColours(stream, next);
-      Object.assign(terminal.options, font(element)); // xterm.js measures its cells again at once
+    // The look as the App applied it, tmux given the colours again.
+    const restyle = (applied: Look) => {
+      const next = lookOf(element, applied);
+      Object.assign(terminal.options, next); // xterm.js measures its cells again at once
+      giveColours(stream, next.theme);
       refit();
     };
     shown.current = { terminal, restyle };
