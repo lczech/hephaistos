@@ -93,25 +93,36 @@ def _retried[T](observe: Callable[[], T]) -> T | PassFailed:
     raise AssertionError  # the last delay is None
 
 
+def _log_failed(what: str, failed: PassFailed, level: int | None = None) -> None:
+    """Logs that `what`, e.g. `terminals`, was not observed, if unexpected or at `level`.
+
+    Unexpected, as an error with its traceback; else at `level`, if given, where nothing else
+    says it.
+    """
+    if failed.details is not None:
+        log.error("%s not observed: %s\n%s", what, failed.message, failed.details)
+    elif level is not None:
+        log.log(level, "%s not observed: %s", what, failed.message)
+
+
 def observed(paths: Paths) -> Done | PassFailed:
     """Observes Clones, then Terminals, of this Machine, each retried while the database is busy.
 
     Either that cannot be observed is a problem of the pass, which the other still makes; the pass
-    fails where neither can, as that of the Clones.
+    fails where neither can, as that of the Clones, and that of the Terminals is logged.
     """
     result = _retried(lambda: observer.observe(paths))
     found = _retried(lambda: terminals.observe(paths))
     if isinstance(result, PassFailed) and isinstance(found, PassFailed):
+        _log_failed("terminals", found, logging.WARNING)
         return result
     problems: tuple[str, ...] = ()
     if isinstance(result, PassFailed):
-        if result.details is not None:
-            log.error("clones not observed: %s\n%s", result.message, result.details)
+        _log_failed("clones", result)
         problems += (f"clones not observed: {result.message}",)
         result = observer.Result([], 0, 0, 0, 0)
     if isinstance(found, PassFailed):
-        if found.details is not None:
-            log.error("terminals not observed: %s\n%s", found.message, found.details)
+        _log_failed("terminals", found)
         problems += (f"terminals not observed: {found.message}",)
         open_terminals = 0
     else:

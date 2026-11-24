@@ -211,7 +211,7 @@ def test_terminals_failing_leave_the_clones_observed(
 
 
 def test_clones_failing_leave_the_terminals_observed(
-    paths: Paths, monkeypatch: pytest.MonkeyPatch
+    paths: Paths, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     observed: list[str] = []
 
@@ -233,7 +233,33 @@ def test_clones_failing_leave_the_terminals_observed(
         raise HephaistosError("tmux is gone")
 
     monkeypatch.setattr(terminals, "observe", failing)
-    assert worker.observed(paths) == PassFailed("unexpected KeyError: 'x'", ANY)  # both failed
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger=worker.__name__):
+        assert worker.observed(paths) == PassFailed("unexpected KeyError: 'x'", ANY)  # both failed
+    assert [record.getMessage() for record in caplog.records] == [
+        "terminals not observed: tmux is gone"  # the pass says the failure of the Clones
+    ]
+
+
+def test_both_failing_log_that_of_the_terminals_with_its_traceback(
+    paths: Paths, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken(_: Paths) -> observer.Result:
+        raise KeyError("x")
+
+    def unexpected(_: Paths) -> terminals.Result:
+        raise ValueError("bad")
+
+    monkeypatch.setattr(observer, "observe", broken)
+    monkeypatch.setattr(terminals, "observe", unexpected)
+    with caplog.at_level(logging.WARNING, logger=worker.__name__):
+        assert worker.observed(paths) == PassFailed("unexpected KeyError: 'x'", ANY)
+    [record] = caplog.records
+    assert record.levelno == logging.ERROR
+    said, traceback = record.getMessage().split("\n", 1)
+    assert said == "terminals not observed: unexpected ValueError: bad"
+    assert "Traceback" in traceback
+    assert "ValueError: bad" in traceback
 
 
 def test_an_unexpected_error_comes_with_its_traceback(
