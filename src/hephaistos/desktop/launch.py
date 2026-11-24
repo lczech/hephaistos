@@ -7,7 +7,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hephaistos.core.utils.errors import HephaistosError
-from hephaistos.core.utils.paths import Paths, private_directory, shell_path
+from hephaistos.core.utils.paths import (
+    EXECUTABLE_VARIABLE,
+    PROFILE_VARIABLE,
+    TOKEN_VARIABLE,
+    Paths,
+    private_directory,
+    shell_path,
+)
 
 PACKAGE = Path("gui")  # the GUI's npm package, in the checkout: also Electron's app
 ELECTRON = PACKAGE / "node_modules" / "electron" / "dist" / "electron"
@@ -15,10 +22,6 @@ MAIN = PACKAGE / "desktop" / "dist" / "main.js"
 NPM = f"uv run npm --prefix {PACKAGE}"
 SETSID = "setsid"  # util-linux  # uv finds our Node only in the checkout
 
-# What the Desktop's main process is told (`gui/desktop/src/main.ts`).
-EXECUTABLE_VARIABLE = "HEPHAISTOS_EXECUTABLE"  # the hephaistos instance to ask for links and starts
-PROFILE_VARIABLE = "HEPHAISTOS_DESKTOP_PROFILE"  # Chromium's profile: storage, the saved Layout
-TOKEN_VARIABLE = "HEPHAISTOS_TOKEN_FILE"  # noqa: S105 - a name; watched, to follow a renewed token
 AS_NODE_VARIABLE = "ELECTRON_RUN_AS_NODE"  # set by editors built on Electron, e.g. VS Code
 
 LOG_LIMIT = 1_000_000  # bytes, beyond which it starts anew

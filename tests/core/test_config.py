@@ -359,6 +359,11 @@ def test_unknown_variables() -> None:
     env = {
         "HEPHAISTOS_HOME": "/x",
         "HEPHAISTOS_TERMINAL": "0199e000-0000-7000-8000-00000000aaaa",  # in a Terminal
+        # Where the Desktop runs `hephaistos`, e.g. for a link; the label from a worktree GUI.
+        "HEPHAISTOS_EXECUTABLE": "/home/me/.local/bin/hephaistos",
+        "HEPHAISTOS_DESKTOP_PROFILE": "/home/me/.local/share/hephaistos/desktop",
+        "HEPHAISTOS_TOKEN_FILE": "/home/me/.local/share/hephaistos/server.token",
+        "HEPHAISTOS_DESKTOP_LABEL": "terminals",
         "HEPHAISTOS_GIT_TIMEOUT": "3",
         "HEPHAISTOS_GIT_TIMOUT": "3",
         "HEPHAISTOS_COLOUR": "1",

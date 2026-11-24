@@ -20,6 +20,14 @@ TOKEN_NAME = "server.token"  # noqa: S105 - the file's name, not a token
 DAEMON_STATUS_NAME = "daemon.json"  # how the Daemon is doing, written by it (`daemon/status.py`)
 DESKTOP_PROFILE_NAME = "desktop"  # the Chromium profile of the Desktop: storage, Layout, caches
 DESKTOP_LOG_NAME = "desktop.log"  # the output of Electron, for when it fails
+# What the main process of the Desktop is told (`desktop/launch.py`, `gui/desktop/src/main.ts`).
+EXECUTABLE_VARIABLE = "HEPHAISTOS_EXECUTABLE"  # the hephaistos instance to ask for links and starts
+PROFILE_VARIABLE = "HEPHAISTOS_DESKTOP_PROFILE"  # its Chromium profile: storage, the saved Layout
+TOKEN_VARIABLE = "HEPHAISTOS_TOKEN_FILE"  # noqa: S105 - a name; watched, to follow a renewed token
+# Optional, a label that tells its window apart, e.g. the name of a worktree, which
+# `scripts/worktree_gui.sh` gives `desktop open`, which passes it on.
+LABEL_VARIABLE = "HEPHAISTOS_DESKTOP_LABEL"
+DESKTOP_VARIABLES = (EXECUTABLE_VARIABLE, PROFILE_VARIABLE, TOKEN_VARIABLE, LABEL_VARIABLE)
 PRIVATE_MODE = 0o700  # our data and state directories: only their user may enter them
 SOURCE = Path(__file__).parents[4]  # the checkout, when running from one: `src/hephaistos/…`
 PACKAGE = Path(__file__).parents[2]  # the package `hephaistos`, wherever it is installed

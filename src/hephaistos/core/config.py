@@ -1,4 +1,4 @@
-"""Settings: the shipped defaults, overridden by the user's config files and environment.
+"""Settings: the shipped defaults, overridden by the config files and environment of the user.
 
 Layers, each overriding the ones before it key by key: `defaults.toml` (shipped; it documents
 every setting), `config.toml` (every Machine reading it, e.g. sharing a home directory),
@@ -24,7 +24,7 @@ from typing import Annotated, Any, Literal, cast, get_args, get_origin, get_type
 
 from hephaistos.core.terminals.keeper import TERMINAL_VARIABLE
 from hephaistos.core.utils.errors import HephaistosError
-from hephaistos.core.utils.paths import HOME_VARIABLE
+from hephaistos.core.utils.paths import DESKTOP_VARIABLES, HOME_VARIABLE
 
 
 class TimeFormat(StrEnum):
@@ -72,7 +72,7 @@ class CursorShape(StrEnum):
 
 
 class ChassisSetting(StrEnum):
-    """What kind of computer this is: systemd's chassis types, or `auto` to ask systemd."""
+    """What kind of computer this is: the chassis types of systemd, or `auto` to ask systemd."""
 
     AUTO = "auto"
     DESKTOP = "desktop"
@@ -294,14 +294,14 @@ class ConfigError(HephaistosError):
 
 @dataclass(frozen=True)
 class _Leaf:
-    """A setting's type (bool, int, float, str or a StrEnum) and limits."""
+    """The type of a setting (bool, int, float, str or a StrEnum) and its limits."""
 
     kind: type
     limits: tuple[object, ...]
 
 
 def _unwrapped(hint: object) -> tuple[type, tuple[object, ...]]:
-    """A type hint's type and its `Annotated` extras."""
+    """The type of a type hint, and its `Annotated` extras."""
     if get_origin(hint) is Annotated:
         kind, *extras = get_args(hint)
         return kind, tuple(extras)
@@ -309,7 +309,7 @@ def _unwrapped(hint: object) -> tuple[type, tuple[object, ...]]:
 
 
 def _is_section(kind: type) -> bool:
-    """Whether a type is a section, holding settings, rather than a setting's type."""
+    """Whether a type is a section, holding settings, rather than the type of a setting."""
     return is_dataclass(kind)
 
 
@@ -345,8 +345,9 @@ def setting_type(key: str) -> SettingType:
 
 
 PREFIX = "HEPHAISTOS_"  # of our environment variables
-# Ours, but not settings: where our files are, and the Terminal a program runs in.
-OTHER_VARIABLES = frozenset({HOME_VARIABLE, TERMINAL_VARIABLE})
+# Ours, but not settings: where our files are, the Terminal a program runs in, and what the
+# Desktop is told, which what it starts inherits.
+OTHER_VARIABLES = frozenset({HOME_VARIABLE, TERMINAL_VARIABLE, *DESKTOP_VARIABLES})
 
 
 BOOLEAN_TEXTS = {"true": True, "1": True, "false": False, "0": False}  # in variables
@@ -369,12 +370,12 @@ def _value_text(value: object) -> str:
 
 
 def setting_text(value: object) -> str:
-    """A setting's value as written in TOML, but strings without quotes: `true`, `60.0`, `auto`."""
+    """The value of a setting as TOML writes it, but text without quotes: `true`, `60.0`, `auto`."""
     return json.dumps(value) if isinstance(value, bool) else str(value)
 
 
 def _checked(leaf: _Leaf, value: object, where: str) -> object:
-    """A value of the setting's type within its limits; raises ConfigError otherwise."""
+    """A value of the type of the setting, within its limits; raises ConfigError otherwise."""
     kind = leaf.kind
     if issubclass(kind, StrEnum):
         if not isinstance(value, str) or value not in set(kind):
@@ -440,7 +441,7 @@ def _table(data: Mapping[str, object], source: str, prefix: str = "") -> dict[st
 
 
 def _from_text(leaf: _Leaf, text: str) -> object:
-    """An environment variable's value as the setting's type, where it is one."""
+    """The value of an environment variable as the type of its setting, where it is one."""
     if leaf.kind is bool:
         return BOOLEAN_TEXTS.get(text.lower(), text)
     for kind in (int, float):
@@ -470,7 +471,7 @@ _KEY = re.compile(r"(\w+)\s*=.*")
 
 
 def descriptions(text: str) -> dict[str, str]:
-    """Each setting's description: the comment lines directly above it in `defaults.toml`.
+    """The description of each setting: the comment lines directly above it in `defaults.toml`.
 
     Comments above a section, or apart from a key by an empty line, describe no setting.
     """
@@ -502,7 +503,7 @@ class Layer:
     A file that is missing, or broken (with its `error`), sets nothing.
     """
 
-    source: str  # a file's path or a variable's name
+    source: str  # the path of a file or the name of a variable
     values: dict[str, object]
     error: ConfigError | None = None
     exists: bool = True
@@ -522,7 +523,7 @@ class Loaded:
 
     settings: Settings
     values: dict[str, object]
-    sources: dict[str, str]  # a layer's source, or DEFAULT
+    sources: dict[str, str]  # the source of a layer, or DEFAULT
 
 
 def files_for(directory: Path, hostname: str) -> list[Path]:
@@ -553,7 +554,7 @@ def _file_layer(path: Path) -> Layer:
 
 
 def _variable_layer(key: str, text: str) -> Layer:
-    """What a setting's environment variable sets."""
+    """What the environment variable of a setting sets."""
     name = variable(key)
     leaf = _LEAVES[key]
     try:
@@ -601,7 +602,7 @@ def load(
 
 
 def unknown_variables(env: Mapping[str, str] = os.environ) -> dict[str, str | None]:
-    """Our environment variables that are not settings, each with the setting's closest to it."""
+    """Our environment variables that are not settings, each with that of the closest setting."""
     settings_variables = [variable(key) for key in KEYS]
     known = {*settings_variables, *OTHER_VARIABLES}
     # Compared without the prefix, which all share.
@@ -617,7 +618,7 @@ def unknown_variables(env: Mapping[str, str] = os.environ) -> dict[str, str | No
 
 
 def value_of(chosen: Settings, key: str) -> object:
-    """A setting's value in `chosen`, by its key, e.g. `git.timeout`."""
+    """The value of a setting in `chosen`, by its key, e.g. `git.timeout`."""
     value: object = chosen
     for name in key.split("."):
         value = getattr(value, name)
@@ -628,7 +629,7 @@ _active = DEFAULTS
 
 
 def settings() -> Settings:
-    """This process's settings: the defaults until `activate` sets others."""
+    """The settings of this process: the defaults until `activate` sets others."""
     return _active
 
 
