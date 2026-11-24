@@ -92,6 +92,19 @@ const LEFT = terminal("kept", {
   active_at: secondsAgo(40),
 });
 
+/** A shell that exited while a job it started with nohup runs on: ended, as hephaistos closed
+ * nothing, what is left of it named at once; nothing says how it ended. */
+const EXITED = terminal("sh", {
+  status: "ended",
+  program_pid: null,
+  at_prompt: false,
+  ended_at: secondsAgo(3),
+  noticed_at: secondsAgo(3),
+  lost_because: "closed",
+  still_running: ["make"],
+  active_at: secondsAgo(20),
+});
+
 function Terminals({ at = {} }: { at?: Params }) {
   return <InPanel view={TerminalsView} kind="terminals" params={at} />;
 }
@@ -181,7 +194,16 @@ describe("the statuses of Terminals", () => {
       "ended with status 2; python3 is still running",
     );
     expect(statusText(ended)).toBe("ended with status 2");
-    expect([LEFT, LOST].map(toneOf)).toEqual(["warning", "muted"]);
+    // Only a close that hephaistos was asked for warns, past its grace: what is left of one gone
+    // otherwise shows at once, as open ones do.
+    expect([LEFT, LOST].map(toneOf)).toEqual([undefined, "muted"]);
+    // Closed by itself, e.g. a shell that exited leaving a job, or Ctrl+D attached from the CLI.
+    expect(statusOf(EXITED)).toBe("ended");
+    expect(statusText(EXITED)).toBe("ended; make is still running");
+    const ctrlD = { ...ended, lost_because: "closed", still_running: ["sleep"] };
+    expect(statusText(ctrlD)).toBe("ended with status 2; sleep is still running");
+    expect([EXITED, ctrlD].map(toneOf)).toEqual([undefined, undefined]);
+    expect(toneOf({ ...EXITED, still_running: [] })).toBe("muted");
   });
 
   it("list the most recently active first", () => {
@@ -299,6 +321,31 @@ describe("the Terminals View", () => {
     ).toEqual(["Restore", "Rename…", "Kill"]);
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Kill" }));
     await waitFor(() => expect(changes(requests)).toEqual([`POST /api/terminals/${LEFT.id}/kill`]));
+  });
+
+  it("offers Kill at once for what is left of one that closed by itself, in the normal tone", async () => {
+    const requests = serveTerminals([EXITED, STILL]);
+    renderWithQueries(<Terminals />);
+    expect(await screen.findByText("ended; make is still running")).toBeInTheDocument();
+    expect(
+      screen.getByTitle("make is still running after its session closed; kill it from its menu"),
+    ).toBeInTheDocument();
+    const toneOfRow = (name: string) =>
+      screen
+        .getAllByRole("row")
+        .find((row) => within(row).queryByText(name))
+        ?.getAttribute("data-tone");
+    expect([toneOfRow("sh"), toneOfRow("stub")]).toEqual([null, "warning"]);
+    const menu = await menuOf("sh");
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Rename…", "Kill"]);
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Kill" }));
+    await waitFor(() =>
+      expect(changes(requests)).toEqual([`POST /api/terminals/${EXITED.id}/kill`]),
+    );
   });
 
   it("filters those closing", async () => {

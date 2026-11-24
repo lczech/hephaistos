@@ -450,6 +450,39 @@ describe("the Terminal View", () => {
     expect(closed).not.toHaveBeenCalled(); // its Panel stays, saying what became of it
   });
 
+  it("says what is left of it once it closed by itself, offering Kill at once", async () => {
+    // E.g. its shell exited while a job it started with nohup runs on.
+    const listed = {
+      id: ID,
+      name: "api",
+      status: "ended",
+      command: null,
+      program: "bash",
+      exit_status: null,
+      exit_signal: null,
+      lost_because: "closed",
+      still_running: ["make"],
+      active_at: secondsAgo(1),
+    };
+    serveTerminal({ answers: { "GET /api/terminals": () => json([listed]) } });
+    renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
+    await connecting();
+    act(() => last().open());
+    act(() => {
+      last().json({ gone: "closed" });
+      last().drop(1000);
+    });
+    expect(
+      await screen.findByText("This terminal is closed; make is still running."),
+    ).toBeInTheDocument();
+    const kill = await screen.findByRole("button", { name: "Kill" });
+    expect(kill).toHaveAttribute(
+      "title",
+      "make is still running after its session closed; kill it",
+    );
+    expect(screen.queryByRole("button", { name: "Close terminal" })).toBeNull();
+  });
+
   it("offers Kill for what is left of it once lost with its tmux server, then says it is closed", async () => {
     const lost = { id: ID, name: "api", status: "lost", command: null, program: "bash" };
     let listed: object | null = {

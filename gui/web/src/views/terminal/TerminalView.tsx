@@ -373,7 +373,8 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   const closing = terminal?.status === "closing" ? closingText(terminal) : null;
   // Gone, and its row too, e.g. killed: closed, as the Server says of one without a row.
   const why = gone !== null && listed !== undefined && terminal === undefined ? "closed" : gone;
-  // Of one whose session went with its tmux server, what is left of it, e.g. python3.
+  // Of one whose session went otherwise, with its tmux server or by itself, e.g. a shell that
+  // exited leaving a job, what is left of it, e.g. python3, in the tone of the note.
   const left =
     terminal && killable(terminal) ? `; ${stillRunningText(terminal.still_running)}` : "";
   const note = closing ?? (why ? `${GONE[why]}${left}.` : STATES[state]);
