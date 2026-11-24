@@ -167,6 +167,7 @@ The schema declares this shape as every endpoint's `default` answer.
 Hints never carry the data; GUIs ask the endpoints again.
 While any connection is open, one loop looks every second, and at once after `POST /api/observe`.
 It looks at the database's `data_version`, at the Daemon's status except its counts (which asking again changes), and at the log's size.
+A `data` hint also has the Daemon look at the Terminals that close ([daemon](daemon.md#running)), as another process, e.g. `terminal close`, may have left one closing; a hint does not say what changed, and a look that finds none closing only reads.
 A heartbeat every 10 s lets GUIs notice a Server that hangs.
 With each heartbeat, the loop checks that the clock did not move without a `data` hint; it logs a change it missed, and hints it.
 A client that falls behind is closed, rather than sent fewer hints.

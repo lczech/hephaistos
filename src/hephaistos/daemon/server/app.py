@@ -72,7 +72,8 @@ def create_app(  # noqa: PLR0913 - what the Daemon gives its Server
 
     `observe` has the Watcher run a pass; `gui` holds the built files of the GUI, if there are
     any; `record`, if given, records the checks run for a client in the status of the Daemon;
-    `closing`, if given, has the Daemon look at the Terminals that close, from any thread.
+    `closing`, if given, has the Daemon look at the Terminals that close, from any thread: after
+    the Server closes or kills one, and after live connections find the database changed.
     """
     app = FastAPI(
         title="hephaistos",
@@ -88,7 +89,7 @@ def create_app(  # noqa: PLR0913 - what the Daemon gives its Server
     app.state.closing = closing
     app.state.gui = gui
     guard = Guard(paths, counts)
-    app.state.live = live.Live(paths, counts, guard)
+    app.state.live = live.Live(paths, counts, guard, closing=closing)
     app.state.streams = streams.Streams(paths, guard)
     app.middleware("http")(guard)
     app.add_exception_handler(HTTPException, _http_error)

@@ -15,11 +15,11 @@ The 24 h are of the wall clock, which it looks at every hour, so that time the M
 It forgets also once the wall clock went back, e.g. set by hand.
 They are timed in memory only: a restart forgets as it starts, and times them again from there.
 While any Terminal is closing, as processes of it ignored SIGHUP, or one whose session went otherwise, with its server or by itself, has programs left, it looks at what is left of each every second (`daemon/closing.py`), so that a program that ends after 3 s or 3 min ends its Terminal within about a second ([terminals](../core/terminals.md#closing-and-killing)).
-It looks as it starts, after each pass of the Watcher, and when its Server closes or kills a Terminal, and does nothing while none closes.
+It looks as it starts, after each pass of the Watcher, when its Server closes or kills a Terminal, and when live connections find the database changed ([live](server.md#live)), and does nothing while none closes.
 A look that fails, e.g. as the database is busy, says nothing of what closes, and one that cannot tell what is left of some, e.g. as systemd does not answer about their scope, says nothing of those, after it wrote what it found of the others: it looks again each second until one succeeds, logging the failure once for as long as it lasts, and once more when it passes.
 The looks share a Keeper, which asks systemd once whether it has scopes; after a failed look, a new one asks again, so that a systemd that did not answer in time, e.g. under load, holds up nothing once it does.
 Each look reads the cgroup of the scope of each, else the environment of the processes of the user, without a listing of tmux, and writes only what changed: one gone, the programs still running once `terminals.kill_after_seconds` passed, or those left of one whose session is gone; so live hints tell a GUI of that, and of nothing else.
-A Terminal that `terminal close` left closing, the Daemon finds at the next pass of the Watcher, up to `watcher.interval` later, as the CLI does not tell it.
+A Terminal that `terminal close` left closing, the Daemon finds within about a second while a GUI is connected, as its write changes the database, and else at the next pass of the Watcher, up to `watcher.interval` later, as the CLI does not tell it.
 A crashed part restarts after 1 s, doubling up to 60 s, and back to 1 s once it ran for 10 minutes.
 A Daemon that cannot start exits with 78 (`EX_CONFIG`), which its systemd unit does not restart.
 That is the case with a broken config, nothing to do, no setup, no git, or a Daemon already running.

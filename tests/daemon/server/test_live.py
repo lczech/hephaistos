@@ -3,6 +3,7 @@ import contextlib
 import logging
 import shutil
 import stat
+import subprocess
 import sys
 import threading
 import time
@@ -18,17 +19,19 @@ from starlette.testclient import WebSocketTestSession
 from starlette.websockets import WebSocketDisconnect
 
 from hephaistos.core.db.sessions import ReadSession, write_session
+from hephaistos.core.observers import terminals as observer
 from hephaistos.core.registry import machines
 from hephaistos.core.utils import logs
 from hephaistos.core.utils.paths import Paths
-from hephaistos.daemon import status
+from hephaistos.daemon import closing, status
+from hephaistos.daemon.closing import Closing
 from hephaistos.daemon.errors import PartError
 from hephaistos.daemon.server import api, guard, live, streams, token
 from hephaistos.daemon.server.app import create_app
 from hephaistos.daemon.server.guard import Counts
 from hephaistos.daemon.server.server import Server
 from hephaistos.daemon.status import PassStatus, ServerStatus, Status
-from support import FakeWatcher, openapi
+from support import FakeWatcher, eventually, openapi
 
 ORIGIN = "http://127.0.0.1:8264"
 LIVE = "ws://127.0.0.1:8264/api/live"  # in full: the test client's sockets ignore its base URL
@@ -243,6 +246,49 @@ def test_a_pass_asked_for_hints_at_once(
         _write(paths)
         assert client.post("/api/observe").status_code == 204
         assert _hints_until(socket, "data")[-1] == {"hints": ["data"]}
+
+
+#: A write by another process, as `terminal close` writes a Terminal closing.
+WRITE = """
+from hephaistos.core.db.sessions import write_session
+from hephaistos.core.utils.paths import Paths
+
+with write_session(Paths.from_environment()) as session:
+    session.tick()
+"""
+
+
+def test_a_write_by_another_process_has_the_daemon_look_at_terminals_that_close(
+    paths: Paths, looked: threading.Event, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """E.g. a Terminal closed by the CLI, which does not tell the Daemon: while a GUI is
+    connected, the Daemon looks at it within about a second, without a pass of the Watcher."""
+    monkeypatch.setattr(closing, "INTERVAL", 0.01)
+    looks = 0
+
+    def observed(_: Paths, __: object) -> bool:
+        nonlocal looks
+        looks += 1
+        return False
+
+    monkeypatch.setattr(observer, "observe_closing", observed)
+    watcher = FakeWatcher()
+    watch = Closing(paths)
+    app = create_app(paths, Counts(), "0.1.0", watcher.observe, None, closing=watch.wake)
+    headers = {"Authorization": f"Bearer {token.token(paths)}"}
+    with TestClient(app, base_url=ORIGIN, headers=headers) as client:
+        assert client.portal is not None
+        running = client.portal.start_task_soon(watch.run)  # in the loop of the Server, as there
+        try:
+            eventually(lambda: looks == 1)  # as it starts
+            with _connect(client) as socket:
+                _admitted(socket, paths, looked)
+                subprocess.run([sys.executable, "-c", WRITE], check=True)
+                _hints_until(socket, "data")
+                eventually(lambda: looks == 2)
+        finally:
+            running.cancel()
+    assert watcher.triggers == []
 
 
 @pytest.mark.parametrize(

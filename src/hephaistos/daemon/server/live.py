@@ -2,8 +2,10 @@
 
 Hints carry no data: a GUI asks the API again for what they name. One loop looks for changes
 every second while any connection is open, and sends a heartbeat every ten, so that GUIs notice
-a Server that hangs. A client that falls behind is closed rather than sent fewer hints, so that
-none goes missing: a GUI that reconnects asks again for everything.
+a Server that hangs. A change to the database also has the Daemon look at the Terminals that
+close, as one may be closed by another process, e.g. the CLI. A client that falls behind is
+closed rather than sent fewer hints, so that none goes missing: a GUI that reconnects asks again
+for everything.
 """
 
 import asyncio
@@ -214,11 +216,23 @@ def _now() -> datetime:
 class Live:
     """The live connections, and the loop that hints at what changed while any are open."""
 
-    def __init__(self, paths: Paths, counts: Counts, guard: Guard) -> None:
-        """Hints at changes in `paths`, counting connections in `counts`, admitted by `guard`."""
+    def __init__(
+        self,
+        paths: Paths,
+        counts: Counts,
+        guard: Guard,
+        *,
+        closing: Callable[[], None] | None = None,
+    ) -> None:
+        """Hints at changes in `paths`, counting connections in `counts`, admitted by `guard`.
+
+        `closing`, if given, has the Daemon look at the Terminals that close, after each `data`
+        hint: a hint does not say what changed, and a look finding none closing only reads.
+        """
         self._paths = paths
         self._counts = counts
         self._guard = guard
+        self._closing = closing
         self._clients: set[Client] = set()
         self._loop: asyncio.Task[None] | None = None
         self._woken = asyncio.Event()
@@ -293,6 +307,8 @@ class Live:
                     self._close_renewed()
                     if hints:
                         self._send(LiveHintsJson(hints=hints))
+                    if "data" in hints and self._closing is not None:
+                        self._closing()
                     if beat:
                         self._send(LiveHeartbeatJson(heartbeat=_now().isoformat()))
                         next_heartbeat = time.monotonic() + HEARTBEAT

@@ -6,7 +6,8 @@ A Terminal whose session closed while processes of it run on, e.g. one that igno
 closing until none is left. The Daemon looks each second, so that a program that ends after 3 s or
 3 min ends its Terminal within about a second, and a GUI hears of it by its live hints, as of any
 write. It starts looking as it starts, after each pass of the Watcher, which observes Terminals,
-and when its Server closes or kills one; idle otherwise. A look that fails, e.g. as the database
+when its Server closes or kills one, and when a live connection finds the database changed, e.g.
+by a Terminal closed by the CLI; idle otherwise. A look that fails, e.g. as the database
 is busy, says nothing of what closes, so it looks again each second until one succeeds, with a
 new Keeper, which asks systemd again whether it has scopes, e.g. after it did not answer in time.
 """
