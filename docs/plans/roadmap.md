@@ -29,6 +29,7 @@ Git history, the ADRs and the design docs hold the details.
 - The List, on a branch of its own from master (the user agreed, 2026-11-13): split `List.tsx` and `VirtualRows.tsx` into the keys and focus, the rows stuck and the rows kept in place; and the square columns named by their Views (`description`), not by `HEADERLESS` in `ColumnHeader.tsx`.
 - A line at the top edge of a list, above its header, at a device scale of 1.25 in Chromium and WebKit, outside the list's box; the header sticking a pixel further did not help (2026-11-12).
 - The Database View has no browser test; it has no styles of its own on its rows.
+- A sweep of the docs for what fills the context of agents (the user asked, 2026-11-24): keep what the code does not show to one who reads it (reasons, decisions, constraints, what spans files), and drop what repeats it; `AGENTS.md`, `docs/development.md` and the design docs first.
 - Native ways, on a branch of its own from master, soon after the terminal-view branch merged (the user asked, 2026-11-24): the mechanisms of our own where a library has its own, in [development](../ideas/development.md#native-ways).
 - A List within another's details: the outer one's keys skip its rows, but its leaving Tab to the row focused alone (`untab`) would reach the inner one's buttons too; no View nests Lists yet.
 
