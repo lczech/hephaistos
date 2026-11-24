@@ -1,3 +1,4 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -19,7 +20,8 @@ interface Clipboard {
 
 /** What the fake xterm.js was shown, and the keys it can be given. */
 const xterm = vi.hoisted(() => ({
-  options: {} as Record<string, unknown>, // of the last one made
+  options: {} as Record<string, unknown>, // of the last one made, as they are now
+  made: {} as Record<string, unknown>, // what the last one was made with
   textarea: null as HTMLTextAreaElement | null, // where its keys go, as in xterm.js
   clipboard: null as Clipboard | null, // what programs write to by OSC 52
   fits: { cols: 100, rows: 30 }, // the size of the Panel, in its cells
@@ -34,12 +36,29 @@ const xterm = vi.hoisted(() => ({
   disposed: false,
 }));
 
+/** Options that refuse an undefined value, or a theme holding one: xterm.js would take it as the
+ * value of the option. */
+function refusingUndefined(): Record<string, unknown> {
+  return new Proxy<Record<string, unknown>>(
+    {},
+    {
+      set(options, name, value) {
+        const values = name === "theme" ? Object.values(Object(value)) : [value];
+        if (values.includes(undefined)) throw new Error(`undefined for ${String(name)}`);
+        options[String(name)] = value;
+        return true;
+      },
+    },
+  );
+}
+
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     unicode = { activeVersion: "6" };
-    options: Record<string, unknown> = {};
+    options = refusingUndefined();
     textarea = document.createElement("textarea");
     constructor(options: Record<string, unknown>) {
+      xterm.made = { ...options };
       Object.assign(this.options, options);
       xterm.options = this.options;
       xterm.textarea = this.textarea;
@@ -175,17 +194,18 @@ function showThemes(): void {
   onTestFinished(() => themes.remove());
 }
 
-/** The View in the App, which applies the look and gives it to its Views. */
-function Looked() {
+/** The View in the App, which applies the look and gives it to its Views; none if not `shown`. */
+function Looked({ shown = true }: { shown?: boolean }) {
   return (
     <LookContext value={usePageLook()}>
-      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />
+      {shown && <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />}
     </LookContext>
   );
 }
 
 beforeEach(() => {
   FakeStreamSocket.opened = [];
+  xterm.made = {};
   xterm.written = [];
   xterm.kept = [];
   xterm.sizes = [];
@@ -793,6 +813,95 @@ describe("the Terminal View", () => {
     await waitFor(() => expect(config()?.settings.at(-1)?.applied).toBe(5));
     expect(xterm.options.theme).toBe(theme); // not set again: xterm.js would refresh it all
     expect(colours()).toHaveLength(given); // nor given to tmux again
+  });
+
+  it("is made with [gui.terminal] already known, e.g. opened after the GUI", async () => {
+    serveTerminal({ settings: () => [setting("gui.terminal.font_weight", 300)] });
+    const { client, rerender } = renderWithQueries(<Looked shown={false} />);
+    await waitFor(() => expect(client.getQueryData(KEYS.config)).toBeDefined());
+    rerender(
+      <QueryClientProvider client={client}>
+        <Looked />
+      </QueryClientProvider>,
+    );
+    await connecting();
+    expect(xterm.made).toMatchObject({ fontWeight: 300 }); // not only once it restyled
+  });
+
+  it("takes each palette in its theme, and the background set for tmux too", async () => {
+    showThemes();
+    const palette = (blue: number) =>
+      Array.from({ length: 16 }, (_, n) => `#${n.toString(16).padStart(2, "0")}00${blue}`);
+    const looks = (theme: string) => [
+      setting("gui.theme", theme),
+      setting("gui.terminal.palette_light", palette(11).join(" ")),
+      setting("gui.terminal.palette_dark", palette(22).join(" ")),
+      setting("gui.terminal.background_dark", "#101010"),
+    ];
+    let settings = looks("light");
+    serveTerminal({ settings: () => settings });
+    const { client } = renderWithQueries(<Looked />);
+    await connecting();
+    await waitFor(() => expect(xterm.options.theme).toMatchObject({ black: palette(11)[0] }));
+    expect(xterm.options.theme).toMatchObject({
+      brightWhite: palette(11)[15],
+      background: LIGHT.background, // of the theme: only background_dark is set
+    });
+    act(() => last().open());
+    settings = looks("dark");
+    await act(() => client.invalidateQueries({ queryKey: KEYS.config }));
+    await waitFor(() => expect(xterm.options.theme).toMatchObject({ black: palette(22)[0] }));
+    expect(xterm.options.theme).toMatchObject({
+      brightWhite: palette(22)[15],
+      background: "#101010",
+      cursorAccent: "#101010", // the cursor shows the text under it in the background colour
+    });
+    expect(last().messages).toContainEqual({
+      colours: { foreground: DARK.text, background: "#101010" },
+    });
+  });
+
+  it("takes the colour of the theme again once a colour set is auto again", async () => {
+    showThemes();
+    const looks = (foreground: string) => [
+      setting("gui.theme", "dark"),
+      setting("gui.terminal.foreground_dark", foreground),
+    ];
+    let settings = looks("#00ff00");
+    serveTerminal({ settings: () => settings });
+    const { client } = renderWithQueries(<Looked />);
+    await connecting();
+    await waitFor(() => expect(xterm.options.theme).toMatchObject({ foreground: "#00ff00" }));
+    act(() => last().open());
+    settings = looks("auto");
+    await act(() => client.invalidateQueries({ queryKey: KEYS.config }));
+    await waitFor(() => expect(xterm.options.theme).toMatchObject({ foreground: DARK.text }));
+    expect(xterm.options.theme).toMatchObject({ cursor: DARK.text });
+    expect(last().messages).toContainEqual({
+      colours: { foreground: DARK.text, background: DARK.background },
+    });
+  });
+
+  it("gives xterm.js the weights, spacing and bright bold set, and leaves out the invalid", async () => {
+    showThemes();
+    const fifteen = Array.from({ length: 15 }, () => "#123456").join(" ");
+    serveTerminal({
+      settings: () => [
+        setting("gui.terminal.font_weight_bold", 800),
+        setting("gui.terminal.letter_spacing", 2),
+        setting("gui.terminal.bold_is_bright", true),
+        // Never sent by a Server, which checks them: left to xterm.js, without failing.
+        setting("gui.terminal.cursor", "beam"),
+        setting("gui.terminal.palette_light", fifteen),
+      ],
+    });
+    renderWithQueries(<Looked />);
+    await connecting();
+    await waitFor(() => expect(xterm.options).toMatchObject({ fontWeightBold: 800 }));
+    expect(xterm.options).toMatchObject({ letterSpacing: 2, drawBoldTextInBrightColors: true });
+    expect(xterm.options).not.toHaveProperty("cursorStyle");
+    expect(xterm.options.theme).not.toHaveProperty("black");
+    expect(xterm.options.theme).toMatchObject({ foreground: LIGHT.text });
   });
 
   it("follows the theme of the system as it switches", async () => {
