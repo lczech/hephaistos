@@ -132,13 +132,14 @@ def test_displayed_falls_back_to_target(tmp_path: Path) -> None:
     assert displayed(tmp_path / "real" / "short", target) == target
 
 
-def test_shell_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("HOME", "/home/me")
-    assert shell_path(Path("/home/me")) == "~"
-    assert shell_path(Path("/home/me/Repos/x")) == "~/Repos/x"
-    assert shell_path(Path("/home/me/my repo")) == "~/'my repo'"
+def test_shell_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = tmp_path / "me"
+    monkeypatch.setenv("HOME", str(home))
+    assert shell_path(home) == "~"
+    assert shell_path(home / "Repos" / "x") == "~/Repos/x"
+    assert shell_path(home / "my repo") == "~/'my repo'"
     assert shell_path(Path("/srv/o'clock")) == """'/srv/o'"'"'clock'"""
-    assert shell_path(Path("/home/meet")) == "/home/meet"
+    assert shell_path(tmp_path / "meet") == str(tmp_path / "meet")
 
 
 def test_our_directories_are_private(paths: Paths, tmp_path: Path) -> None:

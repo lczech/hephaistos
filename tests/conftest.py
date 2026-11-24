@@ -5,14 +5,16 @@ import signal
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
+from typing import cast
 
 import pytest
 
+from guards import check_homes
 from hephaistos.core import config
 from hephaistos.core.registry import machines
 from hephaistos.core.terminals.tmux import TERMINAL_UNIT, TmuxKeeper, scope_of
 from hephaistos.core.utils import commit_graph, scopes
-from hephaistos.core.utils.paths import PATH_VARIABLES, Paths
+from hephaistos.core.utils.paths import HOME_VARIABLE, PATH_VARIABLES, Paths
 from hephaistos.desktop import apparmor
 from support import eventually, hostnamectl
 
@@ -23,51 +25,72 @@ os.environ["_TYPER_FORCE_DISABLE_TERMINAL"] = "1"
 #: The D-Bus of the user, as the tests found it: for the `systemd_keeper` tests alone.
 USER_BUS = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
 NO_BUS = "unix:path=/nonexistent/hephaistos-tests/bus"
+#: The temporary folder of pytest, as `guarded` keeps it for each test.
+BASE = pytest.StashKey[Path]()
 
 
 @pytest.fixture(autouse=True)
-def never_real_files(
-    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Even tests without `paths` keep away from the real config, data, logs and systemd unit."""
-    monkeypatch.setenv("HEPHAISTOS_HOME", str(tmp_path_factory.mktemp("home")))
-    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("user")))
-    for key in config.KEYS:
-        monkeypatch.delenv(config.variable(key), raising=False)
+def guarded(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[None]:
+    """Keeps each test away from the files, services, desktop and system of the user, beyond
+    reach of the test: in a MonkeyPatch of its own, undone after the `monkeypatch` of the test.
 
+    Our config, data, logs and systemd unit are in a temporary HEPHAISTOS_HOME, and the home
+    directory of the user is a temporary one too. systemctl and loginctl fail, there is no
+    graphical session, and the AppArmor files are temporary ones: `setup` and others never reach
+    the services, desktop or system of the user. The `systemd` fixture stands in for systemd;
+    `systemd_keeper` reaches the real one, through the `monkeypatch` of the test.
 
-@pytest.fixture(autouse=True)
-def no_systemd_or_desktop(
-    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """systemctl and loginctl fail, there is no graphical session, and the AppArmor files are
-    temporary ones: `setup` and others never reach the services, desktop or system of the user.
-    The `systemd` fixture stands in for systemd.
-
-    Nor does tmux reach the D-Bus of the user. tmux built with systemd support, as Ubuntu's,
+    Nor does tmux reach the D-Bus of the user. tmux built with systemd support, as on Ubuntu,
     asks the user manager for a scope for each pane; for a pane whose program ends at once, as
     many in the tests do, that scope stays, empty and active, until the user logs out: a
     thousand of them after a few runs.
+
+    systemd, as asked about the chassis, answers as on a laptop; git runs without the config of
+    the user, with a fixed identity for commits.
+
+    pytest sets up the autouse fixtures of a conftest in the order of their names, then those a
+    test asks for: as this one and those before it ask for no `monkeypatch`, pytest sets it up
+    before the `monkeypatch` of the test, and so undoes it after (`test_guards.py`).
     """
-    for name in ("DISPLAY", "WAYLAND_DISPLAY", *PATH_VARIABLES[1:]):  # all but our HOME
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", NO_BUS)
-    bin_dir = tmp_path_factory.mktemp("bin")
-    for name in ("systemctl", "loginctl"):
-        failing = bin_dir / name
-        failing.write_text("#!/bin/sh\nexit 1\n")
-        failing.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setattr(scopes, "_failed", None)  # each test logs its own first failure
-    system = tmp_path_factory.mktemp("system")
-    monkeypatch.setattr(apparmor, "RESTRICTION", system / "apparmor_restrict_unprivileged_userns")
-    monkeypatch.setattr(apparmor, "INSTALLED", system / "apparmor.d" / apparmor.NAME)
+    with pytest.MonkeyPatch.context() as guard:
+        guard.setenv(HOME_VARIABLE, str(tmp_path_factory.mktemp("home")))
+        guard.setenv("HOME", str(tmp_path_factory.mktemp("user")))
+        for key in config.KEYS:
+            guard.delenv(config.variable(key), raising=False)
+        for name in ("DISPLAY", "WAYLAND_DISPLAY", *PATH_VARIABLES[1:]):  # all but our HOME
+            guard.delenv(name, raising=False)
+        guard.setenv("DBUS_SESSION_BUS_ADDRESS", NO_BUS)
+        bin_dir = tmp_path_factory.mktemp("bin")
+        for name in ("systemctl", "loginctl"):
+            failing = bin_dir / name
+            failing.write_text("#!/bin/sh\nexit 1\n")
+            failing.chmod(0o755)
+        guard.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+        guard.setattr(scopes, "_failed", None)  # each test logs its own first failure
+        system = tmp_path_factory.mktemp("system")
+        guard.setattr(apparmor, "RESTRICTION", system / "apparmor_restrict_unprivileged_userns")
+        guard.setattr(apparmor, "INSTALLED", system / "apparmor.d" / apparmor.NAME)
+        guard.setattr(machines, "hostnamectl", hostnamectl({("chassis",): "laptop"}))
+        git_config = tmp_path_factory.mktemp("git") / "config"
+        git_config.touch()
+        guard.setenv("GIT_CONFIG_GLOBAL", str(git_config))
+        guard.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        for role in ("AUTHOR", "COMMITTER"):
+            guard.setenv(f"GIT_{role}_NAME", "Test")
+            guard.setenv(f"GIT_{role}_EMAIL", "test@example.com")
+        test = cast("pytest.Item", request.node)  # pyright: ignore[reportUnknownMemberType]
+        test.stash[BASE] = tmp_path_factory.getbasetemp()  # for `pytest_runtest_call`
+        yield
 
 
-@pytest.fixture(autouse=True)
-def laptop_chassis(monkeypatch: pytest.MonkeyPatch) -> None:
-    """systemd, as asked about the chassis, answers as on a laptop; never the real one."""
-    monkeypatch.setattr(machines, "hostnamectl", hostnamectl({("chassis",): "laptop"}))
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
+    """Fails a test whose files may be the real ones, before it runs and after."""
+    check_homes(item.stash[BASE])
+    yield
+    check_homes(item.stash[BASE])
 
 
 @pytest.fixture(autouse=True)
@@ -90,18 +113,6 @@ def paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Paths:
     """Our files in a temporary HEPHAISTOS_HOME, never in the real ones."""
     monkeypatch.setenv("HEPHAISTOS_HOME", str(tmp_path / "home"))
     return Paths.from_environment()
-
-
-@pytest.fixture(autouse=True)
-def isolated_git(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
-    """git without the user's config, and with a fixed identity for commits."""
-    config = tmp_path_factory.mktemp("git") / "config"
-    config.touch()
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    for role in ("AUTHOR", "COMMITTER"):
-        monkeypatch.setenv(f"GIT_{role}_NAME", "Test")
-        monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.com")
 
 
 def kill_server(keeper: TmuxKeeper) -> None:

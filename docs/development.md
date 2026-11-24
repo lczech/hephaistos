@@ -155,6 +155,10 @@ In a worktree, they show their work with `scripts/worktree_gui.sh start`, run ou
 
 pytest tests the Core, with fake plugins standing in for real tools.
 `scripts/test_git_versions.sh` runs them with several git versions.
+No test reaches the files, services or desktop of the user: `guarded` in `tests/conftest.py` gives each a temporary HEPHAISTOS_HOME and home directory, a systemctl and loginctl that fail, no graphical session, no D-Bus of the user, temporary AppArmor files and git without the config of the user.
+It does so in a MonkeyPatch of its own, which no test reaches: pytest undoes it after the `monkeypatch` of the test, so a fixture that reaches more on purpose, as `systemd_keeper` reaches the real systemd, does so through the `monkeypatch` of the test, on top.
+Before and after each test runs, a hook fails it, naming the variable and its value, unless HOME, HEPHAISTOS_HOME and the database the Core would use are in the temporary folder of pytest, and none is the real one.
+No test calls `monkeypatch.undo()`, which would undo, mid-test, what its fixtures changed: `monkeypatch.context()` scopes a change; `tests/test_guards.py` checks both rules.
 Tests marked `tmux` run real tmux, each on a socket of its own, its server ended afterwards; `scripts/test_tmux_versions.sh` runs them with every tmux minor version since 3.2a, installed from conda-forge by micromamba.
 tmux needs its socket, which the Claude Code sandbox blocks: run them outside it.
 Hypothesis generates names, paths, arguments and values, and checks that they reach tmux and the program intact and come back so, with each tmux version.
