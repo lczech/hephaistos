@@ -43,11 +43,10 @@ export function useRestoreLost(views: readonly Address[] | null): void {
   useEffect(() => {
     if (looked || views === null || (ids.length > 0 && terminals === undefined)) return;
     looked = true;
-    for (const { id, name, status } of terminals ?? []) {
+    for (const { id, status } of terminals ?? []) {
       if (!ids.includes(id) || (status !== "open" && status !== "lost")) continue;
-      restore(id).catch((error: Error) =>
-        notify(`Could not restore terminal ${name}: ${error.message}`),
-      );
+      // The Core names the Terminal where it refuses one, e.g. as programs of it are left.
+      restore(id).catch((error: Error) => notify(`Could not restore a terminal: ${error.message}`));
     }
   }, [views, ids, terminals, restore]);
 }

@@ -103,7 +103,7 @@ Opening the GUI restores the lost Terminals of its saved Layout, and only those,
 The Core decides which are lost, as its restore observes first: the Terminals listed are as last observed, maybe a while ago, so the GUI asks to restore each of these listed open or lost, and the Core restores only those it finds lost, leaving those open as they are.
 One ended or closing stays so, so it is not asked for.
 The Terminals are asked for then only if the Layout holds a Terminal View.
-One lost otherwise, or again, offers Restore, and a Restore that failed as the GUI opened says so in a notice.
+One lost otherwise, or again, offers Restore, and a Restore that failed as the GUI opened says so in a notice, which names the Terminal once, in the words of the Core: "Could not restore a terminal: make is still running in terminal api; kill it first, or open a new terminal".
 
 ## Events
 

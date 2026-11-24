@@ -455,11 +455,14 @@ describe("the Workbench", () => {
       serve({
         ...ROUTES,
         "GET /api/terminals": () => json([{ id: "t1", name: "api", status: "lost" }]),
-        "POST /api/terminals/t1/restore": () => json({ error: "tmux is gone" }, 400),
+        "POST /api/terminals/t1/restore": () =>
+          json({ error: "make is still running in terminal api; kill it first" }, 400),
       });
       await renderWorkbench();
       await waitFor(() =>
-        expect(noticeAtom.get()).toBe("Could not restore terminal api: tmux is gone"),
+        expect(noticeAtom.get()).toBe(
+          "Could not restore a terminal: make is still running in terminal api; kill it first",
+        ),
       );
     } finally {
       if (terminalView) VIEWS.terminal = terminalView;
