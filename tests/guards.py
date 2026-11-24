@@ -1,12 +1,18 @@
 """What keeps the tests away from the real files of the user: the checks of `conftest.py`."""
 
 import os
+import sys
+import urllib.parse
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
-from hephaistos.core.utils.paths import HOME_VARIABLE, Paths
+from hephaistos.core.utils.paths import DATABASE_NAME, HOME_VARIABLE, Paths
+from hephaistos.daemon import unit
+from hephaistos.desktop import entry
 
 #: The variables that lead to the files of the user.
 HOMES = ("HOME", HOME_VARIABLE)
@@ -45,3 +51,187 @@ def check_homes(base: Path, env: Mapping[str, str] = os.environ) -> None:
                 " a test could reach the real files",
                 pytrace=False,
             )
+
+
+@dataclass(frozen=True)
+class Places:
+    """Where the files of hephaistos are, which `audit` keeps from the tests: real paths."""
+
+    folders: tuple[str, ...]  # nothing in them is written
+    files: frozenset[str]  # nor are these
+    databases: frozenset[str]  # nor even opened, also to read
+
+
+def _real(path: Path) -> str:
+    return os.path.realpath(path)
+
+
+def _inside(path: str, folder: str) -> bool:
+    """Whether `path` is below `folder`, both real."""
+    return path.startswith(folder + os.sep)
+
+
+def real_places() -> Places:
+    """Those of the user, as the environment of this process says, and `daemon install` and
+    `desktop install` would write them.
+
+    The folders of the config, data and state as `Paths` gives them, of all Machines, as setup
+    creates them with their parents: under HEPHAISTOS_HOME if set, and the XDG ones, which the
+    Daemon of the user may use instead. The folder of the systemd user unit, and the launcher
+    entry and its icon.
+    """
+    found = [Paths.from_environment(os.environ)]
+    if HOME_VARIABLE in os.environ:
+        found.append(
+            Paths.from_environment({k: v for k, v in os.environ.items() if k != HOME_VARIABLE})
+        )
+    launcher = entry.Files.from_environment(os.environ)
+    folders = {
+        _real(folder)
+        for paths in found
+        for folder in (paths.config_dir, paths.data_dir.parent, paths.state_dir.parent)
+    }
+    folders.add(_real(unit.unit_file().parent))
+    return Places(
+        folders=tuple(sorted(f for f in folders if not any(_inside(f, o) for o in folders))),
+        files=frozenset({_real(launcher.entry), _real(launcher.icon)}),
+        databases=frozenset(_real(paths.database) for paths in found),
+    )
+
+
+#: Those of the user, recorded as conftest.py imports this, before any test changed the
+#: environment; a test of the guards points them elsewhere.
+PLACES = real_places()
+
+
+class RealFilesError(Exception):
+    """A test reached the real files of hephaistos, which `audit` refused.
+
+    Not an OSError, which code under test may catch and pass over.
+    """
+
+
+#: What `audit` refused, until a check of conftest.py reports it: also what code under test
+#: caught, or what a thread did.
+REFUSED: list[str] = []
+
+#: Flags of `open` that write, or create.
+WRITES = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+#: The audit events that change a path, from https://docs.python.org/3/library/audit_events.html,
+#: with where in their arguments each such path is, and its `dir_fd`, if any. `open` writes only
+#: by its flags; `os.rename` is also that of `os.replace`, `os.remove` that of `os.unlink`.
+#: Those that copy or move (`shutil.copyfile`, `shutil.move`) open, rename or remove, each an
+#: event below; `os.mkfifo` and `os.mknod` raise none.
+CHANGES: dict[str, tuple[tuple[int, int | None], ...]] = {
+    "os.mkdir": ((0, 2),),
+    "os.remove": ((0, 1),),
+    "os.rmdir": ((0, 1),),
+    "os.rename": ((0, 2), (1, 3)),
+    "os.link": ((0, 2), (1, 3)),  # a link to a real file would let it be written elsewhere
+    "os.symlink": ((1, 2),),  # one to a real path is resolved where written through
+    "os.chmod": ((0, 2),),
+    "os.chown": ((0, 3),),
+    "os.utime": ((0, 3),),
+    "os.truncate": ((0, None),),
+    "os.chflags": ((0, None),),
+    "os.setxattr": ((0, None),),
+    "os.removexattr": ((0, None),),
+    "shutil.rmtree": ((0, 1),),
+}
+
+WATCHED = frozenset({"open", "sqlite3.connect", *CHANGES})
+
+
+def _where(path: object, dir_fd: object = None) -> str | None:
+    """The real path `path` names, relative to `dir_fd` if given; None where unknown.
+
+    A file descriptor names what was opened before, so checked then. A `dir_fd` is resolved
+    where `/proc` shows it, on Linux: e.g. `shutil.rmtree` removes in a folder by one, after its
+    own event named that folder.
+    """
+    if isinstance(path, int) or not isinstance(path, str | bytes | os.PathLike):
+        return None
+    name = Path(os.fsdecode(os.fspath(path)))
+    if not name.is_absolute() and isinstance(dir_fd, int) and dir_fd >= 0:
+        try:
+            name = Path(f"/proc/self/fd/{dir_fd}").readlink() / name
+        except OSError:
+            return None
+    try:
+        return os.path.realpath(name)
+    except OSError:  # relative, in a current directory that is gone
+        return None
+
+
+def _database(name: object) -> str | None:
+    """The path that `sqlite3.connect` opens: also that of a `file:` URI."""
+    if isinstance(name, str) and name.startswith("file:"):
+        return _where(urllib.parse.unquote(urllib.parse.urlsplit(name).path))
+    return _where(name)
+
+
+def _refuse(event: str, path: str, what: str) -> NoReturn:
+    message = f"{event} {path}: {what} of hephaistos, which no test reaches"
+    REFUSED.append(message)
+    raise RealFilesError(message)
+
+
+def _check_written(event: str, path: str | None, places: Places) -> None:
+    if path is None:
+        return
+    if path in places.files or path in places.databases:
+        _refuse(event, path, "a real file")
+    for folder in places.folders:
+        if path == folder or _inside(path, folder):
+            _refuse(event, path, "in a real folder")
+
+
+def audit(event: str, args: tuple[object, ...]) -> None:
+    """Refuses, raising RealFilesError, what changes the real files of hephaistos (`PLACES`),
+    and any open of the real database.
+
+    An audit hook (`sys.addaudithook`), which no test can remove, called in every thread for
+    every event: so it returns at once for those it does not watch. Not in subprocesses, which
+    the checks of conftest.py look at by their environment.
+    """
+    if event not in WATCHED:
+        return
+    if event == "open":
+        path, _, flags = args
+        if isinstance(flags, int) and flags & WRITES:
+            _check_written(event, _where(path), PLACES)
+        # A cheap test first, as most events are opens to read.
+        elif (
+            isinstance(path, str)
+            and path.endswith(DATABASE_NAME)
+            and (found := _where(path)) in PLACES.databases
+        ):
+            _refuse(event, str(found), "the real database")
+        return
+    if event == "sqlite3.connect":
+        if (found := _database(args[0])) in PLACES.databases:
+            _refuse(event, str(found), "the real database")
+        return
+    for at, dir_fd in CHANGES[event]:
+        _check_written(event, _where(args[at], None if dir_fd is None else args[dir_fd]), PLACES)
+
+
+def refused() -> list[str]:
+    """What `audit` refused since last asked."""
+    found = REFUSED[:]
+    del REFUSED[: len(found)]
+    return found
+
+
+sys.addaudithook(audit)  # once, as conftest.py imports this
+
+
+def fail(report: pytest.TestReport, why: str) -> None:
+    """Makes `report` fail, saying `why`; next to its own failure if it failed already."""
+    if report.failed:
+        report.sections.append(("guards", why))
+        return
+    report.outcome = "failed"
+    report.longrepr = why
+    if hasattr(report, "wasxfail"):
+        del report.wasxfail

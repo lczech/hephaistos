@@ -3,12 +3,13 @@ import functools
 import os
 import signal
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from pathlib import Path
 from typing import cast
 
 import pytest
 
+import guards
 from guards import check_homes
 from hephaistos.core import config
 from hephaistos.core.registry import machines
@@ -21,6 +22,8 @@ from support import eventually, hostnamectl
 # Typer reads this when it first formats output: plain text, even where GITHUB_ACTIONS or
 # FORCE_COLOR would colour usage errors and help.
 os.environ["_TYPER_FORCE_DISABLE_TERMINAL"] = "1"
+
+pytest_plugins = ("pytester",)  # for the tests of the guards
 
 #: The D-Bus of the user, as the tests found it: for the `systemd_keeper` tests alone.
 USER_BUS = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
@@ -50,9 +53,9 @@ def guarded(
     systemd, as asked about the chassis, answers as on a laptop; git runs without the config of
     the user, with a fixed identity for commits.
 
-    pytest sets up the autouse fixtures of a conftest in the order of their names, then those a
-    test asks for: as this one and those before it ask for no `monkeypatch`, pytest sets it up
-    before the `monkeypatch` of the test, and so undoes it after (`test_guards.py`).
+    pytest sets up a fixture after those it requests, and tears it down before them: so the
+    other fixtures of this file and `monkeypatch` request this one, and the guards are undone
+    last (`test_guards.py`).
     """
     with pytest.MonkeyPatch.context() as guard:
         guard.setenv(HOME_VARIABLE, str(tmp_path_factory.mktemp("home")))
@@ -93,16 +96,40 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
     check_homes(item.stash[BASE])
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(
+    item: pytest.Item, call: pytest.CallInfo[None]
+) -> Generator[None, pytest.TestReport, pytest.TestReport]:
+    """Fails each phase of a test in which the audit hook of `guards` refused something, whatever
+    its outcome: also one skipped, or xfailed, as this wraps the plugin of pytest that makes it so.
+    """
+    del item, call
+    report = yield
+    if refused := guards.refused():
+        guards.fail(report, "\n".join(refused))
+    return report
+
+
+@pytest.fixture
+def monkeypatch(guarded: None, monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    """That of pytest, undone before the guards."""
+    del guarded
+    return monkeypatch
+
+
 @pytest.fixture(autouse=True)
-def commit_graphs_settled() -> Iterator[None]:
-    """No commit-graph file a test asked for is still being written in the next."""
+def commit_graphs_settled(guarded: None) -> Iterator[None]:
+    """No commit-graph file a test asked for is still being written in the next, nor once the
+    guards are undone."""
+    del guarded
     yield
     commit_graph.settle()
 
 
 @pytest.fixture(autouse=True)
-def default_settings() -> Iterator[None]:
+def default_settings(guarded: None) -> Iterator[None]:
     """Each test starts with the default settings, whatever the one before activated."""
+    del guarded
     config.activate(config.DEFAULTS)
     yield
     config.activate(config.DEFAULTS)
@@ -124,8 +151,9 @@ def kill_server(keeper: TmuxKeeper) -> None:
 
 
 @pytest.fixture
-def reaped() -> Iterator[list[int]]:
+def reaped(guarded: None) -> Iterator[list[int]]:
     """The processes a test leaves behind, killed by their IDs once it ended, whatever it did."""
+    del guarded
     pids: list[int] = []
     yield pids
     for pid in pids:

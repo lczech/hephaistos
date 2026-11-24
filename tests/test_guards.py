@@ -2,12 +2,15 @@
 
 import ast
 import os
+import shutil
+import sqlite3
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
 import guards
-from hephaistos.core.utils.paths import HOME_VARIABLE
+from hephaistos.core.utils.paths import DATABASE_NAME, HOME_VARIABLE, machine_key
 from hephaistos.desktop import apparmor
 
 TESTS = Path(__file__).parent
@@ -27,12 +30,44 @@ def test_undoing_the_monkeypatch_of_a_test_keeps_the_guards(
     assert apparmor.RESTRICTION.is_relative_to(base)
 
 
-def test_the_guards_are_set_up_before_the_monkeypatch_of_a_test(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """So that pytest undoes the changes of the test first, and those of the guards last."""
-    del monkeypatch
-    assert request.fixturenames.index("guarded") < request.fixturenames.index("monkeypatch")
+#: A test that requests the common fixtures, and adds an autouse one.
+REQUESTING = """
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def autouse():
+    yield
+
+
+def test_requesting(monkeypatch, paths, keeper, reaped):
+    pass
+"""
+
+
+@pytest.fixture
+def own_run(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> pytest.Pytester:
+    """A run of pytest of its own, in a subprocess, with conftest.py and the helpers beside it."""
+    monkeypatch.setenv("PYTHONPATH", str(TESTS))
+    pytester.makeconftest((TESTS / "conftest.py").read_text())
+    return pytester
+
+
+def test_the_guards_are_set_up_first_and_torn_down_last(own_run: pytest.Pytester) -> None:
+    """As the fixtures of conftest.py, and `monkeypatch`, request them; as pytest plans it."""
+    pytester = own_run
+    pytester.makepyfile(test_requesting=REQUESTING)
+    result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--setup-plan")
+    steps = [
+        line.split()[:3]
+        for line in result.stdout.lines
+        if line.strip().startswith(("SETUP", "TEARDOWN")) and " F " in line
+    ]
+    names = [name for _, _, name in steps]
+    assert {"commit_graphs_settled", "default_settings", "monkeypatch", "reaped"} < set(names)
+    assert steps[0] == ["SETUP", "F", "guarded"]
+    assert steps[-1] == ["TEARDOWN", "F", "guarded"]
+    assert names.count("guarded") == 2
 
 
 def _failure(base: Path, env: dict[str, str]) -> str:
@@ -122,3 +157,222 @@ def test_an_undone_monkeypatch_is_found(tmp_path: Path) -> None:
         "    monkeypatch.undo()\n"
     )
     assert [line.rpartition(":")[2] for line in _undoes_a_monkeypatch(sample)] == ["4"]
+
+
+@pytest.fixture
+def real(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """The real places of hephaistos for the audit hook, in a temporary folder for one test, so
+    that what the hook would let through reaches no real file: `data`, with the file `kept` and
+    the database, and the launcher entry `entry`. Beside them, `outside`, a file the hook spares.
+    """
+    base = Path(os.path.realpath(tmp_path))
+    (base / "data").mkdir()
+    (base / "data" / "kept").write_text("kept")
+    (base / "data" / DATABASE_NAME).write_text("")
+    (base / "outside").write_text("outside")
+    places = guards.Places(
+        folders=(str(base / "data"),),
+        files=frozenset({str(base / "entry")}),
+        databases=frozenset({str(base / "data" / DATABASE_NAME)}),
+    )
+    monkeypatch.setattr(guards, "PLACES", places)
+    yield base
+    assert guards.refused() == []  # each test takes what it caused
+
+
+def _tree(base: Path) -> dict[str, tuple[int, int, int | bytes]]:
+    """Each path below `base`, with its mode, when it changed, and what a file holds; the
+    database by its size, as the audit hook refuses to open it."""
+    return {
+        str(path.relative_to(base)): (
+            (info := path.lstat()).st_mode,
+            info.st_mtime_ns,
+            info.st_size if path.name == DATABASE_NAME or not path.is_file() else path.read_bytes(),
+        )
+        for path in sorted(base.rglob("*"))
+    }
+
+
+def _open_relative(base: Path) -> None:
+    folder = os.open(base / "data", os.O_RDONLY)
+    try:
+        os.mkdir("new", dir_fd=folder)
+    finally:
+        os.close(folder)
+
+
+def _write_through_a_symlink(base: Path) -> None:
+    (base / "link").symlink_to(base / "data" / "new")  # from outside: spared
+    (base / "link").write_text("new")
+
+
+#: What the audit hook refuses: the event, the path it names, and what it is.
+REFUSED: list[tuple[str, str, str, Callable[[Path], object]]] = [
+    ("open", "data/new", "in a real folder", lambda base: (base / "data" / "new").write_text("")),
+    (
+        "open",
+        "data/new",
+        "in a real folder",
+        lambda base: os.close(os.open(base / "data" / "new", os.O_WRONLY | os.O_CREAT)),
+    ),
+    ("open", "data/kept", "in a real folder", lambda base: (base / "data" / "kept").open("a")),
+    ("open", "data/kept", "in a real folder", lambda base: (base / "data" / "kept").open("r+")),
+    ("open", "data/new", "in a real folder", _write_through_a_symlink),
+    ("os.mkdir", "data/new", "in a real folder", lambda base: (base / "data" / "new").mkdir()),
+    ("os.mkdir", "data/new", "in a real folder", _open_relative),
+    ("os.remove", "data/kept", "in a real folder", lambda base: (base / "data" / "kept").unlink()),
+    ("os.rmdir", "data", "in a real folder", lambda base: (base / "data").rmdir()),
+    ("shutil.rmtree", "data", "in a real folder", lambda base: shutil.rmtree(base / "data")),
+    (
+        "os.rename",
+        "data/kept",
+        "in a real folder",
+        lambda base: (base / "data" / "kept").rename(base / "moved"),
+    ),
+    (
+        "os.rename",
+        "data/kept",
+        "in a real folder",
+        lambda base: (base / "outside").replace(base / "data" / "kept"),
+    ),
+    (
+        "os.link",
+        "data/kept",
+        "in a real folder",
+        lambda base: os.link(base / "data" / "kept", base / "linked"),
+    ),
+    (
+        "os.symlink",
+        "data/link",
+        "in a real folder",
+        lambda base: (base / "data" / "link").symlink_to(base / "outside"),
+    ),
+    ("os.chmod", "data/kept", "in a real folder", lambda base: (base / "data" / "kept").chmod(0)),
+    ("os.utime", "data/kept", "in a real folder", lambda base: os.utime(base / "data" / "kept")),
+    (
+        "os.truncate",
+        "data/kept",
+        "in a real folder",
+        lambda base: os.truncate(base / "data" / "kept", 0),
+    ),
+    ("open", "entry", "a real file", lambda base: (base / "entry").write_text("")),
+    (
+        "open",
+        f"data/{DATABASE_NAME}",
+        "the real database",
+        lambda base: (base / "data" / DATABASE_NAME).read_bytes(),
+    ),
+    (
+        "sqlite3.connect",
+        f"data/{DATABASE_NAME}",
+        "the real database",
+        lambda base: sqlite3.connect(base / "data" / DATABASE_NAME),
+    ),
+    (
+        "sqlite3.connect",
+        f"data/{DATABASE_NAME}",
+        "the real database",
+        lambda base: sqlite3.connect(
+            f"{(base / 'data' / DATABASE_NAME).as_uri()}?mode=ro", uri=True
+        ),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("event", "path", "what", "act"),
+    REFUSED,
+    ids=[f"{event} {path} {index}" for index, (event, path, _, _) in enumerate(REFUSED)],
+)
+def test_the_audit_hook_refuses_what_reaches_the_real_files(
+    real: Path, event: str, path: str, what: str, act: Callable[[Path], object]
+) -> None:
+    before = _tree(real / "data")
+    with pytest.raises(guards.RealFilesError) as refused:
+        act(real)
+    message = f"{event} {real / path}: {what} of hephaistos, which no test reaches"
+    assert str(refused.value) == message
+    assert guards.refused() == [message]
+    assert _tree(real / "data") == before
+    assert not (real / "entry").exists()
+
+
+def test_the_audit_hook_lets_the_rest_through(real: Path) -> None:
+    """Reading the real files but the database, and writing anything beside them."""
+    assert (real / "data" / "kept").read_text() == "kept"
+    assert sorted(path.name for path in (real / "data").iterdir()) == [DATABASE_NAME, "kept"]
+    (real / "data-like").mkdir()
+    (real / "entry.new").write_text("")
+    (real / DATABASE_NAME).write_text("")  # another database
+    sqlite3.connect(real / DATABASE_NAME).close()
+    (real / "outside").rename(real / "moved")
+    (real / "link").symlink_to(real / "data" / "kept")
+    assert (real / "link").read_text() == "kept"
+
+
+def test_the_real_places_are_those_of_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Under HEPHAISTOS_HOME and the XDG folders, as the Daemon of the user may use either."""
+    home = Path(os.path.realpath(tmp_path))
+    monkeypatch.setenv("HOME", str(home / "user"))
+    monkeypatch.setenv(HOME_VARIABLE, str(home / "ours"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(home / "data"))
+    places = guards.real_places()
+    user = home / "user"
+    assert places.folders == (
+        str(home / "data" / "hephaistos"),
+        str(home / "ours"),
+        str(user / ".config" / "hephaistos"),
+        str(user / ".config" / "systemd" / "user"),
+        str(user / ".local" / "state" / "hephaistos"),
+    )
+    assert places.files == {
+        str(home / "data" / "applications" / "hephaistos.desktop"),
+        str(home / "data" / "icons" / "hicolor" / "scalable" / "apps" / "hephaistos.svg"),
+    }
+    key = machine_key()
+    assert places.databases == {
+        str(home / "ours" / "data" / key / DATABASE_NAME),
+        str(home / "data" / "hephaistos" / key / DATABASE_NAME),
+    }
+
+
+#: Tests that reach a real folder, as the guards record it, in a run of their own.
+REACHING = """
+import contextlib
+from pathlib import Path
+
+import pytest
+
+import guards
+
+FOLDER = Path(guards.PLACES.folders[0])
+
+
+def test_caught():
+    with contextlib.suppress(Exception):
+        (FOLDER / "caught").mkdir(parents=True)
+
+
+@pytest.mark.xfail(strict=True)
+def test_xfailed():
+    (FOLDER / "xfailed").mkdir(parents=True)
+
+
+def test_skipped():
+    with contextlib.suppress(Exception):
+        (FOLDER / "skipped").mkdir(parents=True)
+    pytest.skip("after reaching it")
+"""
+
+
+def test_a_refusal_fails_the_test_whatever_its_outcome(own_run: pytest.Pytester) -> None:
+    """Also caught by the code under test, xfailed, or skipped. The run of its own records the
+    real places from the environment of this test, temporary ones."""
+    pytester = own_run
+    pytester.makepyfile(test_reaching=REACHING)
+    result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--import-mode=importlib")
+    result.assert_outcomes(failed=3)
+    result.stdout.fnmatch_lines(["*os.mkdir */caught: in a real folder of hephaistos*"])
+    assert not list(pytester.path.rglob("caught"))
