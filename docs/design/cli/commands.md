@@ -116,6 +116,7 @@ The Terminal stays, closing, until nothing of it is left: `list` shows it as `cl
 What it cannot kill, e.g. a process of root in its scope, it names, and fails: `terminal api is closing, and python3 is still running in it, which could not be killed`.
 Either closes an ended one, its last screen with it (`Closed ended terminal build`), and removes what is left of one whose session is gone (`Removed lost terminal api`, `Removed ended terminal build`).
 Of one whose session went with its tmux server, processes may be left, e.g. a program that ignored SIGHUP: `list` shows it as `lost (tmux server ended; python3 is still running)`, and `show` says that `kill` kills what still runs of it, and removes it; `close` leaves it closing (``Closed lost terminal api; python3 is still running in it; `hephaistos terminal kill api` kills it``).
+So it is for one that closed by itself, e.g. its shell exited while a job it started with `nohup` runs on, or its session was killed by hand: `ended (session closed; python3 is still running)`, or `ended (status 2, session closed; …)` for one ended before.
 A name that an ended, closing or lost Terminal holds stays taken until then, and the message says so: ``run `hephaistos terminal close build` to close it``, ``run `hephaistos terminal kill api` to kill it``.
 Attaching to a closing one is refused, as nothing of it is left to show.
 How Terminals work: [terminals](../core/terminals.md).

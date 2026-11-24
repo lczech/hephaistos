@@ -6,7 +6,6 @@ outside any transaction, then observes again: State always comes from the one co
 on, so its row alone changes.
 """
 
-import contextlib
 import os
 import shlex
 import time
@@ -58,14 +57,10 @@ def _shell_closed_text(name: str, environment: Mapping[str, str], when: str = ""
 
 
 def _observed(
-    paths: Paths,
-    keeper: Keeper,
-    command: Mapping[uuid.UUID, tuple[str, ...]] | None = None,
-    *,
-    asked: Mapping[uuid.UUID, datetime] | None = None,
+    paths: Paths, keeper: Keeper, command: Mapping[uuid.UUID, tuple[str, ...]] | None = None
 ) -> None:
     """Observes; raises KeeperError if the Keeper cannot be asked, saying why."""
-    result = observer.observe(paths, keeper, command=command, asked=asked)
+    result = observer.observe(paths, keeper, command=command)
     if result.error is not None:
         raise KeeperError(result.error)
 
@@ -416,6 +411,28 @@ def _settled(keeper: Keeper, terminal: TerminalState, until: float, *, kill: boo
     return []
 
 
+def _end(
+    paths: Paths, keeper: Keeper, found: TerminalState, *, force: bool, only_at_prompt: bool
+) -> None:
+    """Ends the session of a Terminal, as `close` asks: recorded first (`state.close_asked`).
+
+    So that any observation that finds the session gone, also one of the Watcher meanwhile,
+    makes it closing where processes of it are left, rather than one that closed by itself.
+    What is recorded goes again where the session is not ended, e.g. refused by
+    `only_at_prompt`, or as tmux fails.
+    """
+    with write_session(paths) as session:
+        state.close_asked(session, found, datetime.now(UTC))
+    try:
+        keeper.kill(found.name, force=force, only_at_prompt=only_at_prompt)
+    except NoSuchSessionError:
+        pass  # closed meanwhile: as asked
+    except (ProgramRunningError, KeeperError):
+        with write_session(paths) as session:
+            state.close_unasked(session, found)
+        raise
+
+
 def close(  # noqa: PLR0913 - all but the first two keyword-only
     paths: Paths,
     terminal: str | uuid.UUID,
@@ -446,12 +463,11 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
     if only_at_prompt and found.command is not None:
         raise ProgramRunningError(found.name, found.program, found.id)
     if not found.session_gone:
-        asked, until = datetime.now(UTC), time.monotonic() + wait
+        until = time.monotonic() + wait
         if found.status is not TerminalStatus.CLOSING:
-            with contextlib.suppress(NoSuchSessionError):  # closed meanwhile
-                keeper.kill(found.name, force=force, only_at_prompt=only_at_prompt)
+            _end(paths, keeper, found, force=force, only_at_prompt=only_at_prompt)
         left = _settled(keeper, found, until, kill=force)
-        _observed(paths, keeper, asked={found.id: asked})
+        _observed(paths, keeper)
         with read_session(paths) as session:
             found_now = state.by_id(session, found.id)
         if found_now is None or not found_now.session_gone:

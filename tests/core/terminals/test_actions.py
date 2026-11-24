@@ -1028,7 +1028,7 @@ def test_a_closing_one_shows_nothing(
 def test_an_ended_one_closed_with_a_job_left_is_closing(
     set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
 ) -> None:
-    """A job its command left, e.g. by nohup, keeps it closing too, as a close by Ctrl+D does."""
+    """A job its command left, e.g. by nohup, keeps it closing too, once closed by hephaistos."""
     # Its shell waits for nohup to ignore SIGHUP, which its end sends to its process group.
     script = "nohup sleep 600 >/dev/null 2>&1 & sleep 0.5; exit 1"
     created = actions.create(set_up, proj, name="job", command=["sh", "-c", script], keeper=keeper)
@@ -1044,16 +1044,102 @@ def test_an_ended_one_closed_with_a_job_left_is_closing(
     eventually(lambda: not alive(left[0].pid))
 
 
-def test_a_session_ended_by_hand_with_programs_left_is_closing(
+def test_a_session_killed_by_hand_with_programs_left_shows_them_at_once(
     set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
 ) -> None:
+    """hephaistos closed nothing: it is ended, its session gone, until nothing of it is left."""
     found = stubborn(set_up, keeper, proj, reaped)
     tmux(keeper, "kill-session", "-t", "stub")
     actions.observer.observe(set_up, keeper)
-    assert stored(set_up)["stub"].status is TerminalStatus.CLOSING
+    ended = stored(set_up)["stub"]
+    assert (ended.status, ended.lost_because, ended.still_running) == (
+        TerminalStatus.ENDED,
+        "closed",
+        ("python3",),
+    )
     assert found.pid is not None
     os.kill(found.pid, signal.SIGKILL)
     assert eventually(lambda: closing_looked_at(set_up, keeper) is None)
+
+
+#: Starts a job that ignores SIGHUP, as `nohup` makes it, for a shell to leave running; then
+#: waits for nohup to ignore it, which the end of the session would send.
+NOHUP_JOB = "nohup python3 -c 'import time; time.sleep(600)' >/dev/null 2>&1 & sleep 0.5"
+
+
+def nohup_job(paths: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int], then: str) -> int:
+    """A shell Terminal `sh` with a job started by `nohup`, then `then` typed; its process."""
+    created = actions.create(paths, proj, name="sh", environment={"SHELL": "/bin/sh"})
+    prompted(keeper, "sh")
+    tmux(keeper, "send-keys", "-t", "=sh:", f"{NOHUP_JOB}{then}", "Enter")
+
+    def started() -> list[processes.Process]:
+        return [
+            found
+            for found in processes.with_variable("HEPHAISTOS_TERMINAL", str(created.id))
+            if found.name == "python3"
+        ]
+
+    job = eventually(started)
+    reaped.extend(found.pid for found in job)
+    return job[0].pid
+
+
+def test_a_shell_that_exits_leaving_a_job_shows_it_at_once(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+) -> None:
+    """`exit` while a job of it ignores SIGHUP: ended, not closing, as hephaistos closed nothing;
+    what is left shows at once, with no grace, and Kill ends it, then removes the row."""
+    pid = nohup_job(set_up, keeper, proj, reaped, "; exit")
+    eventually(lambda: not keeper.sessions())
+    actions.observer.observe(set_up, keeper)
+    ended = stored(set_up)["sh"]
+    assert (ended.status, ended.lost_because, ended.still_running) == (
+        TerminalStatus.ENDED,
+        "closed",
+        ("python3",),
+    )
+    assert not ended.ending_known
+    assert actions.observer.observe_closing(set_up, keeper)  # looked at each second
+    killed = actions.close(set_up, "sh", keeper=keeper, force=True)
+    assert (killed.was.status, killed.closing) == (TerminalStatus.ENDED, None)
+    assert stored(set_up) == {}
+    eventually(lambda: not alive(pid))
+
+
+def test_closing_a_shell_with_a_job_left_is_closing(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+) -> None:
+    """As hephaistos closed it: its job shows after `terminals.kill_after_seconds`, with Kill."""
+    kill_after(1.0)
+    pid = nohup_job(set_up, keeper, proj, reaped, "")
+    closed = actions.close(set_up, "sh", keeper=keeper)
+    assert closed.closing is not None
+    assert (closed.closing.status, closed.closing.still_running) == ("closing", ())
+
+    def named() -> TerminalState | None:
+        actions.observer.observe_closing(set_up, keeper)
+        now = stored(set_up).get("sh")
+        return now if now is not None and now.still_running else None
+
+    shown = eventually(named)
+    assert shown is not None
+    assert (shown.status, shown.still_running) == (TerminalStatus.CLOSING, ("python3",))
+    assert alive(pid)
+    actions.close(set_up, "sh", keeper=keeper, force=True)
+    assert stored(set_up) == {}
+    eventually(lambda: not alive(pid))
+
+
+def test_a_close_refused_is_not_recorded(set_up: Paths, keeper: TmuxKeeper, proj: Path) -> None:
+    """Refused as a program runs: should the session go otherwise, it closed by itself."""
+    actions.create(set_up, proj, name="sh", environment={"SHELL": "/bin/sh"})
+    prompted(keeper, "sh")
+    tmux(keeper, "send-keys", "-t", "=sh:", "sleep 600", "Enter")
+    observed_running(set_up, keeper, "sh", "sleep")
+    with pytest.raises(actions.ProgramRunningError):
+        actions.close(set_up, "sh", keeper=keeper, only_at_prompt=True)
+    assert stored(set_up)["sh"].closed_at is None
 
 
 def test_the_server_counts_as_left_in_no_terminal(

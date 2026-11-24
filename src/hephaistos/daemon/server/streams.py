@@ -28,7 +28,7 @@ from starlette.types import Message as AsgiMessage
 from hephaistos.core.db.sessions import read_session
 from hephaistos.core.observers import terminals as observer
 from hephaistos.core.state import terminals
-from hephaistos.core.state.terminals import TerminalStatus
+from hephaistos.core.state.terminals import LostBecause, TerminalStatus
 from hephaistos.core.terminals.keeper import (
     Dropped,
     Ended,
@@ -153,8 +153,8 @@ class StreamEndedJson(TypedDict):
     ended: EndingJson
 
 
-#: Why a Terminal shows nothing: closed, or never there; lost, until restored; ended with its
-#: last screen gone.
+#: Why a Terminal shows nothing: closed, or never there, or closed by itself with processes of
+#: it left, which the Terminals name; lost, until restored; ended with its last screen gone.
 Gone = Literal["closed", "lost", "screen"]
 
 
@@ -327,6 +327,8 @@ def _find(paths: Paths, keeper: TmuxKeeper, terminal_id: uuid.UUID) -> Session |
         return "closed"
     if found.status is TerminalStatus.LOST:
         return "lost"
+    if found.lost_because is LostBecause.CLOSED:
+        return "closed"
     if found.session_gone:
         return "screen"
     listed = [item for item in keeper.sessions() if item.terminal_id == terminal_id]

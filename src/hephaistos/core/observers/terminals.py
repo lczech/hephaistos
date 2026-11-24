@@ -4,7 +4,7 @@ import logging
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 from hephaistos.core import config
@@ -108,16 +108,14 @@ def observe(
     *,
     boot_file: Path = BOOT_ID,
     command: Mapping[uuid.UUID, tuple[str, ...]] | None = None,
-    asked: Mapping[uuid.UUID, datetime] | None = None,
 ) -> Result:
     """Observes the Terminals of this Machine with `keeper`, else the one its settings describe.
 
-    `command` holds what Terminals just created run, which the Keeper does not say; `asked`
-    when a close was asked for, by the ID of each Terminal this process closes.
+    `command` holds what Terminals just created run, which the Keeper does not say.
 
-    Each one whose session closed, but whose processes are left, e.g. one that ignores SIGHUP,
-    is closing, until none is. One whose session went with its server in the same boot, e.g.
-    lost, keeps what is left of it (`still_running`), until none is.
+    Each one that hephaistos closed, but whose processes are left, e.g. one that ignores SIGHUP,
+    is closing, until none is. One whose session went otherwise in the same boot, e.g. lost with
+    its server, or closed by itself, keeps what is left of it (`still_running`), until none is.
 
     The Keeper runs outside any transaction. A Machine without a working Keeper, e.g. without
     tmux, and without Terminals is no news; with Terminals, it is logged and their rows stay as
@@ -149,7 +147,7 @@ def observe(
             started=started,
             command=command,
             unreadable=listing.unreadable,
-            closing=state.Closing(left, _kill_after(), asked or {}),
+            closing=state.Closing(left, _kill_after()),
         )
     return Result(changes)
 

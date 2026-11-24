@@ -6,9 +6,11 @@ until killed. It is lost once it cannot run any more, after a reboot or when the
 Keeper died; lost ones keep their row and name until restored or killed, and so do ended ones
 whose session went that way, with their screen gone; in the same boot, what is left of them,
 e.g. a program that ignored SIGHUP as the server ended, shows, until killed or it ends. One whose
-session closed, e.g. a shell that exited, or one killed by hand, loses its row, unless processes
-of it are left, e.g. one that ignores SIGHUP: it is closing then, until none is. Terminals record
-no Events.
+session closed loses its row, unless processes of it are left, e.g. one that ignores SIGHUP. One
+that hephaistos closed is closing then, until none is, its programs shown after a grace; one
+that closed otherwise, e.g. a shell that exited while a job it started with `nohup` runs on, or
+a session killed by hand, is ended, with its session gone and what is left of it shown at once,
+until none is. Terminals record no Events.
 """
 
 import json
@@ -88,10 +90,13 @@ class TerminalStatus(StrEnum):
 
 
 class LostBecause(StrEnum):
-    """Why the session of a Terminal is gone, though it was never closed."""
+    """Why the session of a Terminal is gone, though hephaistos never closed it."""
 
     REBOOT = "reboot"  # the Machine started again
     SERVER = "server"  # the server of its Keeper ended, e.g. crashed or killed, in the same boot
+    # It closed by itself, e.g. its shell exited, or was killed by hand, in the same boot, while
+    # processes of it are left: ended, its row kept only until none is.
+    CLOSED = "closed"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -130,10 +135,12 @@ class TerminalState:
     # When its session was found gone, and why: while lost, or ended with its last screen gone.
     noticed_at: datetime | None = None
     lost_because: LostBecause | None = None
-    # While closing: when its session closed, as asked, or found so; and once
-    # `terminals.kill_after_seconds` passed since, the programs still running in it, e.g.
-    # `python3`, each once; empty before. With its session gone in the same boot, e.g. lost as
-    # its server ended: the programs still running of it, at once, as nothing ends them.
+    # When hephaistos was asked to close it, recorded before its session is ended, so that an
+    # observation finding the session gone knows; while closing, since when it closes: then, or
+    # when its session was found gone, if gone before. Once `terminals.kill_after_seconds`
+    # passed since, the programs still running in it, e.g. `python3`, each once; empty before.
+    # With its session gone otherwise in the same boot, e.g. lost as its server ended, or closed
+    # by itself: the programs still running of it, at once, as nothing ends them.
     closed_at: datetime | None = None
     still_running: tuple[str, ...] = ()
 
@@ -145,6 +152,20 @@ class TerminalState:
         e.g. `bash` typed in `bash`, which closing would end, as it would an ssh or sudo shell.
         """
         return self.status is TerminalStatus.OPEN and self.command is None and self.in_foreground
+
+    @property
+    def ending_known(self) -> bool:
+        """Whether an ended one was seen ended: not one whose session closed while it ran.
+
+        E.g. a shell that exited, or a session killed by hand: nothing says how it ended. One
+        ended by a signal that tmux before 3.3 does not name, and closed by itself after, counts
+        so too, as that says no more.
+        """
+        return not (
+            self.lost_because is LostBecause.CLOSED
+            and self.exit_status is None
+            and self.exit_signal is None
+        )
 
     @property
     def session_gone(self) -> bool:
@@ -202,8 +223,11 @@ def ending_text(state: TerminalState) -> str:
     """How the program of an ended Terminal ended, in the words of the line tmux shows in it.
 
     `finished` (status 0), `exited with status 1`, `ended by signal 15 (SIGTERM)`; `ended by a
-    signal` where the Keeper does not say which, as tmux before 3.3.
+    signal` where the Keeper does not say which, as tmux before 3.3; `ended` where nothing says
+    how (`ending_known`).
     """
+    if not state.ending_known:
+        return "ended"
     if state.exit_status == 0:
         return "finished"
     if state.exit_status is not None:
@@ -215,7 +239,12 @@ def ending_text(state: TerminalState) -> str:
 
 
 def ending_brief(state: TerminalState) -> str:
-    """As `ending_text`, short, as after `ended`: `finished`, `status 1`, `signal 15, SIGTERM`."""
+    """As `ending_text`, short, as after `ended`: `finished`, `status 1`, `signal 15, SIGTERM`.
+
+    Empty where nothing says how (`ending_known`).
+    """
+    if not state.ending_known:
+        return ""
     if state.exit_status == 0:
         return "finished"
     if state.exit_status is not None:
@@ -237,6 +266,7 @@ def still_running_text(programs: Sequence[str]) -> str:
 LOST_TEXTS = {
     LostBecause.REBOOT: "the machine restarted",
     LostBecause.SERVER: "the tmux server ended",
+    LostBecause.CLOSED: "its session closed",
 }
 
 
@@ -393,6 +423,29 @@ def restored(session: WriteSession, state: TerminalState) -> None:
     )
 
 
+def close_asked(session: WriteSession, state: TerminalState, at: datetime) -> None:
+    """Records that hephaistos closes a Terminal with a session, before its session is ended.
+
+    So that an observation that finds it gone, also one of another process, e.g. the Watcher,
+    knows that the close was asked for: it is closing then, since `at`, while processes of it
+    are left. Its row alone changes, if it still has a session and no close is recorded.
+    """
+    session.conn.execute(
+        "UPDATE state_terminals SET closed_at = ?, observed_at = ?"
+        " WHERE id = ? AND noticed_at IS NULL AND closed_at IS NULL",
+        (_ms(at), session.tick(), state.id),
+    )
+
+
+def close_unasked(session: WriteSession, state: TerminalState) -> None:
+    """Forgets the close `close_asked` recorded, as its session was not ended, e.g. refused."""
+    session.conn.execute(
+        "UPDATE state_terminals SET closed_at = NULL, observed_at = ?"
+        " WHERE id = ? AND status <> ? AND closed_at IS NOT NULL",
+        (session.tick(), state.id, TerminalStatus.CLOSING.value),
+    )
+
+
 def forget(session: WriteSession, state: TerminalState) -> None:
     """Deletes the row of a Terminal whose session is gone: it is killed without one."""
     _delete(session, state.id)
@@ -407,7 +460,8 @@ def close_gone(session: WriteSession, state: TerminalState) -> None:
     # SQLite evaluates each expression of a SET with the row as it was before.
     session.conn.execute(
         "UPDATE state_terminals SET status = ?, closed_at = noticed_at, noticed_at = NULL,"
-        " lost_because = NULL, still_running = '[]', observed_at = ?"
+        " lost_because = NULL, still_running = '[]', exit_status = NULL, exit_signal = NULL,"
+        " ended_at = NULL, observed_at = ?"
         " WHERE id = ? AND noticed_at IS NOT NULL",
         (TerminalStatus.CLOSING.value, session.tick(), state.id),
     )
@@ -436,7 +490,9 @@ class Changes:
     added: int  # rows new, e.g. adopted
     ended: int  # rows newly ended
     closed: int  # rows deleted
-    lost: int  # rows whose session is newly gone: lost, or ended with their screen gone
+    # Rows whose session is newly gone: lost, or ended with their screen gone, also those that
+    # closed by themselves with programs left.
+    lost: int
 
 
 @dataclass(frozen=True)
@@ -446,22 +502,19 @@ class Closing:
     #: The programs still running, by the ID of each Terminal looked at (`Keeper.left`).
     left: Mapping[uuid.UUID, Sequence[str]]
     kill_after: timedelta  # `terminals.kill_after_seconds`
-    #: When a close was asked for, by the ID of its Terminal, if this process asked.
-    asked: Mapping[uuid.UUID, datetime] = field(default_factory=dict[uuid.UUID, datetime])
     #: The clock of the Machine as they were looked at, by which `kill_after` passes, and
-    #: `asked` and `closed_at` were taken.
+    #: `closed_at` was taken.
     now: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
 def _closing(state: TerminalState, programs: Sequence[str], closing: Closing) -> TerminalState:
-    """`state`, closing, as `programs` are left of it: since asked, or found so, the earlier.
+    """`state`, closing, as `programs` are left of it: since its close was asked for.
 
     Its programs show once `kill_after` passed since, by `closing.now`, the one clock all of it
     is measured by: a clock set back holds them back, never shows them early. Nothing of what
     ran before stays. When it was observed is that of `state`, for the caller to set.
     """
-    found = (state.closed_at, closing.asked.get(state.id))
-    since = min((moment for moment in found if moment is not None), default=closing.now)
+    since = state.closed_at or closing.now
     return replace(
         state,
         status=TerminalStatus.CLOSING,
@@ -505,13 +558,60 @@ def looked_at(state: TerminalState) -> bool:
     return state.status is TerminalStatus.CLOSING or gone_with_programs
 
 
+def _left_of_gone(
+    session: WriteSession, state: TerminalState, programs: tuple[str, ...], observed_at: Timestamp
+) -> bool:
+    """Stores what is left of a Terminal whose session is gone; returns whether its row went.
+
+    One that closed by itself goes once nothing of it is left, as one closed does; one lost, or
+    ended as its server ended, stays.
+    """
+    if not programs and state.lost_because is LostBecause.CLOSED:
+        _delete(session, state.id)
+        return True
+    if programs != state.still_running:
+        _write(session, replace(state, still_running=programs, observed_at=observed_at))
+    return False
+
+
+def _gone(
+    state: TerminalState, because: LostBecause, programs: tuple[str, ...], observed_at: Timestamp
+) -> TerminalState:
+    """`state` with its session found gone, and why, with the programs left of it.
+
+    An open one is lost as its server ended, and ended where it closed by itself, nothing saying
+    how (`ending_known`); an ended one stays so, its screen gone.
+    """
+    status = state.status
+    if status is TerminalStatus.OPEN:
+        status = TerminalStatus.ENDED if because is LostBecause.CLOSED else TerminalStatus.LOST
+    ended_at = state.ended_at
+    if status is TerminalStatus.ENDED and ended_at is None:
+        ended_at = observed_at.datetime  # as first seen so
+    return replace(
+        state,
+        status=status,
+        attached=0,
+        pid=None,
+        program_pid=None,
+        in_foreground=False,
+        ended_at=ended_at,
+        noticed_at=observed_at.datetime,
+        lost_because=because,
+        closed_at=None,
+        still_running=programs,
+        observed_at=observed_at,
+    )
+
+
 def update_closing(session: WriteSession, closing: Closing, started: Timestamp) -> bool:
     """Stores what is left of the Terminals in `closing.left`: each closing one closes once none is.
 
     For the Daemon, each second while one is `looked_at`; no Keeper listing is needed, as none
     has a session. One whose session is gone, e.g. lost, keeps its row, with the programs left of
-    it. A row observed after `started`, the clock before the Keeper was asked, stays. Returns
-    whether any Terminal of this Machine is to be looked at still, also one that stayed so.
+    it, and one that closed by itself goes once none is. A row observed after `started`, the
+    clock before the Keeper was asked, stays. Returns whether any Terminal of this Machine is to
+    be looked at still, also one that stayed so.
     """
     observed_at = session.tick()
     closing_still = False
@@ -521,8 +621,7 @@ def update_closing(session: WriteSession, closing: Closing, started: Timestamp) 
                 closing_still = closing_still or looked_at(state)
                 continue
             programs = tuple(closing.left[state.id])
-            if programs != state.still_running:
-                _write(session, replace(state, still_running=programs, observed_at=observed_at))
+            _left_of_gone(session, state, programs, observed_at)
             closing_still = closing_still or bool(programs)
             continue
         if state.status is not TerminalStatus.CLOSING:
@@ -553,45 +652,41 @@ def _close_or_lose(  # noqa: PLR0913 - keyword-only after the first two: what on
     A session closed if the server runs in the same boot: e.g. a shell exited, or someone killed
     it. Otherwise it went with the server: an open Terminal is lost, an ended one stays so, with
     its screen gone; both say when and why, and what is left of them (`closing.left`). Returns
-    those closed and how many went so. Those whose session was gone already stay as they are,
-    but for what is left of them. One closed, or closing already, with programs left in it is
-    closing until none is.
+    those closed and how many went so, or closed by themselves. Those whose session was gone
+    already stay as they are, but for what is left of them. One that hephaistos closed, or that
+    is closing already, with programs left in it, is closing until none is; one that closed by
+    itself with programs left is ended, its session gone, until none is.
     """
     closed: set[uuid.UUID] = set()
-    lost = rebooted = 0
+    lost = rebooted = by_itself = 0
     for state in missing:
+        programs = tuple(closing.left.get(state.id, ()))
         if state.session_gone:
-            programs = tuple(closing.left.get(state.id, ()))
-            if programs != state.still_running:
-                _write(session, replace(state, still_running=programs, observed_at=observed_at))
+            if _left_of_gone(session, state, programs, observed_at):
+                closed.add(state.id)
             continue
-        if (running and state.boot_id == boot_id) or state.status is TerminalStatus.CLOSING:
-            if programs := closing.left.get(state.id):
-                if _changed(state, now := _closing(state, programs, closing)):
-                    _write(session, replace(now, observed_at=observed_at))
-                continue
+        same_boot = running and state.boot_id == boot_id
+        # Asked to close, or closing: gone also where its server went meanwhile.
+        asked = state.status is TerminalStatus.CLOSING or state.closed_at is not None
+        if asked and programs:
+            if _changed(state, now := _closing(state, programs, closing)):
+                _write(session, replace(now, observed_at=observed_at))
+            continue
+        if asked or (same_boot and not programs):
             _delete(session, state.id)
             closed.add(state.id)
             continue
-        because = LostBecause.REBOOT if state.boot_id != boot_id else LostBecause.SERVER
-        gone = replace(
-            state,
-            status=TerminalStatus.LOST if state.status is TerminalStatus.OPEN else state.status,
-            attached=0,
-            pid=None,
-            program_pid=None,
-            in_foreground=False,
-            noticed_at=observed_at.datetime,
-            lost_because=because,
-            still_running=tuple(closing.left.get(state.id, ())),
-            observed_at=observed_at,
-        )
-        _write(session, gone)
+        if same_boot:
+            because = LostBecause.CLOSED
+            by_itself += 1
+        else:
+            because = LostBecause.REBOOT if state.boot_id != boot_id else LostBecause.SERVER
+        _write(session, _gone(state, because, programs, observed_at))
         lost += 1
         rebooted += because is LostBecause.REBOOT
     if rebooted:
         log.info("%s lost by a reboot", number_text(rebooted, "terminal"))
-    if unexpected := lost - rebooted:  # in the same boot
+    if unexpected := lost - rebooted - by_itself:  # in the same boot
         log.warning(
             "the server of the keeper is gone: %s lost", number_text(unexpected, "terminal")
         )
@@ -735,6 +830,16 @@ def update(  # noqa: PLR0913 - keyword-only after the first two: what one observ
     return Changes(open=running_now, added=added, ended=ended, closed=len(closed), lost=lost)
 
 
+def _asked(old: TerminalState | None) -> datetime | None:
+    """When a close was asked for of a Terminal whose session is found, kept until it is gone.
+
+    Not of one closing, or gone, found again, e.g. made by hand: that one was never closed.
+    """
+    if old is None or old.session_gone or old.status is TerminalStatus.CLOSING:
+        return None
+    return old.closed_at
+
+
 def _found(  # noqa: PLR0913 - keyword-only after the first two: what one observation found
     item: Session,
     old: TerminalState | None,
@@ -782,6 +887,7 @@ def _found(  # noqa: PLR0913 - keyword-only after the first two: what one observ
         in_foreground=item.in_foreground and running,
         # Its process runs in a scope, or did, if it ended since: what it left runs in it.
         scoped=item.scoped if running else old is not None and not old.session_gone and old.scoped,
+        closed_at=_asked(old),
         attached=item.attached,
         panes=item.panes,
         observed_at=observed_at,

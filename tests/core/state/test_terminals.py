@@ -631,7 +631,8 @@ def test_only_running_ones_count_as_open(set_up: Paths) -> None:
         "status = 'ended', ended_at = 1, exit_status = 1",  # its processes kept
         "status = 'ended', ended_at = 1, exit_status = 1, pid = NULL, in_foreground = 1",
         "pid = NULL, program_pid = NULL, status = 'closing'",  # when it closed, missing
-        "closed_at = 1",  # while open
+        "status = 'lost', noticed_at = 1, lost_because = 'server', closed_at = 1",  # gone
+        "status = 'lost', noticed_at = 1, lost_because = 'closed'",  # closed by itself: ended
         "scoped = 2",
         "still_running = '[\"python3\"]'",  # while open
         (
@@ -789,17 +790,24 @@ def test_a_shell_whose_program_is_not_known_has_none(set_up: Paths) -> None:
     assert stored(set_up)["sh"].program == ""
 
 
-def update_closing(  # noqa: PLR0913 - keyword-only after the first
+def close_asked(paths: Paths, terminal_id: uuid.UUID, at: datetime | None = None) -> None:
+    """Records that hephaistos closes a Terminal, at `at`, by default now, as `close` does."""
+    with write_session(paths) as written:
+        found = terminals.by_id(written, terminal_id)
+        assert found is not None
+        terminals.close_asked(written, found, at or datetime.now(UTC))
+
+
+def update_closing(
     paths: Paths,
     *found: Session,
     left: dict[uuid.UUID, list[str]],
-    asked: dict[uuid.UUID, datetime] | None = None,
     kill_after: timedelta = timedelta(seconds=5),
     running: bool = True,
     boot: str = BOOT,
 ) -> Changes:
     """Stores `found`, with `left` the programs left of those whose session went."""
-    closing = terminals.Closing(left, kill_after, asked or {})
+    closing = terminals.Closing(left, kill_after)
     started = clock(paths)
     with write_session(paths) as written:
         return terminals.update(
@@ -811,7 +819,8 @@ def test_one_closed_with_programs_left_is_closing(set_up: Paths) -> None:
     api = new_id()
     update(set_up, session("api", api, program_pid=4242, in_foreground=True))
     asked = datetime.now(UTC) - timedelta(seconds=1)
-    assert update_closing(set_up, left={api: ["python3"]}, asked={api: asked}).closed == 0
+    close_asked(set_up, api, asked)
+    assert update_closing(set_up, left={api: ["python3"]}).closed == 0
     closing = stored(set_up)["api"]
     assert (closing.status, closing.still_running) == (TerminalStatus.CLOSING, ())  # not yet
     assert closing.closed_at is not None
@@ -836,9 +845,93 @@ def test_one_closed_with_nothing_left_goes(set_up: Paths) -> None:
     assert stored(set_up) == {}
 
 
+def test_one_that_closed_by_itself_with_programs_left_is_ended(set_up: Paths) -> None:
+    """E.g. a shell that exited while a job it started with nohup runs on, or a session killed
+    by hand: not closing, as hephaistos closed nothing; its programs show at once, as nothing
+    ends them, until none is left, and then its row goes, as that of one closed."""
+    api = new_id()
+    update(set_up, session("api", api))
+    assert update_closing(set_up, left={api: ["make"]}) == Changes(
+        open=0, added=0, ended=0, closed=0, lost=1
+    )
+    ended = stored(set_up)["api"]
+    assert (ended.status, ended.lost_because, ended.still_running) == ("ended", "closed", ("make",))
+    assert (ended.exit_status, ended.exit_signal, ended.closed_at) == (None, None, None)
+    assert ended.noticed_at is not None
+    assert ended.ended_at == ended.noticed_at  # as first seen so
+    assert not ended.ending_known
+    assert (terminals.ending_text(ended), terminals.ending_brief(ended)) == ("ended", "")
+    assert terminals.looked_at(ended)
+    with unwritten(set_up):
+        assert observe_closing(set_up, LeftKeeper({api: ["make"]}))
+    assert not observe_closing(set_up, LeftKeeper({}))
+    assert stored(set_up) == {}
+
+
+def test_an_ended_one_that_closed_by_itself_keeps_how_it_ended(set_up: Paths) -> None:
+    """E.g. by Ctrl+D attached from the CLI, while a job its command left runs on."""
+    api = new_id()
+    update(set_up, session("api", api, ending=Ending(2, None, ENDED_AT), alive=False))
+    update_closing(set_up, left={api: ["sleep"]})
+    ended = stored(set_up)["api"]
+    assert (ended.status, ended.exit_status, ended.ended_at) == ("ended", 2, ENDED_AT)
+    assert (ended.lost_because, ended.still_running) == ("closed", ("sleep",))
+    assert terminals.ending_text(ended) == "exited with status 2"
+    assert update_closing(set_up, left={api: []}).closed == 1  # as the Watcher finds it
+    assert stored(set_up) == {}
+
+
+def test_a_close_asked_for_outlasts_an_observation_finding_its_session(set_up: Paths) -> None:
+    """E.g. by the Watcher, between the record and the end of the session: once gone, it is
+    closing, since the close was asked for."""
+    api = new_id()
+    update(set_up, session("api", api))
+    asked = datetime.now(UTC) - timedelta(seconds=1)
+    close_asked(set_up, api, asked)
+    update(set_up, session("api", api))
+    found = stored(set_up)["api"]
+    assert found.status is TerminalStatus.OPEN
+    assert found.closed_at is not None
+    assert abs(found.closed_at - asked) < timedelta(milliseconds=1)  # as asked, to the ms
+    update_closing(set_up, left={api: ["python3"]})
+    closing = stored(set_up)["api"]
+    assert (closing.status, closing.closed_at) == ("closing", found.closed_at)
+
+
+def test_a_close_not_done_is_forgotten(set_up: Paths) -> None:
+    """E.g. refused, as a program runs: once its session goes otherwise, it closed by itself."""
+    api = new_id()
+    update(set_up, session("api", api))
+    close_asked(set_up, api)
+    with write_session(set_up) as written:
+        terminals.close_unasked(written, stored(set_up)["api"])
+    assert stored(set_up)["api"].closed_at is None
+    update_closing(set_up, left={api: ["python3"]})
+    ended = stored(set_up)["api"]
+    assert (ended.status, ended.lost_because) == ("ended", "closed")
+
+
+def test_closing_one_that_closed_by_itself_makes_it_closing(set_up: Paths) -> None:
+    """As since its session was found gone; nothing of how it ended stays."""
+    api = new_id()
+    update(set_up, session("api", api, ending=Ending(2, None, ENDED_AT), alive=False))
+    update_closing(set_up, left={api: ["sleep"]})
+    ended = stored(set_up)["api"]
+    with write_session(set_up) as written:
+        terminals.close_gone(written, ended)
+    closing = stored(set_up)["api"]
+    assert (closing.status, closing.closed_at, closing.lost_because) == (
+        "closing",
+        ended.noticed_at,
+        None,
+    )
+    assert (closing.exit_status, closing.ended_at, closing.noticed_at) == (None, None, None)
+
+
 def test_an_ended_one_closed_with_programs_left_is_closing(set_up: Paths) -> None:
     api = new_id()
     update(set_up, session("api", api, ending=Ending(1, None, ENDED_AT), alive=False))
+    close_asked(set_up, api)
     update_closing(set_up, left={api: ["sleep"]})
     closing = stored(set_up)["api"]
     assert (closing.status, closing.exit_status, closing.ended_at) == ("closing", None, None)
@@ -847,6 +940,7 @@ def test_an_ended_one_closed_with_programs_left_is_closing(set_up: Paths) -> Non
 def test_a_closing_one_goes_with_its_server_once_nothing_is_left(set_up: Paths) -> None:
     api, web = new_id(), new_id()
     update(set_up, session("api", api), session("web", web))
+    close_asked(set_up, api)
     update_closing(set_up, session("web", web), left={api: ["python3"]})
     update_closing(set_up, left={api: ["python3"]}, running=False, boot="boot-2")
     assert statuses(set_up) == {"api": "closing", "web": "lost"}  # still left of api
@@ -857,6 +951,7 @@ def test_a_closing_one_goes_with_its_server_once_nothing_is_left(set_up: Paths) 
 def test_a_closing_one_found_again_is_open(set_up: Paths) -> None:
     api = new_id()
     update(set_up, session("api", api))
+    close_asked(set_up, api)
     update_closing(set_up, left={api: ["python3"]})
     update(set_up, session("api", api))
     found = stored(set_up)["api"]
@@ -868,6 +963,7 @@ def test_closing_ones_change_only_when_their_programs_do(set_up: Paths) -> None:
     nothing else."""
     api = new_id()
     update(set_up, session("api", api))
+    close_asked(set_up, api)
     update_closing(set_up, left={api: ["python3"]})
     before = stored(set_up)["api"]
     found = terminals.Closing({api: ["python3"]}, timedelta(seconds=5))
@@ -929,6 +1025,7 @@ def test_looking_at_closing_ones_writes_nothing_unchanged(set_up: Paths, ahead: 
     programs show only once `terminals.kill_after_seconds` passed since, by that clock."""
     api = new_id()
     update(set_up, session("api", api))
+    close_asked(set_up, api)
     update_closing(set_up, left={api: ["python3"]})
     with write_session(set_up) as written:
         written.conn.execute(
@@ -950,6 +1047,7 @@ def test_closing_goes_by_the_clock_of_the_machine_alone(set_up: Paths) -> None:
         written.clock.receive(Timestamp.of(wall_ms() + MAX_DRIFT_MS - 60_000))
     api = new_id()
     update(set_up, session("api", api))
+    close_asked(set_up, api)
     update_closing(set_up, left={api: ["python3"]}, kill_after=timedelta(minutes=5))
     assert stored(set_up)["api"].still_running == ()  # not yet
     with write_session(set_up) as written:  # shown, as by the hybrid clock
@@ -967,6 +1065,7 @@ def test_one_written_meanwhile_closes_still(set_up: Paths) -> None:
     """A look skips a row written after it started, which another look then takes."""
     api = new_id()
     update(set_up, session("api", api))
+    close_asked(set_up, api)
     update_closing(set_up, left={api: ["python3"]})
 
     def meanwhile() -> None:  # e.g. a pass of the Watcher, once it showed its programs
@@ -1020,6 +1119,7 @@ def test_a_closing_one_keeps_its_scope(set_up: Paths) -> None:
     assert stored(set_up)["api"].scoped
     update(set_up, session("api", api, ending=Ending(1, None, ENDED_AT), alive=False))
     assert stored(set_up)["api"].scoped
+    close_asked(set_up, api)
     update_closing(set_up, left={api: ["sleep"]})
     assert stored(set_up)["api"].scoped
     keeper = LeftKeeper({api: ["sleep"]})
@@ -1033,6 +1133,7 @@ def test_renaming_one_gone_meanwhile_brings_it_not_back(set_up: Paths) -> None:
     """E.g. one closing, deleted by the Daemon as its last process ended."""
     api = new_id()
     update(set_up, session("api", api))
+    close_asked(set_up, api)
     update_closing(set_up, left={api: ["python3"]})
     closing = stored(set_up)["api"]
     update_closing(set_up, left={api: []})

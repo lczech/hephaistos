@@ -200,8 +200,8 @@ Each Machine stores its Terminals in `state_terminals` ([data](data.md)), as the
 The Keeper runs outside any transaction, then one write session compares its sessions with the rows.
 A row observed after the Keeper was asked, e.g. of a Terminal another process created meanwhile, is a newer reading: it stays as it is, as those of Clones do ([observation](observation.md)).
 
-A Terminal is **open** while its program runs, **ended** once its pane stays ended, **closing** while processes of it are left after its session closed, and **lost** once it cannot run any more:
-- its session gone, the server running in the same boot: it closed, e.g. its shell exited or someone killed it, and its row goes, unless processes of it are left;
+A Terminal is **open** while its program runs, **ended** once its pane stays ended, **closing** while processes of it are left after hephaistos closed it, and **lost** once it cannot run any more:
+- its session gone, the server running in the same boot: it closed, e.g. its shell exited or someone killed it, and its row goes, unless processes of it are left, as below;
 - the server gone in the same boot: it crashed or was killed, so its Terminals are lost;
 - another boot (by the Linux boot ID): they are lost too.
 
@@ -216,15 +216,22 @@ Both IDs are stored while it is open, and none once it ended or is lost; an Agen
 An ended one keeps its exit status, or the signal that ended it, if tmux says which, and when it ended, or was first seen ended where tmux does not say.
 Lost ones keep their row and name, to be restored with both, or removed by closing them.
 So do ended ones whose session went with the server: they stay ended, with how, their last screen gone.
-Both keep when their session was found gone, and why: `reboot` or `server`.
+Both keep when their session was found gone, and why: `reboot` or `server`; one that closed by itself with processes left, `closed`, as below.
 In the same boot, processes of them may be left, e.g. a program that ignored the SIGHUP of the server as it ended: an observation records them at once (`still_running`), as nothing ends them, and looks again while any is left; after a reboot, none is, and nothing is looked for.
 Both are forgotten, their rows removed, `terminals.forget_after_days` (30, 0 for never) after their session was found gone, checked as the Daemon starts and every 24 h after, as a Daemon may run for longer than `terminals.forget_after_days` ([daemon](../daemon/daemon.md#running)).
 
 An observation looks for what is left of each Terminal whose session it finds closed, and of each closing already (`Keeper.left`, [closing](#closing-and-killing)), before its write session, as it asks the Keeper.
-One with programs left is closing: since the close was asked for, by the process that closed it, or since it was found so, e.g. its session killed by hand, Ctrl+D in an ended one, or a shell that exited by itself while a job it started with `nohup` runs on.
+What it does with programs left depends on whether hephaistos closed it, from the GUI, the CLI or the Server ([actions](#actions)).
+A close records that it was asked for (`closed_at`) before it ends the session, so that any observation that finds the session gone knows, also one of the Watcher meanwhile; one that finds the session still there keeps the record, and a close that ends no session, e.g. refused, removes it.
+One closed so is closing, since the close was asked for, also where its server ended meanwhile.
 For its first `terminals.kill_after_seconds` (5) it names nothing, which the GUI shows as "closing…"; after that, the programs still running, each once, e.g. `python3`, and a kill is offered; nothing is killed without one.
 It keeps its name and row, its program and directory as last seen, and nothing of how it ended; its processes, as stored, go.
 Once nothing is left, its row goes, as that of one closed; after a reboot nothing is, so it goes.
+
+One that closed otherwise in the same boot, e.g. a shell that exited while a job it started with `nohup` runs on, its session killed by hand, or Ctrl+D in an ended one attached from the CLI, is ended, its session gone, because `closed`, and its programs show at once (`still_running`), with no grace, as nothing ends them, and a kill is offered.
+An ended one keeps how it ended; an open one, e.g. a shell that exited or a session killed by hand, which tmux cannot tell apart once gone, has nothing that says how, and is said to have ended.
+One ended by a signal that tmux before 3.3 does not name says no more then either.
+Once nothing of it is left, its row goes, as that of one closed.
 While any closes, or one whose session is gone has programs left, the Daemon looks at what is left of each every second, without a listing of the Keeper, as none has a session ([daemon](../daemon/daemon.md#running)); it writes only what changed, so that a GUI hears only of that.
 A session found again with its ID, e.g. made by hand, makes it open, as it was never closed.
 A session found again, e.g. one ended and respawned by hand, is open, without what it was.
@@ -251,6 +258,7 @@ A Terminal whose session is gone, lost or ended, has none, so renaming or closin
 Where processes of it are left, closing leaves it closing instead, as from when its session was found gone, so that its programs show as soon as `terminals.kill_after_seconds` passed since, mostly at once; killing it (`force`) kills them first, then removes it.
 Renaming a closing one changes its row alone too; attaching to it or restoring it is refused, as nothing of it is left to show.
 Closing an ended one with its session closes that, its last screen with it.
+Before it ends a session, a close records that it was asked for, so that what is left of the Terminal is closing, not left by a Terminal that closed by itself ([observing](#observing)).
 A close then waits for what is left to end, up to half a second, as most programs end at once on SIGHUP, so that most return with it gone rather than closing; `terminal close` waits up to `terminals.kill_after_seconds`.
 What is left after that keeps it closing ([observing](#observing)); closing a closing one waits again, and killing one (`force`) kills what is left, again each time it looks while it waits, as what it kills may have started more.
 Closing only at its prompt (`only_at_prompt`), as the GUI and `terminal close` in a terminal do, refuses an open one that is not at its prompt, naming what runs and carrying its ID, so that the caller can ask, then close that Terminal plainly: "vim is running in api", or "cannot tell what runs in api" where the OS does not say.

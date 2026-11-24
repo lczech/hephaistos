@@ -179,11 +179,12 @@ Decided with the user after step 9, each step by an agent, reviewed by another:
   - [x] a Terminal View shown again once the Terminals say its Terminal is open again, e.g. restored from the CLI;
   - [x] the lost Terminals of the saved Layout restored by the Workbench, also those of tabs not shown yet;
   - [x] what is left of a Terminal lost with its tmux server shown, with Kill, in the Terminals View and its Terminal View;
-  - [x] empty scopes found by one `systemctl show` of their pattern, by `TasksCurrent`, else `cgroup.events`, not by the layout of the cgroups of systemd.
+  - [x] empty scopes found by one `systemctl show` of their pattern, by `TasksCurrent`, else `cgroup.events`, not by the layout of the cgroups of systemd;
+  - [x] only a close asked of hephaistos makes a Terminal closing, with its grace, then the warning tone and Kill, as recorded before its session ends; one that closed otherwise with processes left, e.g. a shell that exited leaving a `nohup` job, or a session killed by hand, is ended, what is left shown at once, in the normal tone, with Kill.
 - [x] 11 The foreground process: `program_pid` in the State of Terminals, `program_pid` and `at_prompt` in the API; closing only at its prompt unless asked, in the Server, the GUI and the CLI; no list of shells.
   Found: at its prompt, the foreground group of the pane (`tpgid`, by one `ps` for all panes) is the process tmux started, with tmux 3.2a, 3.4 and 3.8; State keeps that `pid` too, and whether each pane is so (`in_foreground`, schema 5), as closing ends every pane.
 - [x] 12 Closing: the status `closing`, processes left found by scope or by `HEPHAISTOS_TERMINAL`, checked each second while one closes; 5 s then Kill, decided in the Core; `terminal close` names `terminal kill`.
-  Found: the cgroup of a scope is its `ControlGroup` (`systemctl show`), as systemd calls its layout of cgroups no API; our server started in a Terminal carried its variable, so it starts without it; any session that ends with processes left is closing, also one ended by hand or a shell that exited leaving a `nohup` job; a CLI close is seen by the Daemon only at the next pass of the Watcher.
+  Found: the cgroup of a scope is its `ControlGroup` (`systemctl show`), as systemd calls its layout of cgroups no API; our server started in a Terminal carried its variable, so it starts without it; any session that ends with processes left was closing, also one ended by hand or a shell that exited leaving a `nohup` job (step 10a tells them apart); a CLI close is seen by the Daemon only at the next pass of the Watcher.
 - [ ] 13 One pane: the hooks refusing splits and new windows.
 - [ ] 14 The keys of the Desktop.
 - [ ] 15 `[gui.terminal]`, with the palette of GNOME Terminal.
@@ -202,6 +203,6 @@ Checked in headless Chromium against a scratch Daemon (`.agents/scratch/terminal
 - The API: 0.39 if the file-view branch merges first, as it takes 0.38 too.
 - The keys: those of the Terminal View as commands of the keymap of the file-view branch; the keys of all branches checked together.
 - macOS in CI, a branch of its own: it checks finding processes by `HEPHAISTOS_TERMINAL` there.
-- The State schema goes from 4 to 5 (`pid`, `program_pid`, `in_foreground`, `scoped`, `closed_at` and `still_running` in `state_terminals`, and the status `closing`): the database of the user needs `.agents/scratch/gui-verification/carry-over.py` from the main checkout before `hephaistos daemon restart`; if the file-view branch changes the schema too, the second to merge takes 6.
+- The State schema goes from 4 to 5 (`pid`, `program_pid`, `in_foreground`, `scoped`, `closed_at` and `still_running` in `state_terminals`, the status `closing`, and `closed` for `lost_because`): the database of the user needs `.agents/scratch/gui-verification/carry-over.py` from the main checkout before `hephaistos daemon restart`; if the file-view branch changes the schema too, the second to merge takes 6.
 - The roadmap (on master): this step done; Terminals on other Machines moved into "Other Machines and Sync".
 - This plan is deleted, once its decisions are in the ADRs and design docs.

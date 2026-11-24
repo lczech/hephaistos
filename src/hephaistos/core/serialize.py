@@ -207,13 +207,15 @@ class TerminalJson(TypedDict):
     exit_status: int | None
     exit_signal: int | None
     ended_at: str | None
-    # When its session was found gone, and why (`reboot`, `server`): while lost, or ended with
-    # its last screen gone too.
+    # When its session was found gone, and why (`reboot`, `server`, `closed`): while lost, or
+    # ended with its last screen gone too; `closed` for one ended that closed by itself, e.g. a
+    # shell that exited, with processes of it left.
     noticed_at: str | None
     lost_because: str | None
-    # While closing, as processes of it are left after its session closed: when it closed; once
-    # `terminals.kill_after_seconds` passed since, the programs still running, which a kill ends.
-    # Once its session is gone, e.g. lost as its server ended: the programs left of it, at once.
+    # When hephaistos was asked to close it, from before its session ends; while closing, as
+    # processes of it are left, since when. Once `terminals.kill_after_seconds` passed since, the
+    # programs still running, which a kill ends. Once its session is gone otherwise, e.g. lost as
+    # its server ended, or closed by itself: the programs left of it, at once.
     closed_at: str | None
     still_running: list[str]
     observed_at: str

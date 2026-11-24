@@ -866,3 +866,30 @@ def test_a_lost_one_says_what_is_still_running(keeper: TmuxKeeper, tmp_path: Pat
     finally:
         with contextlib.suppress(ProcessLookupError):
             os.kill(found, signal.SIGKILL)
+
+
+def test_one_that_closed_by_itself_says_what_is_still_running(
+    keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    """E.g. its session killed by hand: ended, its programs at once; `kill` ends them."""
+    stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
+    ok("create", "-n", "api", "-d", str(tmp_path), "--", "python3", "-c", stubborn)
+
+    def pid() -> int | None:
+        return json.loads("\n".join(ok("show", "api", "--json")))["program_pid"]
+
+    found = eventually(pid)
+    assert found is not None
+    try:
+        command = [keeper.binary, "-L", keeper.socket, "kill-session", "-t", "=api"]
+        subprocess.run(command, check=True)
+        shown = fields_of(ok("show", "api"))
+        assert shown["status"] == "ended (session closed; python3 is still running)"
+        assert shown["next"] == (
+            "`hephaistos terminal kill api` kills what still runs of it, and removes it"
+        )
+        assert ok("kill", "api") == ["Removed ended terminal api"]
+        assert len(ok("list")) == 1
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(found, signal.SIGKILL)

@@ -78,7 +78,8 @@ def _status_text(state: TerminalState) -> str:
 
     E.g. `ended (finished)`, `ended (status 1)`, `ended (signal 9, SIGKILL)`, `ended (status 1,
     screen gone)`, `lost (machine restarted)`, `closing (python3 is still running)`, `lost
-    (tmux server ended; python3 is still running)`.
+    (tmux server ended; python3 is still running)`, and of one that closed by itself with
+    programs left, e.g. a shell that exited, `ended (session closed; python3 is still running)`.
     """
     left = terminals.still_running_text(state.still_running) if state.still_running else ""
     if state.status is terminals.TerminalStatus.CLOSING and left:
@@ -88,8 +89,13 @@ def _status_text(state: TerminalState) -> str:
         return f"lost ({why}{f'; {left}' if left else ''})"
     if state.status is not terminals.TerminalStatus.ENDED:
         return state.status.value
-    gone = ", screen gone" if state.session_gone else ""
-    return f"ended ({terminals.ending_brief(state)}{gone}{f'; {left}' if left else ''})"
+    gone = ""
+    if state.lost_because is terminals.LostBecause.CLOSED:
+        gone = "session closed"
+    elif state.session_gone:
+        gone = "screen gone"
+    how = ", ".join(part for part in (terminals.ending_brief(state), gone) if part)
+    return f"ended ({how}{f'; {left}' if left else ''})"
 
 
 def _attach_text(state: TerminalState) -> str:
@@ -281,7 +287,7 @@ def _ending_fields(
     if state.status is terminals.TerminalStatus.ENDED and state.ended_at is not None:
         fields.append(("ended", formatted(state.ended_at)))
     if state.closed_at is not None:
-        fields.append(("closed", formatted(state.closed_at)))  # its session, while closing
+        fields.append(("closed", formatted(state.closed_at)))  # as asked, e.g. while closing
     if state.noticed_at is not None:
         fields.append(("noticed", formatted(state.noticed_at)))  # when its session was found gone
     return fields

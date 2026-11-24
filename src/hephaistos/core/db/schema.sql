@@ -143,8 +143,11 @@ CREATE TABLE state_terminals (
     exit_signal       INTEGER CHECK (exit_signal > 0),  -- that ended it, if the Keeper says which
     ended_at          INTEGER,  -- milliseconds since 1970: when it ended, or was first seen so
     noticed_at        INTEGER,  -- likewise: when its session was found gone; NULL while it has one
-    lost_because      TEXT CHECK (lost_because IN ('reboot', 'server')),  -- or the Keeper's ended
-    closed_at         INTEGER,  -- milliseconds since 1970: while closing, when its session closed
+    -- 'closed' where it closed by itself, e.g. its shell exited, with processes left: then ended
+    lost_because      TEXT CHECK (lost_because IN ('reboot', 'server', 'closed')),
+    -- Milliseconds since 1970: when hephaistos was asked to close it, from before its session
+    -- ends, while it has one; while closing, since when
+    closed_at         INTEGER,
     -- While closing, once `terminals.kill_after_seconds` passed, and once its session is gone:
     -- the programs still running, as a JSON list of names; empty before, and otherwise
     still_running     TEXT NOT NULL DEFAULT '[]' CHECK (
@@ -159,7 +162,9 @@ CREATE TABLE state_terminals (
     CHECK (status <> 'lost' OR noticed_at IS NOT NULL),
     CHECK (status <> 'open' OR noticed_at IS NULL),
     CHECK (status = 'open' OR (pid IS NULL AND program_pid IS NULL AND in_foreground = 0)),
-    CHECK ((status = 'closing') = (closed_at IS NOT NULL)),
+    CHECK (status <> 'closing' OR closed_at IS NOT NULL),
+    CHECK (noticed_at IS NULL OR closed_at IS NULL),
+    CHECK (lost_because IS NOT 'closed' OR status = 'ended'),
     CHECK (status <> 'closing' OR noticed_at IS NULL),
     CHECK (status = 'closing' OR noticed_at IS NOT NULL OR still_running = '[]')
 ) STRICT;
