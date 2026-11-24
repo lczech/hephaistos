@@ -95,6 +95,9 @@ class Session:
     created_at: datetime
     active_at: datetime  # when it last had input or output
     panes: int  # more than 1 if someone split it outside hephaistos; the first one counts
+    # The lines it keeps above its screen, at most, as its own limit, which a first Screen
+    # takes the time of; 0 where the Keeper does not say.
+    history: int = 0
     ending: Ending | None = None  # how its program ended; None while it runs
     alive: bool = True  # whether its program runs: its pane may be dead before `ending` says how
     # What runs in it, from the OS, only in a `Keeper.listing`. The process group in the

@@ -954,8 +954,13 @@ def test_a_cancelled_close_still_detaches(keeper: TmuxKeeper, tmp_path: Path, af
     assert keeper.session("t").attached == 0
 
 
-def silent_stream(tmp_path: Path, *, ignoring_sigterm: bool = False) -> tmux_stream.TmuxStream:
-    """A stream whose client never answers; its process ID is in `tmp_path / "pid"` once it runs."""
+def silent_stream(
+    tmp_path: Path, *, ignoring_sigterm: bool = False, history: int = 0
+) -> tmux_stream.TmuxStream:
+    """A stream whose client never answers; its process ID is in `tmp_path / "pid"` once it runs.
+
+    Of a pane that keeps `history` lines.
+    """
     session = Session(
         key="$0",
         terminal_id=uuid.uuid4(),
@@ -969,6 +974,7 @@ def silent_stream(tmp_path: Path, *, ignoring_sigterm: bool = False) -> tmux_str
         created_at=datetime.now(UTC),
         active_at=datetime.now(UTC),
         panes=1,
+        history=history,
     )
     command = silent_client(tmp_path / "pid", ignoring_sigterm=ignoring_sigterm)
     return tmux_stream.TmuxStream(command, (3, 4), session, SIZE)
@@ -980,8 +986,9 @@ def test_a_client_that_never_shows_the_first_screen_is_given_up_on(
     monkeypatch: pytest.MonkeyPatch,
     ignoring_sigterm: bool,  # noqa: FBT001
 ) -> None:
-    """After `FIRST_TIMEOUT`, and ended within `CLOSE_TIMEOUT` of each of the end of its input,
-    SIGTERM and SIGKILL, which it cannot ignore; so nothing of it stays."""
+    """After `FIRST_TIMEOUT`, for a pane without history, and ended within `CLOSE_TIMEOUT` of
+    each of the end of its input, SIGTERM and SIGKILL, which it cannot ignore; so nothing of it
+    stays."""
     monkeypatch.setattr(tmux_stream, "FIRST_TIMEOUT", 0.5)
     monkeypatch.setattr(tmux_stream, "CLOSE_TIMEOUT", 0.3)
     stream = silent_stream(tmp_path, ignoring_sigterm=ignoring_sigterm)
@@ -996,6 +1003,25 @@ def test_a_client_that_never_shows_the_first_screen_is_given_up_on(
     assert took < 0.5 + 3 * 0.3 + 1.0
     assert stream.detached
     assert not running(tmp_path / "pid")
+
+
+def test_the_first_screen_may_take_longer_for_a_longer_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`FIRST_PER_LINE` for each line of the history limit of the pane, beyond `FIRST_TIMEOUT`."""
+    assert tmux_stream.first_timeout(0) == tmux_stream.FIRST_TIMEOUT
+    assert tmux_stream.first_timeout(1_000_000) == pytest.approx(110.0)
+    monkeypatch.setattr(tmux_stream, "FIRST_TIMEOUT", 0.5)
+    monkeypatch.setattr(tmux_stream, "CLOSE_TIMEOUT", 0.3)
+    stream = silent_stream(tmp_path, history=5000)
+
+    async def scenario() -> float:
+        start = asyncio.get_running_loop().time()
+        with pytest.raises(KeeperError, match=r"^tmux did not show terminal silent within 1 s$"):
+            await stream.__aenter__()
+        return asyncio.get_running_loop().time() - start
+
+    assert run(scenario()) >= 1.0
 
 
 def test_a_client_that_leaves_before_the_first_screen_leaves_nothing(

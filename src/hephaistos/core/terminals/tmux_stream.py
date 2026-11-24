@@ -61,11 +61,14 @@ SUBSCRIPTION = "hephaistos-ended"
 #: then for its reader, and that a command run beside the client may take; past them it gives
 #: up on it.
 CLOSE_TIMEOUT = 5.0
-#: Seconds the first Screen may take: it captures the history twice, as it is and joined, which
-#: for 100000 lines of colours took tmux 3.4 about 1.1 s and 0.8 s (`terminals.history` is 10000
-#: by default); a client still silent after that hangs, e.g. as its server is stopped, and the
-#: stream gives up on it.
+#: Seconds the first Screen may take, and `FIRST_PER_LINE` for each line of the history limit of
+#: the pane (`first_timeout`); a client still silent after that hangs, e.g. as its server is
+#: stopped, and the stream gives up on it.
 FIRST_TIMEOUT = 10.0
+#: Seconds the first Screen may take for each line of the history limit of the pane, as it
+#: captures the history twice, as it is and joined: about 18 µs a line with tmux 3.4 (1000000
+#: lines of colours in 18 s, 10.7 s by `-N` and 7.3 s by `-J`), and five times that as margin.
+FIRST_PER_LINE = 100e-6
 #: Bytes read from the client at most at once: what a pipe holds by default on Linux
 #: (`man 7 pipe`), so that one read takes a full pipe.
 READ_SIZE = 1 << 16
@@ -748,6 +751,11 @@ class Pending:
         return line.done(line.replies)
 
 
+def first_timeout(history: int) -> float:
+    """Seconds the first Screen of a pane that keeps `history` lines above its screen may take."""
+    return FIRST_TIMEOUT + FIRST_PER_LINE * history
+
+
 class TmuxStream:
     """One client in control mode on one session; see the module docstring and `Stream`."""
 
@@ -778,8 +786,8 @@ class TmuxStream:
     async def __aenter__(self) -> Self:
         """Attaches, gives the size, and waits for the first Screen; see `Keeper.stream`.
 
-        Up to `FIRST_TIMEOUT`, past which it raises KeeperError. Cancelled or failing, it
-        detaches first.
+        Up to `first_timeout` of the history limit of the session, past which it raises
+        KeeperError. Cancelled or failing, it detaches first.
         """
         if not re.fullmatch(r"\$\d+", self.session.key):
             raise NoSuchSessionError(f"tmux session key {self.session.key!r} is not one")
@@ -796,13 +804,14 @@ class TmuxStream:
         columns, rows = self.size
         self._send(f"refresh-client -C {columns}x{rows}", warn=True)
         self._capture(first=True)
+        deadline = first_timeout(self.session.history)
         try:
-            async with asyncio.timeout(FIRST_TIMEOUT):
+            async with asyncio.timeout(deadline):
                 await self._first
         except TimeoutError:
             await self.close()
             raise KeeperError(
-                f"tmux did not show terminal {self.session.name} within {FIRST_TIMEOUT:g} s"
+                f"tmux did not show terminal {self.session.name} within {deadline:g} s"
             ) from None
         except BaseException:
             await self.close()

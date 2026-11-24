@@ -120,6 +120,7 @@ _FIELDS = (
     "#{pane_dead_time}",  # since 3.3; empty before
     "#{?pane_start_command,1,0}",  # whether started with a command, e.g. by `split-window vim`
     f"#{{{CONFIG_OPTION}}}",
+    "#{history_limit}",  # of the pane, set as it was made, whatever `history-limit` is now
 )
 _SEPARATOR = "\t\x1f\t"
 _END = "\x1e\n"
@@ -611,6 +612,7 @@ class TmuxKeeper:
             dead_time,
             command,
             marker,
+            history,
         ) = fields
         if not name:  # e.g. one made by hand as `#`, which tmux 3.8 expands to nothing
             if (self.socket, key) not in _UNNAMED:
@@ -636,6 +638,7 @@ class TmuxKeeper:
                 created_at=tmux_time(created),
                 active_at=tmux_time(active),
                 panes=1,
+                history=int(history),
                 ending=ending(dead, kept, dead_status, dead_signal, dead_time),
                 alive=dead != "1",
             )

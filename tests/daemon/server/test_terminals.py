@@ -501,8 +501,9 @@ def silent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_a_stream_whose_first_screen_never_comes_fails(
     client: TestClient, paths: Paths, tmp_path: Path, silent: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Within `tmux_stream.FIRST_TIMEOUT`, its client ended."""
+    """Within the deadline of its first Screen, its client ended."""
     monkeypatch.setattr(tmux_stream, "FIRST_TIMEOUT", 0.5)
+    monkeypatch.setattr(tmux_stream, "FIRST_PER_LINE", 0)
     terminal = created(client, tmp_path, name="api", command=["sleep", "600"])
     with connect(client, terminal["id"]) as socket:
         opened(socket, paths)

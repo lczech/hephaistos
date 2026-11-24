@@ -165,6 +165,7 @@ def test_create_and_list(keeper: TmuxKeeper, tmp_path: Path) -> None:
     assert created.name == "api"
     assert created.directory == tmp_path
     assert created.panes == 1
+    assert created.history == keeper.history  # the limit of its pane, which a stream takes time of
     assert created.attached == 0
     assert written(out) == f"{terminal_id} /agent\n"
     [session] = keeper.sessions()

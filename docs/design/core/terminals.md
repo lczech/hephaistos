@@ -9,7 +9,7 @@ The Core uses it through a small interface (`core/terminals/keeper.py`): check t
 It knows nothing of the database.
 tmux is the only Keeper (`core/terminals/tmux.py`).
 
-The snapshot of a session has the ID of its Terminal (none until adopted), its name, where it started, the current directory and program of its foreground process, the process it started, the clients attached, when it was created and last active, how many panes it has, and how its program ended, if it did.
+The snapshot of a session has the ID of its Terminal (none until adopted), its name, where it started, the current directory and program of its foreground process, the process it started, the clients attached, when it was created and last active, how many panes it has, the history limit of its first pane, and how its program ended, if it did.
 A listing for an observation also has what runs in it, from the OS: the process group in the foreground of its terminal, whether in each pane the process started there is in the foreground, and else the program of the first pane that is not; other callers, e.g. one looking up a session by name, go without, as that takes a `ps`.
 
 ## tmux
@@ -186,7 +186,9 @@ A program that ends, its pane kept, is told by a subscription to the window of t
 It reads the pane by its ID among those of the window (`#{P:…}`), as a subscription to a window reads its active pane, e.g. one split off by hand.
 The events end once the session is gone, e.g. its shell exited or it was killed, or its server: tmux then detaches the client (`%exit`), never switching it to another session.
 They end too once the pane is, e.g. killed by hand beside another split off, so that a new stream shows the session again, and once the stream fails to read what tmux sent, which detaches it.
-A stream gives up on a first Screen that has not come within 10 s (`FIRST_TIMEOUT`), e.g. as its server is stopped: the Screen captures the history twice, as it is and joined, which for 100000 lines of colours took tmux 3.4 about 1.1 s and 0.8 s, and `terminals.history` is 10000 by default; it detaches first, as it does when cancelled while it waits.
+A stream gives up on a first Screen that has not come within 10 s (`FIRST_TIMEOUT`), and 100 µs for each line of the history limit of the pane (`FIRST_PER_LINE`), e.g. as its server is stopped; it detaches first, as it does when cancelled while it waits.
+The Screen captures the history twice, as it is and joined, which took tmux 3.4 about 18 µs a line, 1000000 lines of colours in 18 s (10.7 s by `-N`, 7.3 s by `-J`); the time for each line is five times that, as a margin.
+The limit is that of the first pane of the session as listed (`#{history_limit}`), known before the stream asks for its Screen.
 Closing ends the client by the end of its input, then by SIGTERM, then by SIGKILL, each after 5 s (`CLOSE_TIMEOUT`), so that a client that hangs never holds the Daemon; the client is ours, so killing it detaches it, as any client of tmux that ends, and its session runs on.
 
 ### Versions

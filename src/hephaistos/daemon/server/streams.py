@@ -61,7 +61,7 @@ CELLS = range(MIN_CELLS, MAX_CELLS + 1)
 REASON_BYTES = 123
 #: Messages of a client held while its stream starts, e.g. its colours, sent before the first
 #: Screen; past them, the Server reads no more until the stream started, which takes at most
-#: `tmux_stream.FIRST_TIMEOUT`.
+#: `tmux_stream.first_timeout` of the history limit of its pane.
 EARLY = 64
 
 #: Close codes, beside those of live connections: the Terminal is still there, so the client
