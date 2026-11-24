@@ -75,8 +75,8 @@ This step only keeps them possible: a Terminal View is addressed by the ID of it
   A Terminal View of a forgotten one says it is gone, with Close.
 - A Terminal opened again in the same GUI focuses its Panel; another GUI, e.g. the phone, attaches a client of its own.
 - When the connection drops, e.g. the Daemon restarts or the laptop sleeps, the View says "reconnecting…", connects again by itself, and repaints; at once when the page is shown or gains focus, or the network comes back.
-  A connection that stalls without closing, e.g. half open after a sleep, is found as the live connection finds it: a heartbeat from the Server every 10 s, and the View drops it after 25 s without any message; connecting has a deadline too.
-  Orca's web client probes only after silence, and only while the page is visible, which costs less: a candidate where CPU matters.
+  A connection that stalls without closing, e.g. half open after a sleep, is found as the live connection finds it: a heartbeat from the Server every 10 s, and the View drops it after 25 s without any message; connecting has a deadline of 10 s, which focus and the network coming back leave to run.
+  Probing only after a silence, as the web client of Orca does, is an idea ([gui](../ideas/gui.md#live-updates)).
   The Server finds dead clients by the pings of WebSocket, which uvicorn sends (`ws_ping_interval`) and browsers answer by themselves.
 - The Daemon finds a close by the CLI at its next pass, which a GUI gaining focus asks for, or when the live connection, which looks at the database each second while a GUI is connected, finds the Terminals changed.
 - One Terminal that cannot be observed, e.g. its scope unknown as systemd does not answer, its session not adopted, its directory unreadable, keeps its row as it was, and the others go on; a failure of the Clones leaves the Terminals observed ([robustness](../ideas/robustness.md)).

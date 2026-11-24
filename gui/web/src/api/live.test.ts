@@ -15,7 +15,7 @@ import {
   useLiveUpdates,
 } from "./live";
 import { KEYS, type KeyName, listingsAskedAgain } from "./queries";
-import { FIRST_DELAY, LAST_DELAY, SILENCE } from "./sockets";
+import { CONNECT, FIRST_DELAY, LAST_DELAY, SILENCE } from "./sockets";
 
 function Live() {
   useLiveUpdates();
@@ -203,7 +203,7 @@ describe("the live connection", () => {
   it("counts as lost when it never opens, also the first time", () => {
     const { connection } = start();
     const stuck = lastSocket();
-    wait(SILENCE);
+    wait(CONNECT);
     expect(connection().state).toBe("connecting");
     wait(1_000);
     expect(stuck.closed).toBe(true);
@@ -255,14 +255,22 @@ describe("the live connection", () => {
     expect(lastSocket()).not.toBe(lost);
   });
 
-  it("keeps one connection when focused while connecting again", () => {
+  it("leaves one connecting to its deadline when focused, then connects at once", () => {
     const { connection } = start();
     act(() => lastSocket().drop());
     wait(FIRST_DELAY); // tried again: connecting
     const retry = lastSocket();
+    wait(CONNECT - 1_000);
     // Coming back to the page tells of focus twice: its window, and the page shown.
     act(() => window.dispatchEvent(new Event("focus")));
     act(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+    act(() => onlineManager.setOnline(false));
+    act(() => onlineManager.setOnline(true));
+    expect([lastSocket(), retry.closed]).toEqual([retry, false]);
+    wait(2_000); // past its deadline
+    expect([retry.closed, connection().state]).toEqual([true, "disconnected"]);
+    act(() => window.dispatchEvent(new Event("focus"))); // waiting: at once
+    expect(lastSocket()).not.toBe(retry);
     const sockets = FakeSocket.opened.slice(FakeSocket.opened.indexOf(retry));
     expect(sockets.filter((socket) => !socket.closed)).toEqual([lastSocket()]);
     // One left behind cannot say it is live.

@@ -170,13 +170,13 @@ The schema declares this shape as every endpoint's `default` answer.
 `/api/live` is a WebSocket over which the Server hints at what changed, e.g. `{"hints": ["data", "daemon", "log"]}`.
 Hints never carry the data; GUIs ask the endpoints again.
 While any connection is open, one loop looks every second, and at once after `POST /api/observe`.
-It looks at the database's `data_version`, at the Daemon's status except its counts (which asking again changes), and at the log's size.
+It looks at the `data_version` of the database, at the status of the Daemon except its counts (which asking again changes), and at the size of the log.
 A `data` hint also has the Daemon look at the Terminals that close ([daemon](daemon.md#running)), as another process, e.g. `terminal close`, may have left one closing; a hint does not say what changed, and a look that finds none closing only reads.
 A heartbeat every 10 s lets GUIs notice a Server that hangs, or a connection that stalls without closing, e.g. half open after a suspend; streams send it too.
 With each heartbeat, the loop checks that the clock did not move without a `data` hint; it logs a change it missed, and hints it.
 A client that falls behind is closed, rather than sent fewer hints.
 Renewing the token closes all connections.
-Browsers let any page open WebSockets to localhost, so a connection with an `Origin` must come from the Server's own page.
+Browsers let any page open WebSockets to localhost, so a connection with an `Origin` must come from the page of the Server.
 Each endpoint names what keeps it current (`KEPT_CURRENT`): a hint, the GUI gaining focus, or reconnecting.
 A test holds these names to the endpoints.
 The messages are in the OpenAPI schema.

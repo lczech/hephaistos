@@ -40,6 +40,8 @@ Ideas for the GUI as a whole; those for single Views are in [Views](views.md).
 
 On a hint, fetch only newer Events and log records (`after=`) rather than every page again; with several Machines, staleness per View or per row.
 
+Where CPU matters, probe a connection only after a silence, and only while the page is visible, as the web client of Orca does, rather than each connection looking for a silence every second and the Server sending a heartbeat every 10 s on each (`Silence` in `gui/web/src/api/sockets.ts`, `HEARTBEAT` in `src/hephaistos/daemon/server/live.py`).
+
 ## Forge links
 
 A setting for self-hosted forges (e.g. `web.hosts`), and maybe Clones that link their own `origin`.

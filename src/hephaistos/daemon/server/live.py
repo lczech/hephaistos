@@ -35,9 +35,8 @@ from hephaistos.daemon.server.guard import Counts, Guard
 INTERVAL = 1.0  # seconds between looking for changes
 #: Seconds between heartbeats, on live connections, and on streams while nothing else is sent, so
 #: that a GUI finds a connection that stalls without closing, e.g. half open after a suspend; it
-#: drops one silent for over twice as long (`SILENCE` in gui/web/src/api/sockets.ts).
-#: A candidate to save CPU later, as the web client of Orca does: the GUI probing only after a
-#: silence, and only while its page is visible, and the Server sending nothing meanwhile.
+#: drops one silent for over twice as long (`SILENCE` in gui/web/src/api/sockets.ts). Probing only
+#: after a silence would cost less (docs/ideas/gui.md#live-updates).
 HEARTBEAT = 10.0
 TOKEN_TIME = 5.0  # seconds a client has to send the token
 BEHIND = 64  # messages a client may have waiting before it is closed

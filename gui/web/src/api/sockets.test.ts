@@ -1,12 +1,91 @@
-import { describe, expect, it } from "vitest";
-import { Backoff } from "./sockets";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CONNECT, Retry, SILENCE, Silence } from "./sockets";
 
-describe("the waits before connecting again", () => {
-  it("double from the first to the last, and start again once reset", () => {
-    const backoff = new Backoff();
-    const waits = Array.from({ length: 7 }, () => backoff.next());
+const LONG = 60_000; // longer than any wait
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("connecting again", () => {
+  it("waits double from the first to the last, and from the first again once connected", () => {
+    const retry = new Retry(() => undefined);
+    const waits = Array.from({ length: 7 }, () => retry.later());
     expect(waits).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]);
-    backoff.reset();
-    expect(backoff.next()).toBe(1_000);
+    expect(retry.later(true)).toBe(1_000); // soon, which keeps the next wait
+    expect(retry.later()).toBe(30_000);
+    retry.connected();
+    expect(retry.later()).toBe(1_000);
+    retry.stop();
+  });
+
+  it("connects once after its wait, or at once, only while it waits", () => {
+    let connects = 0;
+    const retry = new Retry(() => connects++);
+    retry.now(); // not waiting: e.g. connecting, or open
+    expect(connects).toBe(0);
+    retry.later();
+    retry.later(); // the wait anew, not a second one
+    vi.advanceTimersByTime(2_000);
+    expect(connects).toBe(1);
+    retry.now(); // connecting since
+    expect(connects).toBe(1);
+    expect(retry.later()).toBe(4_000);
+    retry.now();
+    expect(connects).toBe(2);
+    expect(retry.later()).toBe(1_000); // from the first wait again
+    retry.stop();
+    vi.advanceTimersByTime(LONG);
+    expect(connects).toBe(2);
+  });
+});
+
+describe("a silence", () => {
+  function watched(): { silence: Silence; lost: () => number } {
+    let lost = 0;
+    const silence = new Silence(() => lost++);
+    silence.start();
+    return { silence, lost: () => lost };
+  }
+
+  it("is lost when it does not open within CONNECT", () => {
+    const { lost } = watched();
+    vi.advanceTimersByTime(CONNECT);
+    expect(lost()).toBe(0);
+    vi.advanceTimersByTime(1_000);
+    expect(lost()).toBe(1);
+    vi.advanceTimersByTime(LONG);
+    expect(lost()).toBe(1); // once
+  });
+
+  it("once open, is lost only after SILENCE without a message", () => {
+    const { silence, lost } = watched();
+    vi.advanceTimersByTime(CONNECT - 1_000);
+    silence.open();
+    vi.advanceTimersByTime(SILENCE - 1_000);
+    silence.heard();
+    vi.advanceTimersByTime(SILENCE);
+    expect(lost()).toBe(0);
+    vi.advanceTimersByTime(1_000);
+    expect(lost()).toBe(1);
+  });
+
+  it("counts by the monotonic clock, which a suspend does not move", () => {
+    const { silence, lost } = watched();
+    silence.open();
+    vi.setSystemTime(Date.now() + 10 * SILENCE); // the wall clock jumps, as over a suspend
+    vi.advanceTimersByTime(1_000);
+    expect(lost()).toBe(0);
+  });
+
+  it("is not watched once stopped", () => {
+    const { silence, lost } = watched();
+    silence.stop();
+    vi.advanceTimersByTime(LONG);
+    expect(lost()).toBe(0);
   });
 });

@@ -12,7 +12,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { forgetToken, token } from "../token";
 import type { Schemas } from "./client";
 import { KEYS, type KeyName, listingsAskedAgain, observe } from "./queries";
-import { Backoff, REFUSED, Silence } from "./sockets";
+import { REFUSED, Retry, Silence } from "./sockets";
 
 export type Hint = Schemas["LiveHintsJson"]["hints"][number];
 
@@ -133,8 +133,7 @@ class AskAgain {
 /** One live connection: reconnects until stopped, ever later after each failure, or a silence. */
 class LiveConnection {
   private socket: WebSocket | null = null;
-  private readonly backoff = new Backoff();
-  private retry: ReturnType<typeof setTimeout> | undefined;
+  private readonly retry = new Retry(() => this.connect());
   private readonly silence = new Silence(() => {
     this.drop();
     this.lost();
@@ -148,18 +147,14 @@ class LiveConnection {
   }
 
   stop(): void {
-    clearTimeout(this.retry);
+    this.retry.stop();
     this.drop();
   }
 
-  /** Tries again at once, if disconnected; e.g. as the page gains focus after a suspend, or the
-   * network comes back. */
+  /** Connects at once if waiting to, e.g. as the page gains focus after a suspend, or the
+   * network comes back; one connecting is left to its deadline. */
   reconnectNow(): void {
-    if (connection.state !== "disconnected") return;
-    clearTimeout(this.retry);
-    this.backoff.reset();
-    this.drop(); // one still connecting, maybe stuck: else both would act
-    this.connect();
+    this.retry.now();
   }
 
   private connect(): void {
@@ -171,8 +166,8 @@ class LiveConnection {
     const sent = token();
     socket.onopen = () => {
       socket.send(JSON.stringify({ token: sent }));
-      this.silence.heard();
-      this.backoff.reset();
+      this.silence.open();
+      this.retry.connected();
       set({ state: "live", since: Date.now() });
       // As hints are asked again: what is shown, letting what loads end.
       this.asking.names(Object.keys(KEYS) as KeyName[]);
@@ -205,9 +200,8 @@ class LiveConnection {
 
   private lost(): void {
     const since = connection.state === "disconnected" ? connection.since : Date.now();
-    const delay = this.backoff.next();
+    const delay = this.retry.later();
     set({ state: "disconnected", since, retryAt: Date.now() + delay });
-    this.retry = setTimeout(() => this.connect(), delay);
   }
 }
 
@@ -240,8 +234,8 @@ export function useLiveUpdates(): void {
       if (!focusManager.isFocused()) return;
       live.reconnectNow();
       asking.names(ON_FOCUS);
-      if (Date.now() - lastPass < FOCUS_GAP) return;
-      lastPass = Date.now();
+      if (performance.now() - lastPass < FOCUS_GAP) return;
+      lastPass = performance.now();
       asking.names(ON_FOCUS_GAP);
       // A failed pass shows in the Daemon's status, like any other.
       void observe().catch(() => undefined);

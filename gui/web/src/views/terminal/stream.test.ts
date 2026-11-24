@@ -1,6 +1,6 @@
 import { focusManager, onlineManager } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FIRST_DELAY, SILENCE } from "../../api/sockets";
+import { CONNECT, FIRST_DELAY, SILENCE } from "../../api/sockets";
 import { FakeStreamSocket as FakeSocket } from "../../test/terminal";
 import { forgetToken, takeTokenFromUrl } from "../../token";
 import { type Shown, TerminalStream } from "./stream";
@@ -188,6 +188,9 @@ describe("connecting again after failing", () => {
     last().drop();
     stream.reconnectNow();
     expect(FakeSocket.opened).toHaveLength(2);
+    last().open();
+    stream.reconnectNow(); // open
+    expect(FakeSocket.opened).toHaveLength(2);
   });
 
   it("connects at once as the page gains focus or the network comes back, until stopped", () => {
@@ -289,9 +292,13 @@ describe("a connection that stalls without closing", () => {
     const { shown } = recording();
     const stream = started(shown);
     const stuck = last();
-    focusManager.onFocus();
+    vi.advanceTimersByTime(CONNECT - 1_000);
+    focusManager.onFocus(); // connecting, left to its deadline
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
     stream.keys(new TextEncoder().encode("x"));
-    vi.advanceTimersByTime(SILENCE + 1_000);
+    expect([FakeSocket.opened, stuck.closed]).toEqual([[stuck], false]);
+    vi.advanceTimersByTime(2_000);
     expect(stuck.closed).toBe(true);
     vi.advanceTimersByTime(FIRST_DELAY);
     expect(FakeSocket.opened).toHaveLength(2);

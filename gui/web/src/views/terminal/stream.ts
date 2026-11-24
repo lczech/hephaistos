@@ -3,7 +3,7 @@
 
 import { focusManager, onlineManager } from "@tanstack/react-query";
 import type { Schemas } from "../../api/client";
-import { AGAIN, Backoff, FIRST_DELAY, REFUSED, Silence } from "../../api/sockets";
+import { AGAIN, REFUSED, Retry, Silence } from "../../api/sockets";
 import { forgetToken, token } from "../../token";
 
 export type Size = Schemas["SizeJson"];
@@ -40,14 +40,14 @@ type Socket = Pick<WebSocket, "send" | "close"> & {
  * The stream of a Terminal: connects again until stopped or gone, ever later after each failure,
  * but at once as the page is shown or gains focus, e.g. after a suspend, or the network comes
  * back, as the `focusManager` and `onlineManager` of TanStack Query tell, which the live connection
- * follows too. A connection that stalls without closing it drops after a silence, as the live
- * connection does (`Silence`). Output goes on whether the page has focus or not.
+ * follows too (`Retry`). A connection that does not open in time, or stalls once open, is
+ * dropped and made again, as the live connection is (`Silence`). Output goes on whether the page
+ * has focus or not.
  */
 export class TerminalStream {
   private socket: Socket | null = null;
   private open = false;
-  private readonly backoff = new Backoff();
-  private retry: ReturnType<typeof setTimeout> | undefined;
+  private readonly retry = new Retry(() => this.connect());
   private readonly silence = new Silence(() => {
     this.drop();
     if (!this.finished) this.later(false);
@@ -79,17 +79,15 @@ export class TerminalStream {
     this.finished = true;
     this.stopped = true;
     for (const unsubscribe of this.unsubscribe) unsubscribe();
-    clearTimeout(this.retry);
+    this.retry.stop();
     this.drop();
     this.shown.state("stopped");
   }
 
-  /** Connects at once if waiting to, e.g. as the page gains focus after a suspend. */
+  /** Connects at once if waiting to, e.g. as the page gains focus after a suspend; one
+   * connecting is left to its deadline. */
   reconnectNow(): void {
-    if (this.finished || this.socket !== null) return;
-    clearTimeout(this.retry);
-    this.backoff.reset();
-    this.connect();
+    this.retry.now();
   }
 
   /** Keys as the terminal emulator gives them, e.g. ESC [ A for Up; none while disconnected. */
@@ -120,7 +118,7 @@ export class TerminalStream {
     const sent = token();
     socket.onopen = () => {
       this.open = true;
-      this.silence.heard();
+      this.silence.open();
       socket.send(JSON.stringify({ token: sent, ...this.size }));
       if (this.colouring) socket.send(JSON.stringify({ colours: this.colouring }));
       this.shown.state("live");
@@ -152,7 +150,7 @@ export class TerminalStream {
       const bytes = new Uint8Array(data as ArrayBuffer);
       const size = this.screen;
       this.screen = null;
-      if (size) this.backoff.reset(); // shown: so it may fail again as soon as the first time
+      if (size) this.retry.connected(); // shown: so it may fail again as soon as the first time
       this.shownThen(async () => {
         await (size ? this.shown.screen(size, bytes) : this.shown.output(bytes));
         if (socket === this.socket) socket.send(JSON.stringify({ ack: bytes.length }));
@@ -180,8 +178,7 @@ export class TerminalStream {
   /** Connects again: soon for a stream that ended while its Terminal is there, else ever later. */
   private later(soon: boolean): void {
     this.shown.state("reconnecting");
-    const delay = soon ? FIRST_DELAY : this.backoff.next();
-    this.retry = setTimeout(() => this.connect(), delay);
+    this.retry.later(soon);
   }
 
   /** Closes the socket without waiting for its handshake, which a stuck one never finishes. */
