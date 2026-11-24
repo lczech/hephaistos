@@ -1,9 +1,6 @@
 """The guards of `conftest.py`, which no test can undo."""
 
 import os
-import shutil
-import sqlite3
-from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -113,155 +110,23 @@ def test_a_relative_home_counts_from_the_current_directory(
     assert guards.unguarded(base, env) == []  # leads nowhere
 
 
-@pytest.fixture
-def real(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    """The real places of hephaistos for the audit hook, in a temporary folder for one test, so
-    that what the hook would let through reaches no real file: `data`, with the file `kept` and
-    the database, and the launcher entry `entry`. Beside them, `outside`, a file the hook spares.
-    """
-    base = Path(os.path.realpath(tmp_path))
-    (base / "data").mkdir()
-    (base / "data" / "kept").write_text("kept")
-    (base / "data" / DATABASE_NAME).write_text("")
-    (base / "outside").write_text("outside")
-    places = guards.Places(
-        folders=(str(base / "data"),),
-        files=frozenset({str(base / "entry")}),
-        databases=frozenset({str(base / "data" / DATABASE_NAME)}),
-    )
-    monkeypatch.setattr(guards, "PLACES", places)
-    yield base
-    assert guards.refused() == []  # each test takes what it caused
-
-
-def _tree(base: Path) -> dict[str, tuple[int, int, int | bytes]]:
-    """Each path below `base`, with its mode, when it changed, and what a file holds; the
-    database by its size, as the audit hook refuses to open it."""
-    return {
-        str(path.relative_to(base)): (
-            (info := path.lstat()).st_mode,
-            info.st_mtime_ns,
-            info.st_size if path.name == DATABASE_NAME or not path.is_file() else path.read_bytes(),
-        )
-        for path in sorted(base.rglob("*"))
-    }
-
-
-def _open_relative(base: Path) -> None:
-    folder = os.open(base / "data", os.O_RDONLY)
-    try:
-        os.mkdir("new", dir_fd=folder)
-    finally:
-        os.close(folder)
-
-
-def _write_through_a_symlink(base: Path) -> None:
-    (base / "link").symlink_to(base / "data" / "new")  # from outside: spared
-    (base / "link").write_text("new")
-
-
-#: What the audit hook refuses: the event, the path it names, and what it is.
-REFUSED: list[tuple[str, str, str, Callable[[Path], object]]] = [
-    ("open", "data/new", "in a real folder", lambda base: (base / "data" / "new").write_text("")),
-    (
-        "open",
-        "data/new",
-        "in a real folder",
-        lambda base: os.close(os.open(base / "data" / "new", os.O_WRONLY | os.O_CREAT)),
-    ),
-    ("open", "data/kept", "in a real folder", lambda base: (base / "data" / "kept").open("a")),
-    ("open", "data/kept", "in a real folder", lambda base: (base / "data" / "kept").open("r+")),
-    ("open", "data/new", "in a real folder", _write_through_a_symlink),
-    ("os.mkdir", "data/new", "in a real folder", lambda base: (base / "data" / "new").mkdir()),
-    ("os.mkdir", "data/new", "in a real folder", _open_relative),
-    ("os.remove", "data/kept", "in a real folder", lambda base: (base / "data" / "kept").unlink()),
-    ("os.rmdir", "data", "in a real folder", lambda base: (base / "data").rmdir()),
-    ("shutil.rmtree", "data", "in a real folder", lambda base: shutil.rmtree(base / "data")),
-    (
-        "os.rename",
-        "data/kept",
-        "in a real folder",
-        lambda base: (base / "data" / "kept").rename(base / "moved"),
-    ),
-    (
-        "os.rename",
-        "data/kept",
-        "in a real folder",
-        lambda base: (base / "outside").replace(base / "data" / "kept"),
-    ),
-    (
-        "os.link",
-        "data/kept",
-        "in a real folder",
-        lambda base: os.link(base / "data" / "kept", base / "linked"),
-    ),
-    (
-        "os.symlink",
-        "data/link",
-        "in a real folder",
-        lambda base: (base / "data" / "link").symlink_to(base / "outside"),
-    ),
-    ("os.chmod", "data/kept", "in a real folder", lambda base: (base / "data" / "kept").chmod(0)),
-    ("os.utime", "data/kept", "in a real folder", lambda base: os.utime(base / "data" / "kept")),
-    (
-        "os.truncate",
-        "data/kept",
-        "in a real folder",
-        lambda base: os.truncate(base / "data" / "kept", 0),
-    ),
-    ("open", "entry", "a real file", lambda base: (base / "entry").write_text("")),
-    (
-        "open",
-        f"data/{DATABASE_NAME}",
-        "the real database",
-        lambda base: (base / "data" / DATABASE_NAME).read_bytes(),
-    ),
-    (
-        "sqlite3.connect",
-        f"data/{DATABASE_NAME}",
-        "the real database",
-        lambda base: sqlite3.connect(base / "data" / DATABASE_NAME),
-    ),
-    (
-        "sqlite3.connect",
-        f"data/{DATABASE_NAME}",
-        "the real database",
-        lambda base: sqlite3.connect(
-            f"{(base / 'data' / DATABASE_NAME).as_uri()}?mode=ro", uri=True
-        ),
-    ),
-]
-
-
-@pytest.mark.parametrize(
-    ("event", "path", "what", "act"),
-    REFUSED,
-    ids=[f"{event} {path} {index}" for index, (event, path, _, _) in enumerate(REFUSED)],
-)
 def test_the_audit_hook_refuses_what_reaches_the_real_files(
-    real: Path, event: str, path: str, what: str, act: Callable[[Path], object]
+    pytester: pytest.Pytester, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    before = _tree(real / "data")
-    with pytest.raises(guards.RealFilesError) as refused:
-        act(real)
-    message = f"{event} {real / path}: {what} of hephaistos, which no test reaches"
-    assert str(refused.value) == message
-    assert guards.refused() == [message]
-    assert _tree(real / "data") == before
-    assert not (real / "entry").exists()
-
-
-def test_the_audit_hook_lets_the_rest_through(real: Path) -> None:
-    """Reading the real files but the database, and writing anything beside them."""
-    assert (real / "data" / "kept").read_text() == "kept"
-    assert sorted(path.name for path in (real / "data").iterdir()) == [DATABASE_NAME, "kept"]
-    (real / "data-like").mkdir()
-    (real / "entry.new").write_text("")
-    (real / DATABASE_NAME).write_text("")  # another database
-    sqlite3.connect(real / DATABASE_NAME).close()
-    (real / "outside").rename(real / "moved")
-    (real / "link").symlink_to(real / "data" / "kept")
-    assert (real / "link").read_text() == "kept"
+    """As `audited.py` checks, in a pytest of its own, which takes as real the places of this
+    test: so neither what the hook would let through, nor a test that replaces what it keeps,
+    reaches a real file."""
+    base = Path(os.path.realpath(tmp_path))
+    monkeypatch.setenv(HOME_VARIABLE, str(base / "home"))
+    monkeypatch.setenv("HOME", str(base / "user"))
+    data = base / "home" / "data"
+    (data / machine_key()).mkdir(parents=True)
+    (data / "kept").write_text("kept")
+    (data / machine_key() / DATABASE_NAME).write_text("")
+    (base / "outside").write_text("outside")
+    result = pytester.runpytest_subprocess("-p", "no:cacheprovider", TESTS / "audited.py")
+    assert result.ret == pytest.ExitCode.OK, result.stdout.str()
+    assert result.parseoutcomes()["passed"] > 1
 
 
 def test_the_real_places_are_those_of_the_environment(

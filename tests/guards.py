@@ -7,10 +7,10 @@ import sys
 import time
 import urllib.parse
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NoReturn
+from types import MappingProxyType
 
 import pytest
 
@@ -80,7 +80,7 @@ def failing_tools() -> Path:
 
 @dataclass(frozen=True)
 class Places:
-    """Where the files of hephaistos are, which `audit` keeps from the tests: real paths."""
+    """Where the files of hephaistos are, which the audit hook keeps from the tests: real paths."""
 
     folders: tuple[str, ...]  # nothing in them is written
     files: frozenset[str]  # nor are these
@@ -125,20 +125,16 @@ def real_places() -> Places:
 
 
 #: Those of the user, recorded as conftest.py imports this, before any test changed the
-#: environment; a test of the guards points them elsewhere.
+#: environment: what the audit hook keeps, whatever a test makes of this name.
 PLACES = real_places()
 
 
 class RealFilesError(Exception):
-    """A test reached the real files of hephaistos, which `audit` refused.
+    """A test reached the real files of hephaistos, which the audit hook refused.
 
     Not an OSError, which code under test may catch and pass over.
     """
 
-
-#: What `audit` refused, until a check of conftest.py reports it: also what code under test
-#: caught, or what a thread did.
-REFUSED: list[str] = []
 
 #: Flags of `open` that write, or create.
 WRITES = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
@@ -147,22 +143,24 @@ WRITES = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
 #: by its flags; `os.rename` is also that of `os.replace`, `os.remove` that of `os.unlink`.
 #: Those that copy or move (`shutil.copyfile`, `shutil.move`) open, rename or remove, each an
 #: event below; `os.mkfifo` and `os.mknod` raise none.
-CHANGES: dict[str, tuple[tuple[int, int | None], ...]] = {
-    "os.mkdir": ((0, 2),),
-    "os.remove": ((0, 1),),
-    "os.rmdir": ((0, 1),),
-    "os.rename": ((0, 2), (1, 3)),
-    "os.link": ((0, 2), (1, 3)),  # a link to a real file would let it be written elsewhere
-    "os.symlink": ((1, 2),),  # one to a real path is resolved where written through
-    "os.chmod": ((0, 2),),
-    "os.chown": ((0, 3),),
-    "os.utime": ((0, 3),),
-    "os.truncate": ((0, None),),
-    "os.chflags": ((0, None),),
-    "os.setxattr": ((0, None),),
-    "os.removexattr": ((0, None),),
-    "shutil.rmtree": ((0, 1),),
-}
+CHANGES: Mapping[str, tuple[tuple[int, int | None], ...]] = MappingProxyType(
+    {
+        "os.mkdir": ((0, 2),),
+        "os.remove": ((0, 1),),
+        "os.rmdir": ((0, 1),),
+        "os.rename": ((0, 2), (1, 3)),
+        "os.link": ((0, 2), (1, 3)),  # a link to a real file would let it be written elsewhere
+        "os.symlink": ((1, 2),),  # one to a real path is resolved where written through
+        "os.chmod": ((0, 2),),
+        "os.chown": ((0, 3),),
+        "os.utime": ((0, 3),),
+        "os.truncate": ((0, None),),
+        "os.chflags": ((0, None),),
+        "os.setxattr": ((0, None),),
+        "os.removexattr": ((0, None),),
+        "shutil.rmtree": ((0, 1),),
+    }
+)
 
 WATCHED = frozenset({"open", "sqlite3.connect", *CHANGES})
 
@@ -195,60 +193,86 @@ def _database(name: object) -> str | None:
     return _where(name)
 
 
-def _refuse(event: str, path: str, what: str) -> NoReturn:
-    message = f"{event} {path}: {what} of hephaistos, which no test reaches"
-    REFUSED.append(message)
-    raise RealFilesError(message)
-
-
-def _check_written(event: str, path: str | None, places: Places) -> None:
+def _written(path: str | None, places: Places) -> str | None:
+    """What `path` is of `places`, which no test writes, e.g. `a real file`; None if neither."""
     if path is None:
-        return
+        return None
     if path in places.files or path in places.databases:
-        _refuse(event, path, "a real file")
-    for folder in places.folders:
-        if path == folder or _inside(path, folder):
-            _refuse(event, path, "in a real folder")
+        return "a real file"
+    if any(path == folder or _inside(path, folder) for folder in places.folders):
+        return "in a real folder"
+    return None
 
 
-def audit(event: str, args: tuple[object, ...]) -> None:
-    """Refuses, raising RealFilesError, what changes the real files of hephaistos (`PLACES`),
-    and any open of the real database.
+def _refusal(
+    event: str,
+    args: tuple[object, ...],
+    places: Places,
+    *,
+    changes: Mapping[str, tuple[tuple[int, int | None], ...]] = CHANGES,
+    writes: int = WRITES,
+) -> tuple[str, str] | None:
+    """The path that the audit event `event` of WATCHED reaches of `places`, and what it is
+    there; None where it reaches none.
 
-    An audit hook (`sys.addaudithook`), which no test can remove, called in every thread for
-    every event: so it returns at once for those it does not watch. Not in subprocesses, which
-    the checks of conftest.py look at by their environment.
+    By the rules as this module defines them, which a test that rebinds their names leaves so.
     """
-    if event not in WATCHED:
-        return
     if event == "open":
         path, _, flags = args
-        if isinstance(flags, int) and flags & WRITES:
-            _check_written(event, _where(path), PLACES)
+        if isinstance(flags, int) and flags & writes:
+            found = _where(path)
+            return None if (what := _written(found, places)) is None else (str(found), what)
         # A cheap test first, as most events are opens to read.
-        elif (
+        if (
             isinstance(path, str)
             and path.endswith(DATABASE_NAME)
-            and (found := _where(path)) in PLACES.databases
+            and (found := _where(path)) in places.databases
         ):
-            _refuse(event, str(found), "the real database")
-        return
+            return str(found), "the real database"
+        return None
     if event == "sqlite3.connect":
-        if (found := _database(args[0])) in PLACES.databases:
-            _refuse(event, str(found), "the real database")
-        return
-    for at, dir_fd in CHANGES[event]:
-        _check_written(event, _where(args[at], None if dir_fd is None else args[dir_fd]), PLACES)
+        found = _database(args[0])
+        return (str(found), "the real database") if found in places.databases else None
+    for at, dir_fd in changes[event]:
+        found = _where(args[at], None if dir_fd is None else args[dir_fd])
+        if (what := _written(found, places)) is not None:
+            return str(found), what
+    return None
 
 
-def refused() -> list[str]:
-    """What `audit` refused since last asked."""
-    found = REFUSED[:]
-    del REFUSED[: len(found)]
-    return found
+def _guard(places: Places) -> Callable[[], list[str]]:
+    """Adds the audit hook that keeps the tests from `places`; returns what takes the refusals
+    it recorded since last asked.
+
+    The hook refuses, raising RealFilesError, what changes the real files of hephaistos, and any
+    open of the real database (`_refusal`). It holds `places`, its rules and what it refused, so
+    that no test changes them by a name of this module. An audit hook (`sys.addaudithook`), which
+    no test can remove, called in every thread for every event: so it returns at once for those
+    it does not watch. Not in subprocesses, which the checks of conftest.py look at by their
+    environment.
+    """
+    refusals: list[str] = []  # until a check of conftest.py reports them: also those caught
+    watched, refusal = WATCHED, _refusal
+
+    def audit(event: str, args: tuple[object, ...]) -> None:
+        if event not in watched or (found := refusal(event, args, places)) is None:
+            return
+        path, what = found
+        message = f"{event} {path}: {what} of hephaistos, which no test reaches"
+        refusals.append(message)
+        raise RealFilesError(message)
+
+    def refused() -> list[str]:
+        found = refusals[:]
+        del refusals[: len(found)]
+        return found
+
+    sys.addaudithook(audit)
+    return refused
 
 
-sys.addaudithook(audit)  # once, as conftest.py imports this
+#: What the audit hook refused since last asked; once, as conftest.py imports this.
+refused = _guard(PLACES)
 
 
 def fail(report: pytest.TestReport, why: str) -> None:
