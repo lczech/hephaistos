@@ -40,40 +40,55 @@ describe("the window's keys", () => {
     ...held,
   });
   const control = { control: true };
+  const controlShift = { control: true, shift: true };
 
-  it("are reload, zoom, full screen, developer tools and quit", () => {
-    expect(keyAction(key("r", control))).toBe("reload");
-    expect(keyAction(key("F5"))).toBe("reload");
+  it("are reload, quit, developer tools, full screen and zoom, one key each", () => {
+    expect(keyAction(key("R", controlShift))).toBe("reload");
+    expect(keyAction(key("Q", controlShift))).toBe("quit");
+    expect(keyAction(key("I", controlShift))).toBe("devTools");
+    expect(keyAction(key("F11"))).toBe("fullScreen");
     expect(keyAction(key("=", control))).toBe("zoomIn");
-    expect(keyAction(key("+", { control: true, shift: true }))).toBe("zoomIn");
+    expect(keyAction(key("+", control))).toBe("zoomIn"); // e.g. German, or the number pad
+    expect(keyAction(key("+", controlShift))).toBe("zoomIn"); // US
     expect(keyAction(key("-", control))).toBe("zoomOut");
     expect(keyAction(key("0", control))).toBe("zoomReset");
-    expect(keyAction(key("F11"))).toBe("fullScreen");
-    expect(keyAction(key("I", { control: true, shift: true }))).toBe("devTools");
-    expect(keyAction(key("q", control))).toBe("quit");
   });
 
   it("are the same with Caps Lock on, which turns the case of letters", () => {
-    expect(keyAction(key("R", control))).toBe("reload");
-    expect(keyAction(key("Q", control))).toBe("quit");
-    expect(keyAction(key("i", { control: true, shift: true }))).toBe("devTools");
+    expect(keyAction(key("r", controlShift))).toBe("reload");
+    expect(keyAction(key("q", controlShift))).toBe("quit");
+    expect(keyAction(key("i", controlShift))).toBe("devTools");
   });
 
   it("take the letter typed, or the place of the key where that letter is not Latin", () => {
-    expect(keyAction({ ...key("к", control), code: "KeyR" })).toBe("reload"); // Cyrillic
-    expect(keyAction({ ...key("Ш", { control: true, shift: true }), code: "KeyI" })).toBe(
-      "devTools",
-    );
+    // Cyrillic: the keys in the places of R, Q and I type к, й and ш.
+    expect(keyAction({ ...key("К", controlShift), code: "KeyR" })).toBe("reload");
+    expect(keyAction({ ...key("Й", controlShift), code: "KeyQ" })).toBe("quit");
+    expect(keyAction({ ...key("Ш", controlShift), code: "KeyI" })).toBe("devTools");
+    expect(keyAction({ ...key("к", controlShift), code: "KeyR" })).toBe("reload"); // Caps Lock
     // AZERTY: the key in the place of Q types a, and that in the place of A types q.
-    expect(keyAction({ ...key("a", control), code: "KeyQ" })).toBeNull();
-    expect(keyAction({ ...key("q", control), code: "KeyA" })).toBe("quit");
+    expect(keyAction({ ...key("A", controlShift), code: "KeyQ" })).toBeNull();
+    expect(keyAction({ ...key("Q", controlShift), code: "KeyA" })).toBe("quit");
+  });
+
+  it("leave Ctrl+R, F5 and Ctrl+Q to the page, e.g. to the reverse search of bash", () => {
+    expect(keyAction(key("r", control))).toBeNull();
+    expect(keyAction(key("R", control))).toBeNull(); // Caps Lock
+    expect(keyAction({ ...key("к", control), code: "KeyR" })).toBeNull(); // Cyrillic
+    expect(keyAction(key("F5"))).toBeNull();
+    expect(keyAction(key("q", control))).toBeNull();
+    expect(keyAction(key("Q", control))).toBeNull(); // Caps Lock
+    expect(keyAction({ ...key("q", control), code: "KeyA" })).toBeNull(); // AZERTY
   });
 
   it("leave all others to the page", () => {
     expect(keyAction(key("w", control))).toBeNull();
+    expect(keyAction(key("W", controlShift))).toBeNull();
     expect(keyAction(key("t", control))).toBeNull();
     expect(keyAction(key("r"))).toBeNull();
-    expect(keyAction(key("r", { control: true, alt: true }))).toBeNull();
-    expect(keyAction({ ...key("r", control), type: "keyUp" })).toBeNull();
+    expect(keyAction(key("F11", { shift: true }))).toBeNull();
+    expect(keyAction(key("i", control))).toBeNull();
+    expect(keyAction(key("R", { control: true, shift: true, alt: true }))).toBeNull();
+    expect(keyAction({ ...key("R", controlShift), type: "keyUp" })).toBeNull();
   });
 });

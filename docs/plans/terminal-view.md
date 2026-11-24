@@ -186,7 +186,8 @@ Decided with the user after step 9, each step by an agent, reviewed by another:
 - [x] 12 Closing: the status `closing`, processes left found by scope or by `HEPHAISTOS_TERMINAL`, checked each second while one closes; 5 s then Kill, decided in the Core; `terminal close` names `terminal kill`.
   Found: the cgroup of a scope is its `ControlGroup` (`systemctl show`), as systemd calls its layout of cgroups no API; our server started in a Terminal carried its variable, so it starts without it; any session that ends with processes left was closing, also one ended by hand or a shell that exited leaving a `nohup` job (step 10a tells them apart); a CLI close is seen by the Daemon only at the next pass of the Watcher.
 - [ ] 13 One pane: the hooks refusing splits and new windows.
-- [ ] 14 The keys of the Desktop.
+- [x] 14 The keys of the Desktop.
+  Found: the Desktop has no menu (`Menu.setApplicationMenu(null)`, which also drops the accelerators of the default menu of Electron), so its keys are only those of `keyAction`; the waiting page named Ctrl+R, and names Ctrl+Shift+R now; letters match as before, by `letterOf`, the one typed in either case, else the one at the place of the key.
 - [ ] 15 `[gui.terminal]`, with the palette of GNOME Terminal.
 
 Each with tests; to test across them:
@@ -201,7 +202,7 @@ Checked in headless Chromium against a scratch Daemon (`.agents/scratch/terminal
 
 - `gui/package-lock.json` changes: the main checkout needs `uv run npm --prefix gui ci && uv run npm --prefix gui run fetch-electron` before a build.
 - The API: 0.39 if the file-view branch merges first, as it takes 0.38 too.
-- The keys: those of the Terminal View as commands of the keymap of the file-view branch; the keys of all branches checked together.
+- The keys: those of the Terminal View as commands of the keymap of the file-view branch; the keys of all branches checked together, and the keymap checked against the keys the Desktop keeps (step 14), which never reach the page.
 - macOS in CI, a branch of its own: it checks finding processes by `HEPHAISTOS_TERMINAL` there.
 - The State schema goes from 4 to 5 (`pid`, `program_pid`, `in_foreground`, `scoped`, `closed_at` and `still_running` in `state_terminals`, the status `closing`, and `closed` for `lost_because`): the database of the user needs `.agents/scratch/gui-verification/carry-over.py` from the main checkout before `hephaistos daemon restart`; if the file-view branch changes the schema too, the second to merge takes 6.
 - The roadmap (on master): this step done; Terminals on other Machines moved into "Other Machines and Sync".

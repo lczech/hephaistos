@@ -50,16 +50,21 @@ export interface Key {
   meta: boolean;
 }
 
-const PLAIN: Record<string, KeyAction> = { F5: "reload", F11: "fullScreen" };
+// One key for each command, in every View; Ctrl+R, F5 and Ctrl+Q go to the page, e.g. to the
+// reverse search of bash in a Terminal View.
+const PLAIN: Record<string, KeyAction> = { F11: "fullScreen" };
 const WITH_CONTROL: Record<string, KeyAction> = {
-  r: "reload",
   "=": "zoomIn",
-  "+": "zoomIn",
+  "+": "zoomIn", // where + needs no Shift, e.g. on a German keyboard or the number pad
   "-": "zoomOut",
   "0": "zoomReset",
-  q: "quit",
 };
-const WITH_CONTROL_SHIFT: Record<string, KeyAction> = { I: "devTools", "+": "zoomIn" };
+const WITH_CONTROL_SHIFT: Record<string, KeyAction> = {
+  R: "reload",
+  Q: "quit",
+  I: "devTools",
+  "+": "zoomIn", // where + takes Shift, e.g. on a US keyboard
+};
 
 /** What the window does for a key; all others go to the page, e.g. Ctrl+W to close a Panel. */
 export function keyAction(key: Key): KeyAction | null {

@@ -62,7 +62,7 @@ describe("the guard of the window", () => {
     const { contents, deps, event } = guarded();
     const input = { type: "keyDown", control: true, shift: false, alt: false, meta: false };
     const reload = event();
-    contents.emit("before-input-event", reload, { ...input, key: "r", code: "KeyR" });
+    contents.emit("before-input-event", reload, { ...input, shift: true, key: "R", code: "KeyR" });
     expect(reload.preventDefault).toHaveBeenCalled();
     expect(deps.act).toHaveBeenCalledWith("reload", contents);
     const close = event();

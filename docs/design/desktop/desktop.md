@@ -16,7 +16,8 @@ It follows a renewed token by watching its file.
 
 The page stays on the Server; other web pages open in the browser.
 The page gets no Node, and is refused permission requests, except two for the page of its own Server: writing to the clipboard, for copying, e.g. About in the Status View, and reading it, for Paste in the right-click menu of the Terminal View.
-The window keeps only reload, zoom, full screen, developer tools and quit as its keys; all others reach the page.
+The window keeps one key for each of its commands, the same in every View: reload Ctrl+Shift+R, quit Ctrl+Shift+Q, developer tools Ctrl+Shift+I, full screen F11, zoom Ctrl+= or Ctrl++ (with Shift where + needs it), Ctrl+- and Ctrl+0 (`src/rules.ts`).
+All others reach the page, Ctrl+R, F5 and Ctrl+Q too, e.g. for the reverse search of bash in a Terminal View; elsewhere they do nothing.
 It takes their letters as the page does ([keys](../gui/interaction.md#keys)): the one typed, or, where that is not Latin, the one at the place of the key.
 It has no title bar from the system: the GUI draws its own ([looks](../gui/looks.md#the-title-bar)), and Chromium the window buttons over its right end (Electron's `titleBarOverlay`, `src/titleBar.ts`).
 The buttons take the page's theme colour as it changes, their symbols light or dark against it.
