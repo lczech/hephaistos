@@ -155,9 +155,11 @@ In a worktree, they show their work with `scripts/worktree_gui.sh start`, run ou
 
 pytest tests the Core, with fake plugins standing in for real tools.
 `scripts/test_git_versions.sh` runs them with several git versions.
-No test reaches the files, services or desktop of the user: `guarded` in `tests/conftest.py` gives each a temporary HEPHAISTOS_HOME and home directory, a systemctl and loginctl that fail, no graphical session, no D-Bus of the user, temporary AppArmor files and git without the config of the user.
-It does so in a MonkeyPatch of its own, which no test reaches: pytest undoes it after the `monkeypatch` of the test, so a fixture that reaches more on purpose, as `systemd_keeper` reaches the real systemd, does so through the `monkeypatch` of the test, on top.
-After its setup and after it ran, whatever the outcome, a hook fails a test, naming the variable and its value, unless HOME, HEPHAISTOS_HOME, the XDG folders set, the database and the launcher entry the Core would use are in the temporary folder of pytest, and none is the real one.
+Tests never reach the files, services, desktop or Daemon of the user, nor other Machines, and end what they start in the teardown of their fixtures: `spawned` for processes, `reaped` for those they leave behind, `keeper` and `systemd_keeper` for Terminals and what is left of them.
+A fixture that reaches more on purpose, as `systemd_keeper` reaches the real systemd, does so through `monkeypatch`, which pytest undoes before the guards.
+The guards (`tests/conftest.py`, `tests/guards.py`) catch accidents, failing the test or the run; they are no sandbox, as an audit hook of Python can be bypassed, and are never loosened to let a test pass.
+They miss what a subprocess does but by its environment, writes through a file descriptor or `os.open` with `dir_fd`, a database attached in SQLite, tmux servers of the user under other names, and the Server of the real Daemon where its config sets `server.port = 0`, as its port is not known when the tests start.
+A process started with an environment of its own escapes them: build that environment on `os.environ`.
 Tests marked `tmux` run real tmux, each on a socket of its own, its server ended afterwards; `scripts/test_tmux_versions.sh` runs them with every tmux minor version since 3.2a, installed from conda-forge by micromamba.
 tmux needs its socket, which the Claude Code sandbox blocks: run them outside it.
 Hypothesis generates names, paths, arguments and values, and checks that they reach tmux and the program intact and come back so, with each tmux version.
