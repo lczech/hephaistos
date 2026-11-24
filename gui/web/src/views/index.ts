@@ -32,7 +32,7 @@ export interface ViewProps {
   endTyping: () => void;
   setTitle: (title: string) => void; // if not just the kind's name
   setTooltip?: (text: string | undefined) => void; // below the title in its tab's tooltip
-  close?: () => void; // closes what holds it, e.g. once its Terminal closed by Ctrl+D
+  close?: () => void; // closes what holds it, e.g. once the stream of its Terminal says it closed
 }
 
 type View = ComponentType<ViewProps>;

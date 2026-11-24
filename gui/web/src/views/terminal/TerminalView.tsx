@@ -8,6 +8,7 @@ import "@xterm/xterm/css/xterm.css";
 import { ClipboardPaste, Copy, ExternalLink, Skull, SquarePower, TextSelect } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { letterOf } from "../../../../desktop/src/letters";
+import type { Schemas } from "../../api/client";
 import { useTerminalActions, useTerminals } from "../../api/queries";
 import { type MenuPlace, useContextMenuTrigger } from "../../components/ContextMenu";
 import controls from "../../components/controls.module.css";
@@ -40,30 +41,38 @@ const STATES: Partial<Record<StreamState, string>> = {
   refused: "the token was refused; see `hephaistos daemon token`",
 };
 
-/** Why it shows nothing; then what is left of it, if anything, and a full stop. */
-const GONE: Record<Gone, string> = {
+/** Why it shows nothing; then what is left of it, if anything, and a full stop. One closing says
+ * what the Terminals View says of it (`closingText`). */
+const GONE: Record<Exclude<Gone, "closing">, string> = {
   closed: "This terminal is closed",
-  closing: "This terminal is closing",
   ended: "This terminal ended, its session closed",
   lost: "This terminal is lost: its session went, e.g. with a restart",
   screen: "Its program ended, and its last screen went with tmux",
 };
 
 /** The stream shown now, a new one for each attempt, e.g. once restored: how its program ended,
- * or why it shows nothing; and then when the session that went started (`started_at`), as the
- * Terminals said as it went, or first after, as a restore starts another; null until known. */
+ * or why it shows nothing, as the stream says; and its Terminal as the Terminals listed it as the
+ * attempt started (`listedAs`), or as they first came before it said why; null until then. */
 interface Run {
   attempt: number;
   ended: Ending | null;
   gone: Gone | null;
-  went: string | null;
+  listed: string | null;
 }
 
-/** A new stream, once its Terminal is there again: one only, however that came to be known. */
-function shownAgain(run: Run): Run {
-  return run.gone === null
-    ? run
-    : { attempt: run.attempt + 1, ended: null, gone: null, went: null };
+/** A new stream, which says what there is to show now: one only, however it came to be asked;
+ * `listed` is what the Terminals say of its Terminal as it is asked (`listedAs`). */
+function askedAgain(run: Run, listed: string | null): Run {
+  return run.gone === null ? run : { attempt: run.attempt + 1, ended: null, gone: null, listed };
+}
+
+/** What the Terminals say of a Terminal that tells whether its stream may say otherwise now:
+ * whether it is there, its status, and when its session started, as a restore starts another;
+ * null while they are not known. */
+function listedAs(listed: Schemas["TerminalJson"][] | undefined, id: string | undefined) {
+  if (listed === undefined) return null;
+  const terminal = listed.find((each) => each.id === id);
+  return terminal ? `${terminal.status} ${terminal.started_at}` : "gone";
 }
 
 /** A theme's value of a variable of `theme.css`, e.g. `--background`. */
@@ -213,8 +222,9 @@ function focused(terminal: Terminal): boolean {
 
 /**
  * A Terminal in a Panel, by its ID (`terminal?id=…`): xterm.js shows its stream, which takes its
- * keys. Closing the Panel only detaches; Ctrl+D in an ended one closes it and its Panel, as
- * attached from the CLI.
+ * keys. Closing the Panel only detaches; its Terminal closed, as its stream says, closes the
+ * Panel, e.g. by Ctrl+D in an ended one, which the stream of the Core takes as attached from the
+ * CLI.
  */
 export function TerminalView({ params, setTitle, setTooltip, close: closePanel }: ViewProps) {
   const id = typeof params.id === "string" ? params.id : undefined;
@@ -224,7 +234,9 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   useTitle(setTitle, terminal?.name);
   const box = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<StreamState>("connecting");
-  const [run, setRun] = useState<Run>({ attempt: 0, ended: null, gone: null, went: null });
+  const [run, setRun] = useState<Run>(() => {
+    return { attempt: 0, ended: null, gone: null, listed: listedAs(listed, id) };
+  });
   const { attempt, ended, gone } = run;
   const shown = useRef<{ terminal: Terminal; restyle: (applied: Look) => void } | null>(null);
   // What the look of xterm.js follows: the theme, the font of code, and [gui.terminal].
@@ -237,21 +249,16 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   const hovered = useRef<string | null>(null); // the link under the mouse, for the menu
   const showTitle = useEffectEvent((title: string) => setTooltip?.(title || undefined));
 
-  /** Closes its Terminal, or with `force` kills it, or what is left of it. With `onRunning`, only
-   * at its prompt: if the Core finds a program in it, it stays open, and `onRunning` gets what
-   * the Server says runs. What ignores SIGHUP keeps it closing, as the Core says. */
+  /** Closes its Terminal, or with `force` kills it, or what is left of it; its stream then says
+   * what became of it. With `onRunning`, only at its prompt: if the Core finds a program in it,
+   * it stays open, and `onRunning` gets what the Server says runs. */
   function close(
     terminalId: string,
-    {
-      force = false,
-      onClosed,
-      onRunning,
-    }: { force?: boolean; onClosed?: () => void; onRunning?: (running: string) => void } = {},
+    { force = false, onRunning }: { force?: boolean; onRunning?: (running: string) => void } = {},
   ) {
     actions.close.mutate(
       { id: terminalId, force, onlyAtPrompt: onRunning !== undefined },
       {
-        onSuccess: onClosed,
         onError: (error) => {
           const running = runningIn(error);
           if (running !== null && onRunning) onRunning(running);
@@ -263,27 +270,29 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
 
   function restore(terminalId: string) {
     actions.restore.mutate(terminalId, {
-      onSuccess: () => setRun(shownAgain),
+      onSuccess: () => setRun((was) => askedAgain(was, listedAs(listed, id))),
       onError: (error) => notify(`Could not restore it: ${error.message}`), // offered still
     });
   }
 
-  // Its stream went: the session that went, as the Terminals say now, or first once they do.
-  const goneNow = useEffectEvent((why: Gone) =>
-    setRun((was) => ({ ...was, gone: why, went: was.went ?? terminal?.started_at ?? null })),
-  );
-  if (gone !== null && run.went === null && terminal !== undefined)
-    setRun((was) => ({ ...was, went: terminal.started_at }));
-  // Open again in another session while it shows nothing, e.g. restored as the GUI opened, or from
-  // the Terminals View, the CLI or another GUI: shown again, as after its own Restore. Not while
-  // the Terminals say it is open in the session that went, not having followed yet.
-  const again = terminal?.status === "open" && terminal.started_at !== run.went;
-  if (gone !== null && run.went !== null && again) setRun(shownAgain);
-
-  // Ctrl+D, which the user typed: as `terminal attach` exits then, the Panel closes too.
-  const closeEnded = useEffectEvent((terminalId: string) =>
-    close(terminalId, { onClosed: closePanel }),
-  );
+  // Why it shows nothing, as its stream says: closed, which closes its Panel, as a terminal
+  // emulator closes a tab, or else it stays, saying so.
+  const goneNow = useEffectEvent((why: Gone) => {
+    setRun((was) => ({ ...was, gone: why }));
+    if (why === "closed") closePanel?.();
+  });
+  // Its Terminal changed in the Terminals since its stream was asked, e.g. restored as the GUI
+  // opened, from the Terminals View, the CLI or another GUI, killed, or closed: once it shows
+  // nothing, its stream is asked again, which says what there is, as after its own Restore; also
+  // where they changed before the stream said why, which it may have found before the change.
+  // Not known as it was asked, they count as they first come before it says why, else as
+  // changed. The Terminals only say when to ask.
+  const listedNow = listedAs(listed, id);
+  if (gone === null && run.listed === null && listedNow !== null) {
+    setRun((was) => ({ ...was, listed: was.listed ?? listedNow }));
+  } else if (gone !== null && listedNow !== null && listedNow !== run.listed) {
+    setRun((was) => askedAgain(was, listedNow));
+  }
 
   // The theme switched, the font of code, or [gui.terminal]: what follows the GUI is read from the
   // page, which shows it, as the App applied it in layout effects of the commit that changed
@@ -296,7 +305,6 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   useEffect(() => {
     const element = box.current;
     if (id === undefined || element === null || attempt < 0) return;
-    const shownEnded = { current: false };
     let streamState: StreamState = "connecting";
     const styled = lookNow(element);
     const terminal = new Terminal({
@@ -379,10 +387,7 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
       output: written,
       resized: (to) => terminal.resize(to.columns, to.rows),
       dropped: () => {}, // a Screen follows
-      ended: (ending) => {
-        shownEnded.current = true;
-        setRun((was) => ({ ...was, ended: ending }));
-      },
+      ended: (ending) => setRun((was) => ({ ...was, ended: ending })),
       // Lost: restored by the GUI as it opened, if the saved Layout held it (`restoring.ts`),
       // which the Terminals then tell; else it offers Restore.
       gone: (why) => goneNow(why),
@@ -398,8 +403,7 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
     };
     const encoder = new TextEncoder();
     const typed = terminal.onData((data) => {
-      if (shownEnded.current && data === "\x04") closeEnded(id);
-      else stream.keys(encoder.encode(data));
+      stream.keys(encoder.encode(data));
       wake();
     });
     const binary = terminal.onBinary((data) => {
@@ -437,15 +441,15 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
     };
   }, [id, attempt]);
 
-  // Its screen went with its session; the Core says what is still running in it, if anything.
-  const closing = terminal?.status === "closing" ? closingText(terminal) : null;
-  // Gone, and its row too, e.g. killed: closed, as the Server says of one without a row.
-  const why = gone !== null && listed !== undefined && terminal === undefined ? "closed" : gone;
   // Of one whose session went otherwise, with its tmux server or by itself, e.g. a shell that
   // exited leaving a job, what is left of it, e.g. python3, in the tone of the note.
   const left =
     terminal && killable(terminal) ? `; ${stillRunningText(terminal.still_running)}` : "";
-  const note = closing ?? (why ? `${GONE[why]}${left}.` : STATES[state]);
+  // Closing, its screen gone with its session: "closing…", then what is still running in it, as
+  // the Core says, until its stream says it closed, which closes its Panel.
+  let note = gone === null ? STATES[state] : null;
+  if (gone === "closing") note = terminal ? closingText(terminal) : "closing…";
+  else if (gone !== null) note = `${GONE[gone]}${left}.`;
   // What its bar offers, which shows only while there is any: Kill for what is left of it, else
   // Close while it is open.
   let action: ReactNode = null;
@@ -481,7 +485,7 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
       {(note || ended) && (
         <div className={styles.note} role="status">
           {note ?? (ended && `Its program ${endingText(ended)}; Ctrl+D closes it.`)}
-          {why === "lost" && id && (
+          {gone === "lost" && id && (
             <button type="button" className={controls.action} onClick={() => restore(id)}>
               Restore
             </button>
