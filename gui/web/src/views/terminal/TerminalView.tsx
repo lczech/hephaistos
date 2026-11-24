@@ -43,6 +43,8 @@ const STATES: Partial<Record<StreamState, string>> = {
 /** Why it shows nothing; then what is left of it, if anything, and a full stop. */
 const GONE: Record<Gone, string> = {
   closed: "This terminal is closed",
+  closing: "This terminal is closing",
+  ended: "This terminal ended, its session closed",
   lost: "This terminal is lost: its session went, e.g. with a restart",
   screen: "Its program ended, and its last screen went with tmux",
 };

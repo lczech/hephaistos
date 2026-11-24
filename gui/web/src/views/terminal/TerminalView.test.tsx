@@ -561,11 +561,11 @@ describe("the Terminal View", () => {
     await connecting();
     act(() => last().open());
     act(() => {
-      last().json({ gone: "closed" });
+      last().json({ gone: "ended" });
       last().drop(1000);
     });
     expect(
-      await screen.findByText("This terminal is closed; make is still running."),
+      await screen.findByText("This terminal ended, its session closed; make is still running."),
     ).toBeInTheDocument();
     const kill = await screen.findByRole("button", { name: "Kill" });
     expect(kill).toHaveAttribute(

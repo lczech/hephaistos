@@ -11,7 +11,9 @@ export type Size = Schemas["SizeJson"];
 export type ScreenSize = Schemas["ScreenJson"];
 export type Ending = Schemas["EndingJson"];
 export type Colours = Schemas["ColoursJson"];
-/** Why a Terminal shows nothing: closed, lost (to restore first), or its last screen gone. */
+/** Why a Terminal shows nothing, as the Core says: closed, nothing of it left; closing, closed
+ * while programs of it are left; ended, its session closed by itself while programs of it are
+ * left; lost (to restore first); or ended, its last screen gone. */
 export type Gone = Schemas["StreamGoneJson"]["gone"];
 export type StreamState = "connecting" | "live" | "reconnecting" | "refused" | "stopped";
 

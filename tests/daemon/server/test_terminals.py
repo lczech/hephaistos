@@ -251,6 +251,9 @@ def test_a_terminal_whose_program_ignores_sighup_is_closing(paths: Paths, tmp_pa
             assert (closing["status"], closing["still_running"]) == ("closing", [])
             assert closing["closed_at"] is not None
             assert woken == [True]
+            with connect(client, terminal["id"]) as socket:  # no screen to show, until gone
+                opened(socket, paths)
+                assert json.loads(received(socket)) == {"gone": "closing"}
             with pytest.MonkeyPatch.context() as unkillable:  # e.g. a process of root
                 unkillable.setattr(TmuxKeeper, "kill_leftovers", kill_nothing)
                 refused = client.post(f"/api/terminals/{terminal['id']}/kill")
@@ -263,6 +266,9 @@ def test_a_terminal_whose_program_ignores_sighup_is_closing(paths: Paths, tmp_pa
             assert client.post(f"/api/terminals/{terminal['id']}/kill").status_code == 204
             assert client.get(f"/api/terminals/{terminal['id']}").status_code == 404
             assert woken == [True, True]  # nothing left to look at
+            with connect(client, terminal["id"]) as socket:
+                opened(socket, paths)
+                assert json.loads(received(socket)) == {"gone": "closed"}
         finally:
             with contextlib.suppress(ProcessLookupError):
                 os.kill(found, signal.SIGKILL)
@@ -453,11 +459,11 @@ def test_a_stream_says_why_nothing_shows(
             assert closed.value.code == 1000
 
 
-def test_a_stream_of_one_that_closed_by_itself_says_it_is_closed(
+def test_a_stream_of_one_that_closed_by_itself_says_it_ended(
     client: TestClient, paths: Paths, keeper: TmuxKeeper, tmp_path: Path
 ) -> None:
-    """Its session killed by hand while a program of it ignores SIGHUP: what is left of it, the
-    Terminals name."""
+    """Its session killed by hand while a program of it ignores SIGHUP: ended, not closed, as
+    its row stays while what is left of it runs, which the Terminals name."""
     stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
     terminal = created(client, tmp_path, command=["python3", "-c", stubborn])
 
@@ -471,7 +477,7 @@ def test_a_stream_of_one_that_closed_by_itself_says_it_is_closed(
         tmux(keeper, "kill-session", "-t", f"={terminal['name']}")
         with connect(client, terminal["id"]) as socket:
             opened(socket, paths)
-            assert json.loads(received(socket)) == {"gone": "closed"}
+            assert json.loads(received(socket)) == {"gone": "ended"}
         listed = client.get("/api/terminals").json()
         assert [(t["status"], t["lost_because"], t["still_running"]) for t in listed] == [
             ("ended", "closed", ["python3"])
@@ -495,6 +501,18 @@ def test_a_stream_says_when_the_program_ends_and_when_the_terminal_closes(
         assert ended["ended"]["status"] == 3
         assert client.post(f"/api/terminals/{terminal['id']}/close").status_code == 204
         assert json.loads(until(socket, "gone")[-1]) == {"gone": "closed"}
+
+
+def test_a_stream_closes_an_ended_terminal_on_ctrl_d_then_says_it_is_closed(
+    client: TestClient, paths: Paths, tmp_path: Path
+) -> None:
+    terminal = created(client, tmp_path, command=["sh", "-c", "exit 3"])
+    with connect(client, terminal["id"]) as socket:
+        opened(socket, paths)
+        until(socket, "ended")
+        socket.send_bytes(b"\x04")
+        assert json.loads(until(socket, "gone")[-1]) == {"gone": "closed"}
+    assert client.get(f"/api/terminals/{terminal['id']}").status_code == 404
 
 
 def test_a_stream_ends_once_its_shell_exits(

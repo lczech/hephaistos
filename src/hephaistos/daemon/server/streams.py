@@ -171,9 +171,12 @@ class StreamEndedJson(TypedDict):
     ended: EndingJson
 
 
-#: Why a Terminal shows nothing: closed, or never there, or closed by itself with processes of
-#: it left, which the Terminals name; lost, until restored; ended with its last screen gone.
-Gone = Literal["closed", "lost", "screen"]
+#: Why a Terminal shows nothing, as the Core knows it: closed, by hephaistos or by itself, with
+#: nothing of it left, or never there; closing, closed by hephaistos while processes of it are
+#: left, which the Terminals name, until none is; ended, its session closed by itself while
+#: processes of it are left, its row kept until none is; lost, until restored; ended earlier,
+#: its last screen gone with its server.
+Gone = Literal["closed", "closing", "ended", "lost", "screen"]
 
 
 class StreamGoneJson(TypedDict):
@@ -421,10 +424,12 @@ def _find(paths: Paths, keeper: TmuxKeeper, terminal_id: uuid.UUID) -> Session |
         found = terminals.by_id(session, terminal_id)
     if found is None:
         return "closed"
+    if found.status is TerminalStatus.CLOSING:
+        return "closing"
     if found.status is TerminalStatus.LOST:
         return "lost"
     if found.lost_because is LostBecause.CLOSED:
-        return "closed"
+        return "ended"
     if found.session_gone:
         return "screen"
     listed = [item for item in keeper.sessions() if item.terminal_id == terminal_id]

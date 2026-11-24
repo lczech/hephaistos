@@ -2972,6 +2972,8 @@
             "gone": {
               "enum": [
                 "closed",
+                "closing",
+                "ended",
                 "lost",
                 "screen"
               ],
