@@ -16,29 +16,18 @@ import { escaped, listText } from "../../text";
 type Terminal = Schemas["TerminalJson"];
 
 /** What a Terminal does, as its row shows it: by its State, and for an open one, whether the
- * Core found it at its prompt. One that closed by itself while it ran, e.g. a shell that
- * exited leaving a job, has nothing that says how it ended: it counts as ended. */
+ * Core found it at its prompt. One whose ending the Core does not know (`ending_known`), e.g. a
+ * shell that exited leaving a job, has nothing that says how it ended: it counts as ended. */
 export type Status = "prompt" | "running" | "closing" | "ended" | "failed" | "signalled" | "lost";
 
 export function statusOf(terminal: Terminal): Status {
   if (terminal.status === "lost") return "lost";
   if (terminal.status === "closing") return "closing";
   if (terminal.status === "ended") {
-    if (terminal.exit_status === 0 || !endingKnown(terminal)) return "ended";
+    if (terminal.exit_status === 0 || !terminal.ending_known) return "ended";
     return terminal.exit_status === null ? "signalled" : "failed";
   }
   return terminal.at_prompt ? "prompt" : "running";
-}
-
-/** Whether an ended Terminal was seen ended, as the Core tells (`ending_known` in
- * src/hephaistos/core/state/terminals.py): not one whose session closed by itself while it
- * ran, which nothing says how it ended. */
-function endingKnown(terminal: Terminal): boolean {
-  return !(
-    terminal.lost_because === "closed" &&
-    terminal.exit_status === null &&
-    terminal.exit_signal === null
-  );
 }
 
 /** The icon of a status. */

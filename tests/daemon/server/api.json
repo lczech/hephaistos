@@ -3299,6 +3299,10 @@
               ],
               "title": "Ended At"
             },
+            "ending_known": {
+              "title": "Ending Known",
+              "type": "boolean"
+            },
             "exit_signal": {
               "anyOf": [
                 {
@@ -3410,6 +3414,7 @@
             "exit_status",
             "exit_signal",
             "ended_at",
+            "ending_known",
             "noticed_at",
             "lost_because",
             "closed_at",

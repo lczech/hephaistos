@@ -437,6 +437,7 @@ def test_a_stream_of_one_that_closed_by_itself_says_it_is_closed(
         assert [(t["status"], t["lost_because"], t["still_running"]) for t in listed] == [
             ("ended", "closed", ["python3"])
         ]
+        assert listed[0]["ending_known"] is False  # nothing says how it ended, as the Core knows
     finally:
         with contextlib.suppress(ProcessLookupError):
             os.kill(found, signal.SIGKILL)

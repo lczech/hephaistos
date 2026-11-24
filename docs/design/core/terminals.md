@@ -235,7 +235,7 @@ It keeps its name and row, its program and directory as last seen, and nothing o
 Once nothing is left, its row goes, as that of one closed; after a reboot nothing is, so it goes.
 
 One that closed otherwise in the same boot, e.g. a shell that exited while a job it started with `nohup` runs on, its session killed by hand, or Ctrl+D in an ended one attached from the CLI, is ended, its session gone, because `closed`, and its programs show at once (`still_running`), with no grace, as nothing ends them, and a kill is offered.
-An ended one keeps how it ended; an open one, e.g. a shell that exited or a session killed by hand, which tmux cannot tell apart once gone, has nothing that says how, and is said to have ended.
+An ended one keeps how it ended; an open one, e.g. a shell that exited or a session killed by hand, which tmux cannot tell apart once gone, has nothing that says how, and is said to have ended; the API says so by `ending_known`, false then.
 One ended by a signal that tmux before 3.3 does not name says no more then either.
 Once nothing of it is left, its row goes, as that of one closed.
 While any closes, or one whose session is gone has programs left, the Daemon looks at what is left of each every second, without a listing of the Keeper, as none has a session ([daemon](../daemon/daemon.md#running)); it writes only what changed, so that a GUI hears only of that.

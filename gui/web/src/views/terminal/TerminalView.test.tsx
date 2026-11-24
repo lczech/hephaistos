@@ -553,6 +553,7 @@ describe("the Terminal View", () => {
       program: "bash",
       exit_status: null,
       exit_signal: null,
+      ending_known: false,
       lost_because: "closed",
       still_running: ["make"],
       active_at: secondsAgo(1),

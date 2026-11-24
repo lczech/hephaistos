@@ -53,6 +53,7 @@ The Terminals View lists the Terminals of this Machine, the most recently active
 A family of its own, in green, beside the Views of this Machine.
 Its status filter is its `status` parameter: at its prompt, a program is running, closing, ended, ended with another status, ended by a signal, lost.
 An open Terminal is at its prompt as the Core last observed it (`at_prompt`): its shell in the foreground of its terminal; otherwise its program runs, e.g. vim, a shell started in it, or the command of a command Terminal.
+An ended one is ended, ended with another status, or ended by a signal, as the Core says how (`exit_status`, `exit_signal`); one whose ending the Core does not know (`ending_known`), e.g. a shell that exited leaving a job, is ended, as the GUI shows what the Core decides.
 Its bar makes a new Terminal, in the home directory.
 The menu of a row renames it, in a dialog that stays with why a name is refused; restores a lost one; and closes it only at its prompt, as the Core finds it right then: where a program runs, the Server refuses with 409, naming it, and a dialog asks with its message ("vim is running in api; closing ends it."), "Close terminal" closing it then.
 What ignores SIGHUP keeps it closing, as the Core says ([terminals](../core/terminals.md#observing)), with no timer of the GUI: "closing…" for `terminals.kill_after_seconds`, without actions, then the programs the Core names ("python3 is still running"), the row marked as a warning, and its menu offers only Kill; it goes once nothing of it is left, as live hints tell.

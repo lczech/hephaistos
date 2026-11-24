@@ -207,6 +207,9 @@ class TerminalJson(TypedDict):
     exit_status: int | None
     exit_signal: int | None
     ended_at: str | None
+    # Whether an ended one was seen ended, so that the Keeper said how: false for one whose
+    # session closed while it ran, e.g. a shell that exited, which nothing says how it ended.
+    ending_known: bool
     # When its session was found gone, and why (`reboot`, `server`, `closed`): while lost, or
     # ended with its last screen gone too; `closed` for one ended that closed by itself, e.g. a
     # shell that exited, with processes of it left.
@@ -303,6 +306,7 @@ def terminal_json(
         exit_status=state.exit_status,
         exit_signal=state.exit_signal,
         ended_at=None if state.ended_at is None else state.ended_at.isoformat(),
+        ending_known=state.ending_known,
         noticed_at=None if state.noticed_at is None else state.noticed_at.isoformat(),
         lost_because=None if state.lost_because is None else state.lost_because.value,
         closed_at=None if state.closed_at is None else state.closed_at.isoformat(),

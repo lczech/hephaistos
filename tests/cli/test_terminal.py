@@ -727,6 +727,7 @@ def test_show_says_when_and_why_a_session_went(
         json.loads("\n".join(ok("list", "--json"))), key=lambda item: item["name"] != "build"
     )
     assert (build_json["status"], build_json["exit_status"]) == ("ended", 3)
+    assert (build_json["ending_known"], api_json["ending_known"]) == (True, True)
     assert (build_json["lost_because"], api_json["lost_because"]) == ("server", "server")
     assert (api_json["status"], api_json["ended_at"]) == ("lost", None)
     assert build_json["noticed_at"] is not None
