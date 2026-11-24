@@ -167,11 +167,11 @@ def test_files_for() -> None:
         ('[gui.terminal]\nbackground_light = " #ffffff"\n', "background_light must be auto"),
         (
             '[gui.terminal]\npalette_light = "auto"\n',
-            'palette_light must be 16 colours #rrggbb apart by spaces, not "auto"',
+            'palette_light must be 16 colours #rrggbb separated by spaces, not "auto"',
         ),
         (
             f'[gui.terminal]\npalette_dark = "{" ".join(["#000000"] * 15)}"\n',
-            "palette_dark must be auto or 16 colours #rrggbb apart by spaces",
+            "palette_dark must be auto or 16 colours #rrggbb separated by spaces",
         ),
         (
             f'[gui.terminal]\npalette_dark = "{",".join(["#000000"] * 16)}"\n',

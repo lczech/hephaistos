@@ -88,7 +88,7 @@ class ChassisSetting(StrEnum):
 
 @dataclass(frozen=True)
 class AtLeast:
-    """A setting's limit: at least this, or else 0 if `or_zero`, for another behaviour, e.g. off."""
+    """A limit of a setting: at least this, or 0 if `or_zero`, for another behaviour, e.g. off."""
 
     value: float
     or_zero: bool = False
@@ -96,21 +96,21 @@ class AtLeast:
 
 @dataclass(frozen=True)
 class AtMost:
-    """A setting's limit: at most this."""
+    """A limit of a setting: at most this."""
 
     value: float
 
 
 @dataclass(frozen=True)
 class Above:
-    """A setting's limit: more than this."""
+    """A limit of a setting: more than this."""
 
     value: float
 
 
 @dataclass(frozen=True)
 class Matches:
-    """A text setting's limit: all of it matches `pattern`, which `what` says in words."""
+    """A limit of a text setting: all of it matches `pattern`, which `what` says in words."""
 
     pattern: re.Pattern[str]
     what: str
@@ -121,7 +121,7 @@ _COLOUR = "#[0-9a-fA-F]{6}"  # as tmux takes it too, to give programs
 COLOUR = Matches(re.compile(f"{_AUTO}|{_COLOUR}"), f"{_AUTO} or a colour #rrggbb")
 PALETTE_COLOURS = 16  # those of a terminal: 8, then each bright
 _PALETTE = rf"{_COLOUR}(?: +{_COLOUR}){{{PALETTE_COLOURS - 1}}}"
-PALETTE = Matches(re.compile(_PALETTE), f"{PALETTE_COLOURS} colours #rrggbb apart by spaces")
+PALETTE = Matches(re.compile(_PALETTE), f"{PALETTE_COLOURS} colours #rrggbb separated by spaces")
 PALETTE_OR_AUTO = Matches(re.compile(f"{_AUTO}|{_PALETTE}"), f"{_AUTO} or {PALETTE.what}")
 
 
@@ -406,7 +406,7 @@ def _check_matches(leaf: _Leaf, value: str, where: str) -> None:
 
 
 def _check_limits(leaf: _Leaf, value: float, where: str) -> None:
-    """Raises ConfigError if a number is outside the setting's limits."""
+    """Raises ConfigError if a number is outside the limits of the setting."""
     for limit in leaf.limits:
         if (
             isinstance(limit, AtLeast)
