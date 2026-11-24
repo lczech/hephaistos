@@ -321,6 +321,34 @@ def test_close_one_lost_meanwhile(
     assert stored(set_up) == {}  # not left as lost
 
 
+@pytest.mark.parametrize("boot", ["this", "an earlier one"])
+def test_close_a_lost_one_of_a_scope_systemd_does_not_answer_about(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, boot: str
+) -> None:
+    """E.g. closed over SSH, without a user manager: what is left of one lost in this boot is
+    unknown, so the close is refused, naming it and what to do; of one lost in an earlier boot,
+    nothing is left, so it closes."""
+    created = actions.create(set_up, proj, name="api")
+    lose_all(keeper, set_up)
+    boot_id = actions.observer.boot_id() if boot == "this" else "before"
+    with write_session(set_up) as written:
+        written.conn.execute(
+            "UPDATE state_terminals SET scoped = 1, boot_id = ? WHERE id = ?",
+            (boot_id, created.id.bytes),
+        )
+    if boot == "this":
+        with pytest.raises(KeeperError) as refused:
+            actions.close(set_up, "api", keeper=keeper)
+        assert str(refused.value) == (
+            "cannot tell what is left of terminal api, as the systemd user manager does not answer"
+            " here; close it where `systemctl --user` answers, e.g. from the GUI"
+        )
+        assert stored(set_up)["api"].status is TerminalStatus.LOST
+    else:
+        assert actions.close(set_up, "api", keeper=keeper).closing is None
+        assert stored(set_up) == {}
+
+
 def test_close_a_lost_one(set_up: Paths, keeper: TmuxKeeper, proj: Path) -> None:
     actions.create(set_up, proj, name="api")
     lose_all(keeper, set_up)
@@ -1407,8 +1435,9 @@ def test_a_scope_systemd_does_not_answer_about_keeps_its_terminal(
     assert before.status is TerminalStatus.CLOSING
     result = actions.observer.observe(set_up, keeper)
     assert result.error is not None
-    assert "cannot tell what is left of terminal" in result.error
-    with pytest.raises(KeeperError, match=r": systemctl failed$"):
+    assert result.error.startswith("cannot tell what is left of terminal stub, as")
+    failed = "cannot tell what is left of terminal stub, as systemctl failed; try again once"
+    with pytest.raises(KeeperError, match=f"^{failed}"):
         actions.observer.observe_closing(set_up, keeper)
     assert stored(set_up)["stub"] == before
     monkeypatch.undo()

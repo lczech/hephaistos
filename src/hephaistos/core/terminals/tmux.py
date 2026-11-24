@@ -28,6 +28,7 @@ from hephaistos.core import config
 from hephaistos.core.terminals.keeper import (
     TERMINAL_VARIABLE,
     KeeperError,
+    LeftUnknownError,
     Listing,
     NameTakenError,
     NoSuchSessionError,
@@ -923,20 +924,25 @@ class TmuxKeeper:
     def _in_scope(self, terminal_id: uuid.UUID, *, scoped: bool) -> tuple[str, list[int]] | None:
         """The scope of a Terminal that ran in one, and the processes in it, none once it is gone.
 
-        None for one that never did. Raises KeeperError where systemd cannot be asked here, e.g.
-        failing: what is left of it is unknown then, as a process in its scope may have removed
-        `TERMINAL_VARIABLE` from its environment.
+        None for one that never did. Raises LeftUnknownError where systemd cannot be asked here,
+        e.g. failing: what is left of it is unknown then, as a process in its scope may have
+        removed `TERMINAL_VARIABLE` from its environment.
         """
         if not scoped:
             return None
         unit = f"{TERMINAL_UNIT}-{terminal_id}.scope"
-        unknown = f"cannot tell what is left of terminal {terminal_id}, which ran in {unit}"
         if not self.scopes:
-            raise KeeperError(f"{unknown}: the systemd user manager does not answer here")
+            raise LeftUnknownError(
+                str(terminal_id),
+                "the systemd user manager does not answer here",
+                "close it where `systemctl --user` answers, e.g. from the GUI",
+            )
         try:
             cgroup = self.scopes.cgroup(unit)
         except scopes_module.UnansweredError:
-            raise KeeperError(f"{unknown}: systemctl failed") from None
+            raise LeftUnknownError(
+                str(terminal_id), "systemctl failed", "try again once `systemctl --user` answers"
+            ) from None
         return unit, [] if cgroup is None else scopes_module.processes(cgroup)
 
     def left(self, terminal_id: uuid.UUID, *, scoped: bool) -> list[str]:

@@ -32,6 +32,24 @@ class NoSuchSessionError(KeeperError):
     """No session has that name."""
 
 
+class LeftUnknownError(KeeperError):
+    """What is left of a Terminal cannot be told (`Keeper.left`), e.g. as systemd does not answer.
+
+    It says why, and what to do; the Keeper knows the Terminal by its ID, which `named` replaces
+    by its name, for users.
+    """
+
+    def __init__(self, terminal: str, why: str, remedy: str) -> None:
+        """Creates the error for the Terminal `terminal`, as shown: `why`, and `remedy`."""
+        super().__init__(f"cannot tell what is left of terminal {terminal}, as {why}; {remedy}")
+        self.why = why
+        self.remedy = remedy
+
+    def named(self, name: str) -> "LeftUnknownError":
+        """The same error, naming the Terminal by `name`."""
+        return LeftUnknownError(escaped(name), self.why, self.remedy)
+
+
 class ProgramRunningError(HephaistosError):
     """A Terminal asked to close only at its prompt runs a program, which closing would end.
 
@@ -274,8 +292,8 @@ class Keeper(Protocol):
 
         E.g. one that ignores SIGHUP, which outlives closing its session. Empty once none is.
         `scoped` says whether it ran in a scope of its own (`Session.scoped`). Never the process
-        asking, nor the Daemon, nor what they started. Raises KeeperError where what is left
-        cannot be told, e.g. as systemd does not answer about its scope: never empty then.
+        asking, nor the Daemon, nor what they started. Raises LeftUnknownError where what is
+        left cannot be told, e.g. as systemd does not answer about its scope: never empty then.
         """
         ...
 

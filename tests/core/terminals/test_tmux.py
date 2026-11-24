@@ -15,6 +15,7 @@ from hephaistos.core import config
 from hephaistos.core.terminals.keeper import (
     Ending,
     KeeperError,
+    LeftUnknownError,
     NameTakenError,
     NoSuchSessionError,
     ProgramRunningError,
@@ -1004,8 +1005,14 @@ def test_what_is_left_in_a_scope_systemd_cannot_be_asked_about(tmp_path: Path) -
     failing = Scopes("systemd-run", {}, systemctl="false")
     terminal = uuid.uuid4()
     for scopes, why in [
-        (None, "the systemd user manager does not answer here"),
-        (failing, "systemctl failed"),
+        (
+            None,
+            (
+                "the systemd user manager does not answer here; close it where"
+                " `systemctl --user` answers, e.g. from the GUI"
+            ),
+        ),
+        (failing, "systemctl failed; try again once `systemctl --user` answers"),
     ]:
         keeper = TmuxKeeper(
             binary="tmux",
@@ -1014,9 +1021,9 @@ def test_what_is_left_in_a_scope_systemd_cannot_be_asked_about(tmp_path: Path) -
             history=0,
             detect_scopes=lambda scopes=scopes: scopes,
         )
-        message = rf"^cannot tell what is left of terminal {terminal}, which ran in .*: {why}$"
-        with pytest.raises(KeeperError, match=message):
+        message = f"cannot tell what is left of terminal {terminal}, as {why}"
+        with pytest.raises(LeftUnknownError, match=f"^{re.escape(message)}$"):
             keeper.left(terminal, scoped=True)
-        with pytest.raises(KeeperError, match=message):
+        with pytest.raises(LeftUnknownError, match=f"^{re.escape(message)}$"):
             keeper.kill_left(terminal, scoped=True)
         assert keeper.left(terminal, scoped=False) == []

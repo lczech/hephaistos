@@ -23,6 +23,7 @@ from hephaistos.core.state.terminals import NAMES, TerminalState, TerminalStatus
 from hephaistos.core.terminals.keeper import (
     Keeper,
     KeeperError,
+    LeftUnknownError,
     NameTakenError,
     NoSuchSessionError,
     ProgramRunningError,
@@ -402,9 +403,12 @@ def _settled(keeper: Keeper, terminal: TerminalState, until: float, *, kill: boo
     With `kill`, it kills what it finds, each time, also what that started meanwhile. Returns
     the programs still running at the last look, none if none is.
     """
-    while left := keeper.left(terminal.id, scoped=terminal.scoped):
+    while left := observer.left_of(keeper, terminal):
         if kill:
-            keeper.kill_left(terminal.id, scoped=terminal.scoped)
+            try:
+                keeper.kill_left(terminal.id, scoped=terminal.scoped)
+            except LeftUnknownError as error:
+                raise error.named(terminal.name) from None
         if time.monotonic() >= until:
             return left
         time.sleep(POLL)
@@ -455,6 +459,7 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
     The row of one whose session is gone is removed, also of one whose session went meanwhile
     with its server, once nothing of it is left: what is, e.g. a program that ignored SIGHUP as
     its server ended, `force` kills first; otherwise it is closing, as since its session went.
+    Of one of an earlier boot, nothing is left, so nothing is looked for, e.g. in its scope.
     One that closed meanwhile counts as closed. With `only_at_prompt`, one open
     that is not at its prompt, as the Keeper finds it right before ending it, is refused with
     ProgramRunningError, which names what runs, and the Terminal: a command Terminal always is.
@@ -483,8 +488,12 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
             return Closed(found, closing)
         found = found_now  # gone meanwhile, with its server: it is forgotten as well
     # Nothing ends what is left of it, which ignored SIGHUP as its session went: no wait but
-    # for what `force` kills.
-    if left := _settled(keeper, found, time.monotonic() + (wait if force else 0), kill=force):
+    # for what `force` kills. Nothing is left of one of an earlier boot, so nothing is looked for.
+    if found.boot_id != observer.boot_id():
+        left = []
+    else:
+        left = _settled(keeper, found, time.monotonic() + (wait if force else 0), kill=force)
+    if left:
         with write_session(paths) as session:
             state.close_gone(session, found)
         _observed(paths, keeper)

@@ -11,7 +11,7 @@ from hephaistos.core import config
 from hephaistos.core.db.sessions import read_session, write_session
 from hephaistos.core.state import terminals as state
 from hephaistos.core.state.terminals import Changes, TerminalState, TerminalStatus
-from hephaistos.core.terminals.keeper import Keeper, KeeperError, Listing, Session
+from hephaistos.core.terminals.keeper import Keeper, KeeperError, LeftUnknownError, Listing, Session
 from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.paths import Paths
@@ -80,6 +80,14 @@ def _kill_after() -> timedelta:
     return timedelta(seconds=config.settings().terminals.kill_after_seconds)
 
 
+def left_of(keeper: Keeper, terminal: TerminalState) -> list[str]:
+    """What is left of `terminal` (`Keeper.left`); where that cannot be told, the error names it."""
+    try:
+        return keeper.left(terminal.id, scoped=terminal.scoped)
+    except LeftUnknownError as error:
+        raise error.named(terminal.name) from None
+
+
 def _left(
     keeper: Keeper, stored: list[TerminalState], listing: Listing, *, boot: str
 ) -> dict[uuid.UUID, list[str]]:
@@ -92,7 +100,7 @@ def _left(
     """
     listed = {session.terminal_id for session in listing.sessions} | listing.unreadable
     return {
-        terminal.id: keeper.left(terminal.id, scoped=terminal.scoped)
+        terminal.id: left_of(keeper, terminal)
         for terminal in stored
         if terminal.id not in listed
         and (
@@ -167,7 +175,7 @@ def observe_closing(paths: Paths, keeper: Keeper) -> bool:
         looked = [t for t in state.on_this_machine(session) if state.looked_at(t)]
     if not looked:
         return False
-    left = {t.id: keeper.left(t.id, scoped=t.scoped) for t in looked}
+    left = {t.id: left_of(keeper, t) for t in looked}
     found = state.Closing(left, _kill_after())
     if not any(state.closing_changes(t, found) for t in looked):
         return True  # each as stored, with programs left
