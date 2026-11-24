@@ -61,33 +61,30 @@ class Scopes:
     def stop_empty(self, pattern: str) -> list[str]:
         """Stops the active scopes named as `pattern` (a glob) that hold no process; their names.
 
-        Best effort: what fails is logged. A scope that is still starting, empty for a moment, is
-        spared.
+        One `systemctl show` lists the units in memory that match, as systemctl(1) expands a
+        pattern, so that no layout of the cgroups of systemd is assumed, which it calls no API of
+        it; each in a block of its own, the blocks separated by a blank line, as systemctl prints
+        them (systemd 255), the man page saying nothing of it. A scope holds none where its
+        `TasksCurrent`, which the pids controller counts, is 0 (`_empty`). Best effort: what fails
+        is logged. A scope that is still starting, empty for a moment, is spared.
         """
-        manager = _manager_cgroup(self.systemctl)
-        if manager is None:
-            return []
-        # The slices of the manager, e.g. app.slice, where systemd-run puts a scope.
-        empty = [
-            events.parent.name
-            for events in (CGROUPS / manager.lstrip("/")).glob(f"*/{pattern}/cgroup.events")
-            if "populated 0" in _read(events).splitlines()
-        ]
-        if not empty:
-            return []
-        shown = _systemctl(self.systemctl, "show", "--property=Id,ActiveState", "--", *empty)
+        shown = _systemctl(
+            self.systemctl,
+            "show",
+            "--property=Id,ActiveState,TasksCurrent,ControlGroup",
+            "--",
+            pattern,
+        )
         if shown is None:
             return []
-        units = [block for block in shown.split("\n\n") if block.strip()]
-        stopped = [
-            unit
-            for block in units
-            for unit in [_property(block, "Id")]
-            if unit in empty and _property(block, "ActiveState") == "active"
+        empty = [
+            _property(block, "Id")
+            for block in shown.split("\n\n")
+            if block.strip() and _property(block, "ActiveState") == "active" and _empty(block)
         ]
-        if stopped and _systemctl(self.systemctl, "stop", "--", *stopped) is not None:
-            log.info("stopped empty scopes: %s", " ".join(stopped))
-            return stopped
+        if empty and _systemctl(self.systemctl, "stop", "--", *empty) is not None:
+            log.info("stopped empty scopes: %s", " ".join(empty))
+            return empty
         return []
 
     def cgroup(self, unit: str) -> Path | None:
@@ -143,19 +140,27 @@ def _systemctl(systemctl: str, *args: str) -> str | None:
     return result.stdout
 
 
-def _manager_cgroup(systemctl: str) -> str | None:
-    """The cgroup of the user manager, e.g. `/user.slice/user-1000.slice/user@1000.service`."""
-    shown = _systemctl(systemctl, "show", "--property=ControlGroup", "--value")
-    if shown is None:
-        return None
-    return shown.strip() or None
-
-
 def _property(block: str, name: str) -> str:
     """The value of a property in what `systemctl show` prints for one unit."""
     return next(
         (line.partition("=")[2] for line in block.splitlines() if line.startswith(f"{name}=")), ""
     )
+
+
+def _empty(block: str) -> bool:
+    """Whether the unit `systemctl show` printed in `block` holds no process.
+
+    By `TasksCurrent`; where systemd counts none (`[not set]`), as the pids controller is not
+    enabled for the unit, by `populated 0` in the `cgroup.events` of its `ControlGroup`, as
+    cgroup v2 documents it. Not where it has neither, e.g. as it has no cgroup.
+    """
+    tasks = _property(block, "TasksCurrent")
+    if tasks.isdecimal():
+        return int(tasks) == 0
+    path = _property(block, "ControlGroup")
+    if not path:
+        return False
+    return "populated 0" in _read(CGROUPS / path.lstrip("/") / "cgroup.events").splitlines()
 
 
 def _read(path: Path) -> str:

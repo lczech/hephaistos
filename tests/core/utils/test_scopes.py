@@ -1,10 +1,14 @@
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
 
+from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils import scopes
+from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.scopes import Scopes
+from support import eventually
 
 
 def test_environment_plain_and_escaped() -> None:
@@ -70,58 +74,107 @@ def test_the_managers_environment(
     )
 
 
-#: A user manager in /m, whose scopes named `*starting*` still start; it logs what it is asked.
+#: A user manager that shows the units of the file `$0.units` for any pattern, in the blocks of
+#: `systemctl show`, each property on a line, its properties not in the order asked; it logs what
+#: it is asked.
 FAKE_SYSTEMCTL = """#!/bin/sh
 shift  # --user
 echo "$*" >> "$0.log"
-case "$1 $2" in
-"show --property=ControlGroup") echo /m ;;
-"show --property=Id,ActiveState")
-    shift 3
-    for unit; do
-        case "$unit" in *starting*) state=activating ;; *) state=active ;; esac
-        printf 'Id=%s\\nActiveState=%s\\n\\n' "$unit" "$state"
-    done ;;
-esac
+case "$1" in show) cat "$0.units" ;; esac
 """
 
 
-def fake_manager(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **scopes_found: int) -> Path:
-    """A fake systemctl, and cgroups of scopes in app.slice, each with whether it is populated."""
+def fake_manager(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *units: str) -> Path:
+    """A fake systemctl, showing `units`, each `Id ActiveState TasksCurrent [populated]`, a
+    `TasksCurrent` of `-` shown as systemd shows none counted (`[not set]`); one given whether
+    its cgroup is populated has one, in /m/app.slice, as systemd would lay it out (which
+    `stop_empty` must not assume)."""
     monkeypatch.setattr(scopes, "CGROUPS", tmp_path / "cgroup")
-    for name, populated in scopes_found.items():
-        unit = tmp_path / "cgroup" / "m" / "app.slice" / f"{name.replace('_', '-')}.scope"
-        unit.mkdir(parents=True)
-        (unit / "cgroup.events").write_text(f"populated {populated}\nfrozen 0\n")
+    blocks: list[str] = []
+    for unit in units:
+        name, state, tasks, *populated = unit.split()
+        counted = "[not set]" if tasks == "-" else tasks
+        lines = [f"TasksCurrent={counted}", f"Id={name}", f"ActiveState={state}"]
+        if populated:
+            cgroup = tmp_path / "cgroup" / "m" / "app.slice" / name
+            cgroup.mkdir(parents=True)
+            (cgroup / "cgroup.events").write_text(f"populated {populated[0]}\nfrozen 0\n")
+            lines.insert(0, f"ControlGroup=/m/app.slice/{name}")
+        blocks.append("\n".join(lines) + "\n")
     systemctl = tmp_path / "systemctl"
     systemctl.write_text(FAKE_SYSTEMCTL)
     systemctl.chmod(0o755)
+    Path(f"{systemctl}.units").write_text("\n".join(blocks))
     return systemctl
 
 
 def test_stop_empty_stops_only_empty_active_scopes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    systemctl = fake_manager(tmp_path, monkeypatch, ours_a=0, ours_b=1, ours_starting=0, other_c=0)
+    """By `TasksCurrent`; where systemd counts none, by the `cgroup.events` of the unit."""
+    systemctl = fake_manager(
+        tmp_path,
+        monkeypatch,
+        "ours-a.scope active 0",
+        "ours-b.scope active 2",
+        "ours-starting.scope activating 0",  # still starting: empty for a moment
+        "ours-uncounted.scope active - 0",
+        "ours-uncounted-busy.scope active - 1",
+        "ours-nothing.scope active -",  # neither: never taken for empty
+    )
     found = Scopes("systemd-run", {}, str(systemctl))
-    assert found.stop_empty("ours-*.scope") == ["ours-a.scope"]
-    asked = Path(f"{systemctl}.log").read_text().splitlines()
-    assert asked[-1] == "stop -- ours-a.scope"
+    assert found.stop_empty("ours-*.scope") == ["ours-a.scope", "ours-uncounted.scope"]
+    assert Path(f"{systemctl}.log").read_text().splitlines() == [
+        "show --property=Id,ActiveState,TasksCurrent,ControlGroup -- ours-*.scope",
+        "stop -- ours-a.scope ours-uncounted.scope",
+    ]
 
 
 def test_stop_empty_asks_no_more_where_none_is_empty(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    systemctl = fake_manager(tmp_path, monkeypatch, ours_b=1, other_c=0)
+    systemctl = fake_manager(tmp_path, monkeypatch, "ours-b.scope active 1")
     assert Scopes("systemd-run", {}, str(systemctl)).stop_empty("ours-*.scope") == []
-    assert Path(f"{systemctl}.log").read_text().splitlines() == [
-        "show --property=ControlGroup --value"
-    ]
+    assert len(Path(f"{systemctl}.log").read_text().splitlines()) == 1  # the show alone
+
+
+def test_stop_empty_where_none_matches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """systemctl prints nothing then, and succeeds."""
+    systemctl = fake_manager(tmp_path, monkeypatch)
+    assert Scopes("systemd-run", {}, str(systemctl)).stop_empty("ours-*.scope") == []
 
 
 def test_stop_empty_where_systemctl_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    fake_manager(tmp_path, monkeypatch, ours_a=0)
+    fake_manager(tmp_path, monkeypatch, "ours-a.scope active 0")
     assert Scopes("systemd-run", {}, "/nonexistent/systemctl").stop_empty("ours-*.scope") == []
+
+
+@pytest.mark.tmux  # its fixture ends a tmux server
+def test_stop_empty_spares_a_scope_in_use_with_systemd(
+    systemd_keeper: TmuxKeeper, reaped: list[int]
+) -> None:
+    """As the real user manager shows it: its process counted, and the scope left running."""
+    found = systemd_keeper.scopes
+    assert found is not None
+    unit = f"hephaistos-test-{new_id()}"
+    command = found.command(["sleep", "600"], unit=unit, description="a test of stop_empty")
+    started = subprocess.Popen(command, env=found.environment)  # becomes sleep, in its scope
+    reaped.append(started.pid)
+
+    def active() -> bool:
+        shown = subprocess.run(
+            ["systemctl", "--user", "is-active", "--", f"{unit}.scope"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return shown.stdout.strip() == "active"
+
+    eventually(active)
+    assert found.stop_empty("hephaistos-test-*.scope") == []
+    assert active()
+    started.kill()
+    started.wait()
 
 
 #: A user manager whose units run in /m/app.slice, but `gone.scope`, which has no cgroup, and

@@ -1,4 +1,3 @@
-import contextlib
 import dataclasses
 import logging
 import os
@@ -6,7 +5,7 @@ import signal
 import subprocess
 import sys
 import uuid
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -914,16 +913,6 @@ def test_a_shell_ended_by_a_signal_stays(set_up: Paths, keeper: TmuxKeeper, proj
 
 #: A program that ignores SIGHUP, as closing sends, then sleeps `$1` seconds.
 STUBBORN = "import signal, sys, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep({})"
-
-
-@pytest.fixture
-def reaped() -> Iterator[list[int]]:
-    """The processes a test leaves behind, killed by their IDs once it ended, whatever it did."""
-    pids: list[int] = []
-    yield pids
-    for pid in pids:
-        with contextlib.suppress(ProcessLookupError):
-            os.kill(pid, signal.SIGKILL)
 
 
 def kill_after(seconds: float) -> None:

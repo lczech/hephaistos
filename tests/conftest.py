@@ -1,5 +1,7 @@
+import contextlib
 import functools
 import os
+import signal
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -107,6 +109,16 @@ def kill_server(keeper: TmuxKeeper) -> None:
         [keeper.binary, "-L", keeper.socket, "kill-server"], capture_output=True, check=False
     )
     keeper.socket_path.unlink(missing_ok=True)
+
+
+@pytest.fixture
+def reaped() -> Iterator[list[int]]:
+    """The processes a test leaves behind, killed by their IDs once it ended, whatever it did."""
+    pids: list[int] = []
+    yield pids
+    for pid in pids:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
 
 
 @pytest.fixture
