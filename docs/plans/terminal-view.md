@@ -61,7 +61,7 @@ This step only keeps them possible: a Terminal View is addressed by the ID of it
   The close goes over the stream of the View, so that the Server ends its own client first, and the Core decides, right before ending the session, from the same listing: at its prompt, and no other client.
   Closing the window or the GUI closes nothing.
   The question before closing is the one of the file-view branch, for unsaved work (`layout/tabs.ts`, `CloseDialog.tsx`), made general for any View, so step 21 waits for that branch to merge.
-- The rows of the Terminals View close a Terminal without a Panel, by their action; the bar of the Terminal View has no Close while its Terminal is open, and shows only while it has a button, e.g. Kill or Restore.
+- The rows of the Terminals View close a Terminal without a Panel, by their action; the bar of the Terminal View has no Close while its Terminal is open, and shows only while it has a button, i.e. Kill; Restore is in the note of the View, not the bar.
 - A Terminal closed elsewhere, e.g. by the CLI, the Terminals View or another GUI, closes its Panel too; one ended with programs left keeps it, with what is left and Kill.
 - Closing asks first when a program runs: the Core checks right before closing whether the process of the Terminal is in the foreground of its terminal, and refuses with the name of the program otherwise; the GUI then asks, and `terminal close` asks when run in a terminal.
   tmux ends the session at once, while processes that ignore SIGHUP run on: the Terminal stays, `closing`, while any process of it is left, found by its systemd scope, else by `HEPHAISTOS_TERMINAL` in their environment; the Daemon checks each second while one closes.
