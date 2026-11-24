@@ -12,10 +12,9 @@ Planned and built on the branch `terminal-view`, in [its plan](../plans/terminal
 - Find in Terminals: see [Views](views.md#find).
 - Restarting an ended command Terminal: its command again, in its directory, with its name (user, 2026-11-13: later, as an action of the View, maybe also `terminal restart`).
 - Hints for attention on the tab of a Terminal View, decided once for all of them, with [Agents](agents.md) (2026-11-20): the bell; progress bars of programs (OSC 9;4, `@xterm/addon-progress`); the status a program reports (OSC 7501, `@xterm/addon-program-status`).
+  Also a marker on the tab of a Terminal whose program finished while its tab was not shown, gone once it is shown again (user, 2026-11-24), as VS Code, Konsole and tmux (`monitor-activity`, `monitor-bell`) have, to confirm; control mode can report a changed value, e.g. the running command, by itself (`refresh-client -B`, to confirm), so it needs no polling. To design with the decorations of tabs of the file-view branch.
 - Programs reading the clipboard (OSC 52): refused for now, as anything printed in a Terminal could read it; maybe later by asking each time, as kitty does (2026-11-20).
-- The paths of files dropped from outside onto a Terminal View in the Desktop (2026-11-23): Chromium may give such a drop only as `Files`, without `text/uri-list`, and Electron gives their paths by `webUtils.getPathForFile`, from a preload script, which the Desktop has none of, by design.
-  A local path means nothing to a Terminal on another Machine, where a drop would upload the file instead.
-  Still to try by hand: a drop from Nautilus.
+- A file dropped onto a Terminal View on another Machine: a local path means nothing there, so a drop would upload the file instead (2026-11-23; the paths of local drops in the Desktop are in the plan of the Terminal View).
 - The command history of each Terminal, so that Up in a restored Terminal shows its own commands (user, 2026-11-20): e.g. `HISTFILE` per Terminal, appended at each command; it depends on the shell, and is best decided with the history kept across reboots, below.
 
 ## From xterm.js

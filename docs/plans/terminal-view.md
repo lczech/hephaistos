@@ -22,6 +22,7 @@ This step only keeps them possible: a Terminal View is addressed by the ID of it
   Others build the same parts: a process holding the pty and a screen to repaint from (Orca: a daemon with a headless xterm.js; VS Code: the pty host), a transport, flow control, xterm.js; here, tmux is the process holding the pty.
 - The Core gets a stream that knows nothing of tmux, behind the Keeper: a first screen, then output bytes, ended or lost; and from the View, keys and sizes.
   Only the tmux modules (`core/terminals/tmux.py`, `tmux_stream.py`) speak tmux, so that another Keeper (herdr-core, shpool, one of our own) gives the same stream.
+- The first screen comes within a deadline of 10 s, and 100 µs for each line of the history limit, five times the 18 µs a line measured here (1M lines in about 18 s with tmux 3.4).
 - The first screen is the history and the screen of the pane from `capture-pane`, up to the history limit of the pane (`#{history_limit}`: `terminals.history` when it was made, and from tmux 3.7 once it changes); the Screen says that limit, and xterm.js keeps as many lines, and a tenth more, as tmux drops a tenth of a full history at once.
   It is how tmux renders them, as iTerm2 repaints too; what comes after is the raw output.
   One line of commands gives it all, so that no output falls between its parts: the state of the pane (cursor, scroll region, modes such as application keys and the mouse), the history, the screen, the main screen saved below the alternate one, and the input tmux holds of a sequence not yet complete (`capture-pane -P`).
@@ -54,24 +55,37 @@ This step only keeps them possible: a Terminal View is addressed by the ID of it
 
 ### Lifecycle
 
-- Closing the Panel of a Terminal View detaches, always: the Terminal keeps running, its output too.
-- "Close terminal" (in the bar of the Terminal View and on the rows of the Terminals View) closes it as a tab of a terminal emulator does (SIGHUP, `terminal close`).
-  It asks first when a program runs: the Core checks right before closing whether the process of the Terminal is in the foreground of its terminal, and refuses with the name of the program otherwise; the GUI then asks, and `terminal close` asks when run in a terminal.
+- Closing the Panel of a Terminal View closes its Terminal, as the tab of a terminal emulator does (SIGHUP, `terminal close`), as VS Code and Orca do (decided with the user, 2026-11-24, step 21).
+  When a program runs, it asks first: keep it running, which only detaches, close it, or cancel; Orca asks "Stop the running command?" too, without keeping it.
+  When another client shows the Terminal, e.g. another GUI or `terminal attach`, it only detaches: the Terminal closes as its last client goes; tmux counts control clients among those attached (`#{session_attached}`, tmux 3.4).
+  The close goes over the stream of the View, so that the Server ends its own client first, and the Core decides, right before ending the session, from the same listing: at its prompt, and no other client.
+  Closing the window or the GUI closes nothing.
+  The question before closing is the one of the file-view branch, for unsaved work (`layout/tabs.ts`, `CloseDialog.tsx`), made general for any View, so step 21 waits for that branch to merge.
+- The rows of the Terminals View close a Terminal without a Panel, by their action; the bar of the Terminal View has no Close while its Terminal is open, and shows only while it has a button, e.g. Kill or Restore.
+- A Terminal closed elsewhere, e.g. by the CLI, the Terminals View or another GUI, closes its Panel too; one ended with programs left keeps it, with what is left and Kill.
+- Closing asks first when a program runs: the Core checks right before closing whether the process of the Terminal is in the foreground of its terminal, and refuses with the name of the program otherwise; the GUI then asks, and `terminal close` asks when run in a terminal.
   tmux ends the session at once, while processes that ignore SIGHUP run on: the Terminal stays, `closing`, while any process of it is left, found by its systemd scope, else by `HEPHAISTOS_TERMINAL` in their environment; the Daemon checks each second while one closes.
   For 5 s it says "closing…"; after that, the programs still running ("python3 is still running") and "Kill" (SIGKILL, `terminal kill`); nothing is killed without it.
 - Ctrl+D in an ended Terminal closes it, as attached from the CLI: control mode runs no key bindings, so the View does it; its Panel closes too, as `terminal attach` exits.
-- A Terminal has one pane: hooks of our tmux (`after-split-window`, `after-new-window`) close panes and windows made in it, by keys, the prompt of tmux or its CLI alike, with a message; the code that copes with several panes stays, for sessions made by hand.
+- A Terminal has one pane, as far as keys go: our tmux server binds the keys that split or make windows (`"`, `%`, `c`) to a message instead; the prompt of tmux and its CLI can still split, and the code that copes with several panes stays (decided with the user after step 13 was reverted).
 - A lost Terminal is restored as a new login shell, its earlier output gone, in its last current directory; where that is gone, in the nearest of its parents that exists, else in the home directory.
   Opening the GUI restores the lost Terminals of the Terminal Views in its Layout, and only those; the Terminals View restores one by its action.
+  While processes of a lost Terminal are left, e.g. a program that ignored SIGHUP as its tmux server crashed, restoring is refused: "make is still running; kill it first, or open a new terminal", as systemd refuses a second scope of the same name, and the new shell would end at once.
 - Lost Terminals, and ended ones whose last screen went, are forgotten `terminals.forget_after_days` (30) after they were found gone, when the Daemon starts and every 24 h after, as a Machine may run for longer than that.
   A Terminal View of a forgotten one says it is gone, with Close.
 - A Terminal opened again in the same GUI focuses its Panel; another GUI, e.g. the phone, attaches a client of its own.
 - When the connection drops, e.g. the Daemon restarts or the laptop sleeps, the View says "reconnecting…", connects again by itself, and repaints; at once when the page is shown or gains focus, or the network comes back.
+  A connection that stalls without closing, e.g. half open after a sleep, is found as the live connection finds it: a heartbeat from the Server every 10 s, and the View drops it after 25 s without any message; connecting has a deadline too.
+  Orca's web client probes only after silence, and only while the page is visible, which costs less: a candidate where CPU matters.
+  The Server finds dead clients by the pings of WebSocket, which uvicorn sends (`ws_ping_interval`) and browsers answer by themselves.
+- The Daemon finds a close by the CLI at its next pass, which a GUI gaining focus asks for, or when the live connection, which looks at the database each second while a GUI is connected, finds the Terminals changed.
+- One Terminal that cannot be observed, e.g. its scope unknown as systemd does not answer, its session not adopted, its directory unreadable, keeps its row as it was, and the others go on; a failure of the Clones leaves the Terminals observed ([robustness](../ideas/robustness.md)).
+- A CLI that cannot reach the systemd user manager, e.g. in some `sudo` or container shells, cannot close a Terminal that ran in a scope, and says so.
 
 ### The Terminals View
 
 - A list as the others: name, status, current directory, program, last active; the most recently active first; a filter by status; ended and lost rows dimmed.
-- A row opens its Terminal View.
+- A row opens its Terminal View, so it shows no chevron, which in lists means a row that expands.
 - Actions on rows: rename, close (then kill), restore a lost one.
 - Its bar: "New terminal", in the home directory.
 - "Terminal here" opens a new Terminal at a Checkout, and at a folder in the Explorer.
@@ -94,13 +108,15 @@ As in GNOME Terminal and Zed, and the terminal panels of VS Code and JetBrains:
 - Ctrl+click opens links, plain URLs and those programs mark (OSC 8), in the browser of the user from the Desktop, in a new tab from a browser.
 - Programs may write to the clipboard (OSC 52), e.g. vim over SSH, but never read it: anything printed in a Terminal could read it otherwise; only from the focused Terminal View.
 - Paste in the menu reads the clipboard; the Desktop allows `clipboard-read` for the page of its own Server.
-- A file dropped onto a Terminal pastes its path, quoted, from `text/uri-list`; paths from Chromium, which may give only the files, and uploads to other Machines are an idea for later.
+- A file dropped onto a Terminal pastes its path, quoted, from `text/uri-list`; where Chromium gives only the files, as from Nautilus in the Desktop, the Desktop gives their paths by Electron's `webUtils.getPathForFile`.
+  It does so by a preload script, one object on the page (`window.hephaistosDesktop`, by `contextBridge`) holding named functions only, each added with the feature that needs it, never Node or raw IPC, the window still sandboxed; a browser has none, and the page asks whether it is there.
+  Uploads to other Machines are an idea for later.
 - The title a program sets (OSC 0 and 2) shows in the tooltip of the tab, below the name of the Terminal, which the tab keeps.
 
 ### Looks
 
 - Settings in `[gui.terminal]`: `size`, `font`, `font_weight`, `font_weight_bold`, `line_height`, `letter_spacing`, `cursor`, `cursor_blink`, `palette_light`, `palette_dark`, `foreground`, `background`, `cursor_colour`, `selection`, `bold_is_bright`, `minimum_contrast`; those of GNOME Terminal, as xterm.js takes them.
-  The size and font of code by default; the palette of GNOME Terminal for both themes; text, background, cursor and selection from the theme of the GUI unless set; `minimum_contrast` 1, colours as they are.
+  The size and font of code by default, the line as high as the text (1.0), as GNOME Terminal and xterm.js; the cursor does not blink unless set, as in xterm.js and VS Code, as xterm.js would blink it forever, redrawing; the palette of GNOME Terminal for both themes; text, background, cursor and selection from the theme of the GUI unless set; `minimum_contrast` 1, colours as they are.
   The colours follow when the theme switches.
 - The App applies the look, its CSS variables and colour scheme, in layout effects (`useLook`, `useTheme`), which React runs before any passive effect: so the Terminal View reads the colours and font in a plain effect, as the page shows them, with no frame to wait for.
 - xterm.js 6 with `@xterm/addon-fit`, `@xterm/addon-webgl` (its own DOM renderer as fallback), `@xterm/addon-unicode11`, `@xterm/addon-web-links` and `@xterm/addon-clipboard`.
@@ -186,11 +202,21 @@ Decided with the user after step 9, each step by an agent, reviewed by another:
 - [x] 12 Closing: the status `closing`, processes left found by scope or by `HEPHAISTOS_TERMINAL`, checked each second while one closes; 5 s then Kill, decided in the Core; `terminal close` names `terminal kill`.
   Found: the cgroup of a scope is its `ControlGroup` (`systemctl show`), as systemd calls its layout of cgroups no API; our server started in a Terminal carried its variable, so it starts without it; any session that ends with processes left was closing, also one ended by hand or a shell that exited leaving a `nohup` job (step 10a tells them apart); a CLI close is seen by the Daemon only at the next pass of the Watcher.
 - [ ] 13 One pane: the hooks refusing splits and new windows.
-  Reverted: on tmux 3.8 the hook of a split with `-W` ran after its pane had closed, so `kill-pane` ended the Terminal or another; on every version the program was resized to half its width and back, which can erase output; tmux has no hook before a split and no option against it; to decide with the user.
+  Reverted: on tmux 3.8 the hook of a split with `-W` ran after its pane had closed, so `kill-pane` ended the Terminal or another; on every version the program was resized to half its width and back, which can erase output; tmux has no hook before a split and no option against it; step 23 binds the keys instead.
 - [x] 14 The keys of the Desktop.
   Found: the Desktop has no menu (`Menu.setApplicationMenu(null)`, which also drops the accelerators of the default menu of Electron), so its keys are only those of `keyAction`; the waiting page named Ctrl+R, and names Ctrl+Shift+R now; letters match as before, by `letterOf`, the one typed in either case, else the one at the place of the key.
 - [x] 15 `[gui.terminal]`, with the palette of GNOME Terminal.
-  Found: xterm.js draws bold text in bright colours by default, GNOME Terminal not, so `bold_is_bright` is false; xterm.js refuses a line height below 1, clamps the contrast to 1 to 21, takes weights from 1 to 1000 and rounds the spacing of letters to pixels, and shows an opaque selection at 0.3 opacity; a palette is one text of 16 colours, so the API and the variables stay as they were; `auto` and 0 take the look of code or of the GUI, as `palette_dark` that of light mode; the cursor blinks, as GNOME Terminal follows the system, which blinks it by default.
+  Found: xterm.js draws bold text in bright colours by default, GNOME Terminal not, so `bold_is_bright` is false; xterm.js refuses a line height below 1, clamps the contrast to 1 to 21, takes weights from 1 to 1000 and rounds the spacing of letters to pixels, and shows an opaque selection at 0.3 opacity; a palette is one text of 16 colours, so the API and the variables stay as they were; `auto` and 0 take the look of code or of the GUI, as `palette_dark` that of light mode.
+
+Decided with the user on 2026-11-24, after trying the Desktop (paste, Ctrl+R and the look work; dropping from Nautilus gives no paths):
+- [ ] 16 The Terminal View, as tried: no chevron in the Terminals View; the focus in the terminal once its tab opens or is clicked, by the event of dockview for the active Panel; the right-click menu where clicked; the bar only while it has a button.
+- [ ] 17 The Core: restoring refused while processes are left; the deadline of the first screen by the history; one Terminal that cannot be observed keeps its row, the others go on (its scope, its adoption, its directory, the Clones failing); the message of a CLI without the systemd user manager; `cursor_blink` false; `config show` in the order key, source, value; `HEPHAISTOS_*` variables of ours not shown as unknown; possessives in `config.py`.
+- [ ] 18 The live connection wakes the check of closing Terminals when it finds the Terminals changed.
+- [ ] 19 The stream: the heartbeat and silence of the live connection, shared, and a deadline to connect.
+- [ ] 20 A Terminal closed elsewhere closes its Panel.
+- [ ] 21 Closing the Panel closes the Terminal, asking when a program runs, detaching while another client shows it; the bar without Close; after the file-view branch merges, on its question before closing, made general.
+- [ ] 22 The preload script of the Desktop, with `pathForFile` for dropped files.
+- [ ] 23 One pane by keys: the split and window keys of our tmux bound to a message.
 
 Each with tests; to test across them:
 - keys (e.g. Home, End) and colours reach programs as xterm.js sends them;
@@ -208,4 +234,6 @@ Checked in headless Chromium against a scratch Daemon (`.agents/scratch/terminal
 - macOS in CI, a branch of its own: it checks finding processes by `HEPHAISTOS_TERMINAL` there.
 - The State schema goes from 4 to 5 (`pid`, `program_pid`, `in_foreground`, `scoped`, `closed_at` and `still_running` in `state_terminals`, the status `closing`, and `closed` for `lost_because`): the database of the user needs `.agents/scratch/gui-verification/carry-over.py` from the main checkout before `hephaistos daemon restart`; if the file-view branch changes the schema too, the second to merge takes 6.
 - The roadmap (on master): this step done; Terminals on other Machines moved into "Other Machines and Sync".
+- The settings of the user: `[gui.terminal]` (`size = 14`, `line_height = 1.0`) goes into the `config.toml` of the user only after the merge, as master refuses unknown settings.
+- Ideas, on master: a marker on a tab whose program finished while not shown, with the decorations of tabs of the file-view branch and the attention of Agents.
 - This plan is deleted, once its decisions are in the ADRs and design docs.

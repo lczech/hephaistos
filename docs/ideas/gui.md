@@ -33,6 +33,7 @@ Ideas for the GUI as a whole; those for single Views are in [Views](views.md).
 
 - `layout-arrow-right` and `layout-arrow-down` as icons for splitting or "open beside" (user, 2026-10-19); `columns-2` and the like now show the buttons for columns of Groups.
 - Colours as settings: one `[gui.colors]` table that overrides tokens of `theme.css` by name, if wanted.
+- Settings in the GUI, as the place to read and change them (user, 2026-11-24); `config show` then needs only filtering by key or section and long values cut short, as hundreds of settings would make it too long to read, e.g. the palettes of `[gui.terminal]`, 127 characters each.
 - Scrollbars of our own (user, 2026-10-23: "useful for later"): a drawn track with markers, as in VS Code and JetBrains, for the matches of Find and the current one, maybe for changes.
 
 ## Live updates
