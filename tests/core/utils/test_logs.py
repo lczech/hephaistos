@@ -1,7 +1,6 @@
 import json
 import logging
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -11,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from hephaistos.core.utils import logs
+from support import Spawn
 
 
 def _record(message: str, at: datetime | None = None, **fields: object) -> logging.LogRecord:
@@ -137,9 +137,11 @@ for number in range(300):
 """
 
 
-def test_processes_appending_at_once_keep_every_record_whole(tmp_path: Path) -> None:
-    writers = [subprocess.Popen([sys.executable, "-c", WRITER, str(tmp_path)]) for _ in range(4)]
-    assert [writer.wait() for writer in writers] == [0] * 4
+def test_processes_appending_at_once_keep_every_record_whole(
+    tmp_path: Path, spawned: Spawn
+) -> None:
+    writers = [spawned([sys.executable, "-c", WRITER, str(tmp_path)]) for _ in range(4)]
+    assert [writer.wait(timeout=60) for writer in writers] == [0] * 4
     lines = [line for _, path in logs.day_files(tmp_path) for line in _lines(path)]
     assert len(lines) == 4 * 300
     assert len({(line["pid"], line["message"]) for line in lines}) == 4 * 300

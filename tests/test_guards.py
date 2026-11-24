@@ -359,3 +359,33 @@ def test_a_test_that_reaches_or_leaves_its_files_fails_whatever_its_outcome(
     result.stdout.fnmatch_lines(["*HOME is /nonexistent/hephaistos-tests/user, not in *"])
     result.stdout.no_fnmatch_line("*never runs*")
     assert not list(pytester.path.rglob("caught"))
+
+
+#: A test that leaves a process running, an orphan of its shell, which names it in `pid`.
+LEAVING = """
+import subprocess
+
+import guards
+
+guards.LEFTOVERS_END = 0.5  # it never ends
+
+
+def test_leaving(tmp_path_factory):
+    started = "sleep 60 >/dev/null 2>&1 & echo $!"
+    pid = subprocess.run(["sh", "-c", started], capture_output=True, text=True, check=True).stdout
+    (tmp_path_factory.getbasetemp().parent / "pid").write_text(pid)
+"""
+
+
+def test_a_run_that_leaves_a_process_running_fails(
+    own_run: pytest.Pytester, reaped: list[int]
+) -> None:
+    """Naming it; its test passed."""
+    pytester = own_run
+    pytester.makepyfile(test_leaving=LEAVING)
+    result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--import-mode=importlib")
+    pid = int(next(pytester.path.rglob("pid")).read_text())
+    reaped.append(pid)
+    result.assert_outcomes(passed=1)
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    result.stdout.fnmatch_lines(["the guards failed this run:", f"left running: {pid} sleep 60"])

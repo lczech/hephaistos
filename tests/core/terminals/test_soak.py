@@ -16,7 +16,7 @@ from hephaistos.core.state.terminals import TerminalStatus
 from hephaistos.core.terminals.keeper import Session
 from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils.paths import Paths
-from support import eventually
+from support import Spawn, eventually
 
 pytestmark = [pytest.mark.tmux, pytest.mark.stress]
 
@@ -43,7 +43,7 @@ def settled(paths: Paths, keeper: TmuxKeeper) -> dict[uuid.UUID | None, Session]
 
 
 def test_racing_processes_leave_state_as_tmux_has_it(
-    paths: Paths, keeper: TmuxKeeper, tmp_path: Path
+    paths: Paths, keeper: TmuxKeeper, tmp_path: Path, spawned: Spawn
 ) -> None:
     """Processes create, rename and kill Terminals at random while another observes in a loop;
     one observation afterwards stores exactly what tmux holds, with the commands created, open
@@ -51,7 +51,7 @@ def test_racing_processes_leave_state_as_tmux_has_it(
     machines.set_up(paths, "laptop")
     seeds = [random.randrange(1 << 30) for _ in range(PROCESSES)]  # noqa: S311 - not secret
     workers = [
-        subprocess.Popen(
+        spawned(
             [sys.executable, str(WORKER), str(seed), str(OPERATIONS), str(tmp_path)],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

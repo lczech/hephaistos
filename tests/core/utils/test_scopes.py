@@ -10,7 +10,7 @@ from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils import scopes
 from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.scopes import Scopes
-from support import eventually
+from support import Spawn, eventually
 
 
 def test_environment_plain_and_escaped() -> None:
@@ -203,15 +203,14 @@ def test_stop_empty_where_systemctl_fails(tmp_path: Path, monkeypatch: pytest.Mo
 
 @pytest.mark.tmux  # its fixture ends a tmux server
 def test_stop_empty_spares_a_scope_in_use_with_systemd(
-    systemd_keeper: TmuxKeeper, reaped: list[int]
+    systemd_keeper: TmuxKeeper, spawned: Spawn
 ) -> None:
     """As the real user manager shows it: its process counted, and the scope left running."""
     found = systemd_keeper.scopes
     assert found is not None
     unit = f"hephaistos-test-{new_id()}"
     command = found.command(["sleep", "600"], unit=unit, description="a test of stop_empty")
-    started = subprocess.Popen(command, env=found.environment)  # becomes sleep, in its scope
-    reaped.append(started.pid)
+    spawned(command, env=found.environment)  # becomes sleep, in its scope
 
     def active() -> bool:
         shown = subprocess.run(
@@ -225,8 +224,6 @@ def test_stop_empty_spares_a_scope_in_use_with_systemd(
     eventually(active)
     assert found.stop_empty("hephaistos-test-*.scope") == []
     assert active()
-    started.kill()
-    started.wait()
 
 
 #: A user manager whose units run in /m/app.slice, but `gone.scope`, which has no cgroup, and

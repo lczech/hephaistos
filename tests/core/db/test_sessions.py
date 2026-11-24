@@ -19,6 +19,7 @@ from hephaistos.core.utils.errors import (
 )
 from hephaistos.core.utils.ids import Timestamp
 from hephaistos.core.utils.paths import Paths
+from support import Spawn
 
 
 @pytest.fixture
@@ -160,12 +161,12 @@ for number in range(int(sys.argv[2])):
 
 
 def test_concurrent_writers_wait_and_keep_the_clock_in_commit_order(
-    set_up: Paths, tmp_path: Path
+    set_up: Paths, tmp_path: Path, spawned: Spawn
 ) -> None:
     writers, sessions_each = 4, 25
     start = tmp_path / "start"
     processes = [
-        subprocess.Popen(
+        spawned(
             [sys.executable, "-c", WRITER, f"writer{index}", str(sessions_each), str(start)],
             stderr=subprocess.PIPE,
             text=True,

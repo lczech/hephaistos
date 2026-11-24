@@ -43,22 +43,20 @@ def quick(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("quick")
-def test_opening_starts_electron_apart_from_this_process(paths: Paths, tmp_path: Path) -> None:
+def test_opening_starts_electron_apart_from_this_process(
+    paths: Paths, tmp_path: Path, reaped: list[int]
+) -> None:
     marker = tmp_path / "started"
     script = f'echo "$1 $HEPHAISTOS_TOKEN_FILE" > {marker}; exec sleep 30'
     desktop = launch.find(desktop_checkout(tmp_path, script))
     pid = launch.open_desktop(desktop, paths, Path("/bin/hephaistos"), os.environ)
-    try:
-        assert pid is not None
-        assert os.getsid(pid) == pid
-        assert marker.read_text().split() == [
-            str(desktop.checkout / "gui"),
-            str(paths.data_dir / "server.token"),
-        ]
-    finally:
-        if pid is not None:
-            os.kill(pid, 15)
-            os.waitpid(pid, 0)
+    assert pid is not None
+    reaped.append(pid)
+    assert os.getsid(pid) == pid
+    assert marker.read_text().split() == [
+        str(desktop.checkout / "gui"),
+        str(paths.data_dir / "server.token"),
+    ]
 
 
 @pytest.mark.usefixtures("quick")

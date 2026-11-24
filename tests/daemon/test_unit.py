@@ -1,6 +1,5 @@
 import io
 import os
-import signal
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
@@ -13,7 +12,7 @@ from hephaistos.core.utils.installation import Difference
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon import status, unit
 from hephaistos.daemon.about import running_version
-from support import run_cli
+from support import Spawn, run_cli
 
 UNIT = "~/.config/systemd/user/hephaistos.service"
 ASK = "this command asks for confirmation only when run interactively"
@@ -280,69 +279,61 @@ def test_without_systemd(
     ]
 
 
-def test_a_daemon_run_by_hand(
+def test_a_daemon_run_by_hand(  # noqa: PLR0913, PLR0917 - fixtures
     paths: Paths,
     repo: Path,
     systemd: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    spawned: Spawn,
 ) -> None:
     del repo
     assert run_cli(monkeypatch, "daemon", "install", program=str(systemd)) == 0
     assert run_cli(monkeypatch, "daemon", "stop", program=str(systemd)) == 0
     command = [str(systemd), "daemon", "run"]
-    with subprocess.Popen(command, stderr=subprocess.PIPE) as by_hand:
-        try:
-            assert by_hand.stderr is not None
-            by_hand.stderr.readline()  # "Running: …", once it holds the lock
-            capsys.readouterr()
-            assert run_cli(monkeypatch, "daemon", "start", program=str(systemd)) == 1
-            assert capsys.readouterr().err == (
-                f"error: a daemon is already running (pid {by_hand.pid}), not under systemd;"
-                " stop it first with `hephaistos daemon stop`\n"
-            )
-            assert run_cli(monkeypatch, "daemon", "status", program=str(systemd)) == 0
-            assert (
-                f"Daemon     running (not under systemd), pid {by_hand.pid}"
-                in capsys.readouterr().out
-            )
-            assert run_cli(monkeypatch, "daemon", "stop", program=str(systemd)) == 0
-            assert capsys.readouterr().out == f"Stopped the daemon (pid {by_hand.pid})\n"
-            assert by_hand.wait(timeout=10) == 0
-        finally:
-            if by_hand.poll() is None:
-                by_hand.send_signal(signal.SIGKILL)
-                by_hand.wait()
+    by_hand = spawned(command, stderr=subprocess.PIPE, text=True)
+    assert by_hand.stderr is not None
+    by_hand.stderr.readline()  # "Running: …", once it holds the lock
+    capsys.readouterr()
+    assert run_cli(monkeypatch, "daemon", "start", program=str(systemd)) == 1
+    assert capsys.readouterr().err == (
+        f"error: a daemon is already running (pid {by_hand.pid}), not under systemd;"
+        " stop it first with `hephaistos daemon stop`\n"
+    )
+    assert run_cli(monkeypatch, "daemon", "status", program=str(systemd)) == 0
+    assert f"Daemon     running (not under systemd), pid {by_hand.pid}" in capsys.readouterr().out
+    assert run_cli(monkeypatch, "daemon", "stop", program=str(systemd)) == 0
+    assert capsys.readouterr().out == f"Stopped the daemon (pid {by_hand.pid})\n"
+    assert by_hand.wait(timeout=10) == 0
     assert not status.is_running(paths.state_dir)
 
 
 @pytest.mark.usefixtures("repo")
-def test_another_daemon_beside_the_units_is_not_under_systemd(
+def test_another_daemon_beside_the_units_is_not_under_systemd(  # noqa: PLR0913, PLR0917 - fixtures
     paths: Paths,
     systemd: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    spawned: Spawn,
 ) -> None:
     assert run_cli(monkeypatch, "daemon", "install", program=str(systemd)) == 0
     other = {**os.environ, "HEPHAISTOS_HOME": str(tmp_path / "scratch")}
     setup = [str(systemd), "setup", "--name", "scratch", "--no-daemon", "--no-desktop"]
     subprocess.run(setup, env=other, check=True, capture_output=True)
     command = [str(systemd), "daemon", "run"]
-    with subprocess.Popen(command, env=other, stderr=subprocess.PIPE) as by_hand:
-        try:
-            assert by_hand.stderr is not None
-            by_hand.stderr.readline()  # "Running: …", once it holds the lock
-            capsys.readouterr()
-            assert run_cli(monkeypatch, "daemon", "status", program=str(systemd)) == 0
-            assert f"Daemon     running, pid {_pid(paths)}," in capsys.readouterr().out
-            monkeypatch.setenv("HEPHAISTOS_HOME", other["HEPHAISTOS_HOME"])
-            assert run_cli(monkeypatch, "daemon", "status", program=str(systemd)) == 0
-            shown = capsys.readouterr().out
-            assert f"Daemon     running (not under systemd), pid {by_hand.pid}," in shown
-        finally:
-            by_hand.send_signal(signal.SIGTERM)
-            by_hand.wait(timeout=10)
+    by_hand = spawned(command, env=other, stderr=subprocess.PIPE, text=True)
+    assert by_hand.stderr is not None
+    by_hand.stderr.readline()  # "Running: …", once it holds the lock
+    capsys.readouterr()
+    assert run_cli(monkeypatch, "daemon", "status", program=str(systemd)) == 0
+    assert f"Daemon     running, pid {_pid(paths)}," in capsys.readouterr().out
+    monkeypatch.setenv("HEPHAISTOS_HOME", other["HEPHAISTOS_HOME"])
+    assert run_cli(monkeypatch, "daemon", "status", program=str(systemd)) == 0
+    shown = capsys.readouterr().out
+    assert f"Daemon     running (not under systemd), pid {by_hand.pid}," in shown
+    by_hand.terminate()
+    by_hand.wait(timeout=10)
 
 
 @pytest.mark.usefixtures("repo")

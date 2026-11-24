@@ -1,6 +1,6 @@
 import asyncio
-import contextlib
 import dataclasses
+import functools
 import json
 import logging
 import os
@@ -13,7 +13,7 @@ import time
 import types
 import urllib.error
 import urllib.request
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -37,7 +37,7 @@ from hephaistos.daemon.server import token
 from hephaistos.daemon.status import Checked, PassStatus, ServerStatus, Status
 from hephaistos.daemon.watcher.watcher import STOPPING, Watcher
 from hephaistos.daemon.watcher.worker import Done, PassFailed, Worker, WorkerDiedError
-from support import SlowGit, git, logged
+from support import SlowGit, Spawn, git, logged
 
 WAIT = 20.0  # seconds a test waits for the Daemon at most
 
@@ -327,7 +327,9 @@ def test_a_pass_cut_short_by_stopping(paths: Paths, monkeypatch: pytest.MonkeyPa
     assert passes.started == 1
 
 
-def _daemon(*args: str, port: int | None = None, interval: int = 1) -> subprocess.Popen[str]:
+def _daemon(
+    spawned: Spawn, *args: str, port: int | None = None, interval: int = 1
+) -> subprocess.Popen[str]:
     """`hephaistos daemon run` in a new process, passing every `interval` seconds; with a
     Server on `port`, else none."""
     server = (
@@ -335,7 +337,7 @@ def _daemon(*args: str, port: int | None = None, interval: int = 1) -> subproces
         if port is None
         else {"HEPHAISTOS_SERVER_PORT": str(port)}
     )
-    return subprocess.Popen(
+    return spawned(
         [
             sys.executable,
             "-c",
@@ -358,17 +360,10 @@ type Daemons = Callable[..., subprocess.Popen[str]]
 
 
 @pytest.fixture
-def daemons() -> Iterator[Daemons]:
-    """Starts Daemons as `_daemon` does; after the test, kills any still running, e.g. one stuck
-    while stopping, and waits for it, as the documentation of `communicate` advises."""
-    with contextlib.ExitStack() as started:
-
-        def start(*args: str, port: int | None = None, interval: int = 1) -> subprocess.Popen[str]:
-            daemon = started.enter_context(_daemon(*args, port=port, interval=interval))
-            started.callback(daemon.kill)  # before the Popen closes its pipes and waits
-            return daemon
-
-        yield start
+def daemons(spawned: Spawn) -> Daemons:
+    """Starts Daemons as `_daemon` does; after the test, `spawned` kills any still running, e.g.
+    one stuck while stopping."""
+    return functools.partial(_daemon, spawned)
 
 
 def _running(paths: Paths, daemon: subprocess.Popen[str]) -> Status | None:

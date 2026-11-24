@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from hephaistos.core.utils import processes
-from support import eventually
+from support import Spawn, eventually
 
 
 @pytest.fixture
@@ -99,20 +99,14 @@ def test_with_a_variable(tagged: tuple[str, int]) -> None:
     assert processes.with_variable("HEPHAISTOS_TEST_TAG", f"{value}-other") == []
 
 
-def test_with_a_variable_leaves_out_this_process_and_its_descendants() -> None:
+def test_with_a_variable_leaves_out_this_process_and_its_descendants(
+    spawned: Spawn, reaped: list[int]
+) -> None:
     value = f"tag-{os.getpid()}-{time.monotonic_ns()}"
     # Its shell waits for sleep, which is not its last command: a grandchild.
-    child = subprocess.Popen(
-        ["sh", "-c", "sleep 60; :"], env={**os.environ, "HEPHAISTOS_TEST_TAG": value}
-    )
-    try:
-        eventually(lambda: _children(child.pid))
-        assert processes.with_variable("HEPHAISTOS_TEST_TAG", value) == []
-    finally:
-        for pid in _children(child.pid):
-            os.kill(pid, signal.SIGKILL)
-        child.kill()
-        child.wait()
+    child = spawned(["sh", "-c", "sleep 60; :"], env={**os.environ, "HEPHAISTOS_TEST_TAG": value})
+    reaped.extend(eventually(lambda: _children(child.pid)))
+    assert processes.with_variable("HEPHAISTOS_TEST_TAG", value) == []
 
 
 def _children(pid: int) -> list[int]:
@@ -132,17 +126,13 @@ def test_with_a_variable_leaves_out_those_spared(tagged: tuple[str, int]) -> Non
     assert _state(pid) not in ("", "Z")
 
 
-def test_apart_from(tagged: tuple[str, int]) -> None:
+def test_apart_from(tagged: tuple[str, int], spawned: Spawn) -> None:
     """Not this process, those spared, nor their descendants."""
     _, pid = tagged
-    child = subprocess.Popen(["sleep", "60"])
-    try:
-        assert processes.apart_from([os.getpid(), child.pid, pid], ()) == [pid]
-        assert processes.apart_from([pid, pid], [os.getppid()]) == [pid]  # not a descendant
-        assert processes.apart_from([pid], [pid]) == []
-    finally:
-        child.kill()
-        child.wait()
+    child = spawned(["sleep", "60"])
+    assert processes.apart_from([os.getpid(), child.pid, pid], ()) == [pid]
+    assert processes.apart_from([pid, pid], [os.getppid()]) == [pid]  # not a descendant
+    assert processes.apart_from([pid], [pid]) == []
 
 
 def test_kill_with_a_variable(tagged: tuple[str, int]) -> None:
@@ -199,7 +189,7 @@ def test_named_leaves_out_those_gone() -> None:
     assert processes.named([os.getpid(), gone.pid]) == [processes.Process(os.getpid(), own)]
 
 
-def test_named_as_tmux_names_programs(tmp_path: Path) -> None:
+def test_named_as_tmux_names_programs(tmp_path: Path, spawned: Spawn) -> None:
     """By the first argument, so a script by its interpreter, not by the name the kernel keeps,
     15 characters of its file."""
     script = tmp_path / "a-very-long-training-script.py"
@@ -209,15 +199,11 @@ def test_named_as_tmux_names_programs(tmp_path: Path) -> None:
         "pathlib.Path(sys.argv[1]).touch()\ntime.sleep(60)\n"
     )
     script.chmod(0o755)
-    started = subprocess.Popen([str(script), str(running)])
-    try:
-        # Once the script runs: during the exec, the kernel may show its new name before its
-        # arguments, which `named` then falls back from.
-        eventually(running.exists)
-        assert processes.named([started.pid]) == [processes.Process(started.pid, "python3")]
-    finally:
-        started.kill()
-        started.wait()
+    started = spawned([str(script), str(running)])
+    # Once the script runs: during the exec, the kernel may show its new name before its
+    # arguments, which `named` then falls back from.
+    eventually(running.exists)
+    assert processes.named([started.pid]) == [processes.Process(started.pid, "python3")]
 
 
 @pytest.mark.parametrize(

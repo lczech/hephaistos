@@ -1,8 +1,12 @@
 """What keeps the tests away from the real files of the user: the checks of `conftest.py`."""
 
 import os
+import shlex
+import subprocess
 import sys
+import time
 import urllib.parse
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,6 +14,7 @@ from typing import NoReturn
 
 import pytest
 
+from hephaistos.core.utils import processes
 from hephaistos.core.utils.paths import DATABASE_NAME, HOME_VARIABLE, PATH_VARIABLES, Paths
 from hephaistos.daemon import unit
 from hephaistos.desktop import entry
@@ -255,3 +260,43 @@ def fail(report: pytest.TestReport, why: str) -> None:
     report.longrepr = why
     if hasattr(report, "wasxfail"):
         del report.wasxfail
+
+
+#: Set in the environment of pytest for each run, so that each process a test starts inherits it,
+#: unless given an environment of its own. Not HEPHAISTOS_…, which `config show` counts as an
+#: unknown setting.
+RUN_VARIABLE = "PYTEST_HEPHAISTOS_RUN"
+#: Seconds the processes a run leaves get to end, as one killed last may not have ended yet.
+LEFTOVERS_END = 5.0
+
+
+def start_run() -> str:
+    """Names this run in the environment of pytest; returns the name."""
+    run = str(uuid.uuid4())
+    os.environ[RUN_VARIABLE] = run
+    return run
+
+
+def _command(pid: int) -> str:
+    """The command line of a process, as Linux shows it, else ps; empty once it is gone."""
+    try:
+        arguments = (processes.PROC / str(pid) / "cmdline").read_bytes().split(b"\0")[:-1]
+    except FileNotFoundError:
+        pass
+    else:
+        return shlex.join(os.fsdecode(argument) for argument in arguments)
+    ps = [processes.PS, "-o", "command=", "-p", str(pid)]
+    return subprocess.run(ps, capture_output=True, text=True, check=False).stdout.strip()
+
+
+def leftovers(run: str) -> list[str]:
+    """The processes left by the run `run`, by their IDs and command lines: those whose
+    environment names it, once LEFTOVERS_END passed, as `processes.with_variable` finds them.
+
+    Not this process, nor what it started while that still runs, e.g. the resource tracker of
+    multiprocessing, which ends with it: those are its children, not left yet.
+    """
+    until = time.monotonic() + LEFTOVERS_END
+    while (found := processes.with_variable(RUN_VARIABLE, run)) and time.monotonic() < until:
+        time.sleep(0.1)
+    return [f"{process.pid} {_command(process.pid)}" for process in found]

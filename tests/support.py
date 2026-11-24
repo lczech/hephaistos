@@ -37,6 +37,8 @@ from hephaistos.desktop import launch
 
 ROOT = Path(__file__).parents[1]  # of the repository
 NOT_OURS = {"LICENSE", "uv.lock", "gui/package-lock.json"}  # text that we do not write
+#: Starts a process as `subprocess.Popen` does, ended after the test (the fixture `spawned`).
+type Spawn = Callable[..., subprocess.Popen[str]]
 
 
 @functools.cache

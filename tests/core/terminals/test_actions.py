@@ -26,7 +26,7 @@ from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import Timestamp, new_id
 from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.scopes import Scopes
-from support import eventually, kill_nothing, slow_scopes
+from support import Spawn, eventually, kill_nothing, slow_scopes
 
 pytestmark = pytest.mark.tmux
 
@@ -111,7 +111,7 @@ def test_default_names_skip_sessions_made_by_hand(
 
 
 @pytest.mark.stress
-def test_default_names_race(set_up: Paths, proj: Path) -> None:
+def test_default_names_race(set_up: Paths, proj: Path, spawned: Spawn) -> None:
     script = (
         "import sys; from pathlib import Path;"
         "from hephaistos.core.terminals import actions;"
@@ -119,9 +119,7 @@ def test_default_names_race(set_up: Paths, proj: Path) -> None:
         "print(actions.create(Paths.from_environment(), Path(sys.argv[1])).name)"
     )
     processes = [
-        subprocess.Popen(
-            [sys.executable, "-c", script, str(proj)], stdout=subprocess.PIPE, text=True
-        )
+        spawned([sys.executable, "-c", script, str(proj)], stdout=subprocess.PIPE, text=True)
         for _ in range(10)
     ]
     names = [process.communicate(timeout=60)[0].strip() for process in processes]

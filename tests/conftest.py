@@ -3,20 +3,25 @@ import functools
 import os
 import signal
 import subprocess
+import sys
+import uuid
 from collections.abc import Generator, Iterator
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
 import guards
 from hephaistos.core import config
+from hephaistos.core.db.sessions import read_session
 from hephaistos.core.registry import machines
+from hephaistos.core.state import terminals as terminal_states
+from hephaistos.core.terminals.keeper import KeeperError, Session
 from hephaistos.core.terminals.tmux import TERMINAL_UNIT, TmuxKeeper, scope_of
 from hephaistos.core.utils import commit_graph, scopes
 from hephaistos.core.utils.paths import HOME_VARIABLE, PATH_VARIABLES, Paths
 from hephaistos.desktop import apparmor
-from support import eventually, hostnamectl
+from support import Spawn, eventually, hostnamectl
 
 # Typer reads this when it first formats output: plain text, even where GITHUB_ACTIONS or
 # FORCE_COLOR would colour usage errors and help.
@@ -29,6 +34,31 @@ USER_BUS = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
 NO_BUS = "unix:path=/nonexistent/hephaistos-tests/bus"
 #: The temporary folder of pytest, as `guarded` keeps it for each test.
 BASE = pytest.StashKey[Path]()
+
+
+#: The name of this run in the environment of pytest (`guards.RUN_VARIABLE`).
+RUN = pytest.StashKey[str]()
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """Names this run in the environment that each process started inherits."""
+    session.stash[RUN] = guards.start_run()
+
+
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    """Fails the run if a process it started still runs, or the audit hook refused something
+    outside the tests; it lists each, and kills nothing."""
+    found = [f"left running: {each}" for each in guards.leftovers(session.stash[RUN])]
+    found += guards.refused()
+    if not found:
+        return
+    session.exitstatus = pytest.ExitCode.TESTS_FAILED
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    for line in ["the guards failed this run:", *found]:
+        if reporter is None:
+            print(line, file=sys.stderr)  # noqa: T201 - where pytest reports nothing
+        else:
+            reporter.write_line(line, red=True)
 
 
 @pytest.fixture(autouse=True)
@@ -148,28 +178,87 @@ def kill_server(keeper: TmuxKeeper) -> None:
 
 
 @pytest.fixture
+def spawned(guarded: None) -> Iterator[Spawn]:
+    """Starts processes as `subprocess.Popen` does; after the test, whatever it did, kills each
+    still running and waits for it, as the documentation of `communicate` advises."""
+    del guarded
+    with contextlib.ExitStack() as started:
+
+        def spawn(*args: Any, **kwargs: Any) -> subprocess.Popen[str]:  # noqa: ANN401 - of Popen
+            process: subprocess.Popen[str] = started.enter_context(
+                subprocess.Popen(*args, **kwargs)
+            )
+            started.callback(process.kill)  # before the Popen closes its pipes and waits
+            return process
+
+        yield spawn
+
+
+@pytest.fixture
 def reaped(guarded: None) -> Iterator[list[int]]:
-    """The processes a test leaves behind, killed by their IDs once it ended, whatever it did."""
+    """The processes a test leaves behind, killed by their IDs once it ended, whatever it did,
+    and waited for where they are children of this process, which no Popen waits for; those
+    that a test starts itself, `spawned` ends."""
     del guarded
     pids: list[int] = []
     yield pids
     for pid in pids:
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGKILL)
+        with contextlib.suppress(ChildProcessError):  # not a child
+            os.waitpid(pid, 0)
+
+
+@contextlib.contextmanager
+def ending_terminals(
+    keeper: TmuxKeeper, paths: Paths, monkeypatch: pytest.MonkeyPatch
+) -> Generator[None]:
+    """Ends the Terminals of a test, on the server of `keeper`, whatever it did: its server,
+    then what is left of each (`Keeper.kill_leftovers`), e.g. a job that ignored SIGHUP.
+
+    The Terminals are those created in this process, as each TmuxKeeper records here, those in
+    the State, e.g. created by other processes, and those listed as it ends. By their scope,
+    where systemd answers, and by their variable, which also finds one that went into another
+    scope.
+    """
+    created: set[uuid.UUID] = set()
+    # As they are before the test, which may replace them, e.g. by one that kills nothing.
+    create, kill, sessions = TmuxKeeper.create, TmuxKeeper.kill_leftovers, TmuxKeeper.sessions
+
+    def recorded(self: TmuxKeeper, terminal_id: uuid.UUID, *args: Any, **kwargs: Any) -> Session:  # noqa: ANN401 - those of `create`
+        created.add(terminal_id)
+        return create(self, terminal_id, *args, **kwargs)
+
+    monkeypatch.setattr(TmuxKeeper, "create", recorded)
+    yield
+    # Whatever fails here, e.g. a tmux a test made fail, leaves what it misses to the check at
+    # the end of the run.
+    with contextlib.suppress(KeeperError):
+        listed = sessions(keeper)
+        created.update(each.terminal_id for each in listed if each.terminal_id is not None)
+    if paths.database.exists():
+        with read_session(paths) as session:
+            created.update(terminal.id for terminal in terminal_states.on_this_machine(session))
+    kill_server(keeper)
+    for terminal_id in sorted(created):
+        for scoped in (False, True) if keeper.scopes else (False,):
+            with contextlib.suppress(KeeperError):
+                kill(keeper, terminal_id, scoped=scoped)
 
 
 @pytest.fixture
-def keeper(paths: Paths) -> Iterator[TmuxKeeper]:
+def keeper(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> Iterator[TmuxKeeper]:
     """A Keeper on a socket of this test alone (its HEPHAISTOS_HOME gives it one), without systemd
-    (systemctl fails in the tests); its server ended afterwards."""
+    (systemctl fails in the tests); its Terminals ended afterwards (`ending_terminals`)."""
     found = TmuxKeeper.from_settings(paths)
-    yield found
-    kill_server(found)
+    with ending_terminals(found, paths, monkeypatch):
+        yield found
 
 
 @pytest.fixture
 def systemd_keeper(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> Iterator[TmuxKeeper]:
-    """A Keeper with the real systemd user manager; skips the test where there is none."""
+    """A Keeper with the real systemd user manager; skips the test where there is none. Its
+    Terminals are ended afterwards (`ending_terminals`), and the empty scopes stopped."""
     fake = guards.failing_tools()
     monkeypatch.setenv("PATH", os.environ["PATH"].removeprefix(f"{fake}{os.pathsep}"))
     if USER_BUS is None:
@@ -183,16 +272,16 @@ def systemd_keeper(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> Iterator[Tm
     if manager is None:
         pytest.skip("needs the systemd user manager")
     found = TmuxKeeper.from_settings(paths)
-    yield found
 
     # A Terminal ended while systemd starts its scope can leave the scope behind, empty, until
-    # logout: so the server ends once each has its scope, and leftovers are stopped.
+    # logout: so the server ends once each has its scope, and empty scopes are stopped.
     def settled(pid: int) -> bool:  # in its scope, or ended
         return (scope_of(pid) or TERMINAL_UNIT).startswith(TERMINAL_UNIT)
 
-    for session in found.sessions() if found.running() else []:
-        if session.terminal_id is not None and session.pid is not None:
-            eventually(functools.partial(settled, session.pid))
-    kill_server(found)
+    with ending_terminals(found, paths, monkeypatch):
+        yield found
+        for session in found.sessions() if found.running() else []:
+            if session.terminal_id is not None and session.pid is not None:
+                eventually(functools.partial(settled, session.pid))
     assert found.scopes is not None
     found.scopes.stop_empty(f"{TERMINAL_UNIT}-*.scope")

@@ -20,7 +20,7 @@ from hephaistos.core.utils import scopes
 from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.scopes import Scopes
 from hephaistos.daemon.watcher import worker
-from support import eventually
+from support import Spawn, eventually
 
 pytestmark = pytest.mark.tmux
 
@@ -278,7 +278,7 @@ def test_odd_names_by_hand(set_up: Paths, keeper: TmuxKeeper, boot: Path, tmp_pa
 
 
 def test_observers_at_once_adopt_once(
-    set_up: Paths, keeper: TmuxKeeper, boot: Path, tmp_path: Path
+    set_up: Paths, keeper: TmuxKeeper, boot: Path, tmp_path: Path, spawned: Spawn
 ) -> None:
     for name in ("a", "b", "c"):
         by_hand(keeper, name, tmp_path)
@@ -295,7 +295,7 @@ def test_observers_at_once_adopt_once(
     )
     for name in ("d", "e"):
         by_hand(keeper, name, tmp_path)
-    processes = [subprocess.Popen([sys.executable, "-c", script]) for _ in range(4)]
+    processes = [spawned([sys.executable, "-c", script]) for _ in range(4)]
     assert [process.wait(timeout=30) for process in processes] == [0] * 4
     observe(set_up, keeper, boot)
     ids = tmux_ids(keeper)
