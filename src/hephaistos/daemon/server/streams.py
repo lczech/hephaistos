@@ -3,10 +3,10 @@
 Between its terminal emulator and the Keeper.
 The client sends the token and its size first, as a live connection sends the token; then keys
 as binary messages, and sizes, acknowledgements and colours as JSON. The Server sends output as
-binary messages; a Screen as JSON with its size and history limit, then its bytes in one binary
-message; and new sizes, output dropped, the end of the program, and why nothing shows, as JSON;
-and, while it sends nothing else, a heartbeat, as a live connection does, so that the client
-finds a connection that stalls.
+binary messages; a Screen as JSON with its size, history limit and length, then its bytes in
+binary messages of at most `SCREEN_PART`; and new sizes, output dropped, the end of the
+program, and why nothing shows, as JSON; and, while it sends nothing else, a heartbeat, as a
+live connection does, so that the client finds a connection that stalls.
 
 Flow control, as the guide of xterm.js has it: the Server takes events from the stream only
 while the client has acknowledged enough of the bytes sent. Meanwhile the stream holds what
@@ -70,6 +70,11 @@ MAX_CELLS = 1000
 CELLS = range(MIN_CELLS, MAX_CELLS + 1)
 #: Bytes a WebSocket close reason may take: a control frame holds 125, 2 of them for the code.
 REASON_BYTES = 123
+#: Bytes of a Screen in one binary message at most: a WebSocket delivers only whole messages, so
+#: a large Screen in one would show nothing on a slow link for longer than the GUI waits for a
+#: message (`SILENCE` in gui/web/src/api/sockets.ts), and reconnect again and again; a part takes
+#: about 16 s at 4 KiB/s.
+SCREEN_PART = 64 * 1024
 #: Messages of a client held while its stream starts, e.g. its colours, sent before the first
 #: Screen; past them, the Server reads no more until the stream started, which takes at most
 #: `tmux_stream.first_timeout` of the history limit of its pane.
@@ -132,10 +137,12 @@ class ScreenJson(SizeJson):
 class StreamScreenJson(TypedDict):
     """All the Terminal shows, for a fresh terminal emulator of this size.
 
-    The next message, binary, holds its bytes; the output after it follows.
+    The next binary messages hold its `length` bytes, in parts of at most `SCREEN_PART`; the
+    output after them follows.
     """
 
     screen: ScreenJson
+    length: int
 
 
 class StreamResizedJson(TypedDict):
@@ -225,13 +232,20 @@ class Sender:
             await _send(self._websocket, message)
             self._sent = time.monotonic()
 
-    async def binary(self, data: bytes, *, first: Message | None = None) -> None:
-        """Sends a binary message, right after the JSON message `first`, if given."""
+    async def binary(self, data: bytes) -> None:
+        """Sends a binary message."""
         async with self._lock:
-            if first is not None:
-                await _send(self._websocket, first)
             await self._websocket.send_bytes(data)
             self._sent = time.monotonic()
+
+    async def screen(self, screen: ScreenJson, data: bytes) -> None:
+        """Sends a Screen: its JSON message, then its bytes in parts of at most SCREEN_PART."""
+        async with self._lock:
+            await _send(self._websocket, StreamScreenJson(screen=screen, length=len(data)))
+            self._sent = time.monotonic()
+            for start in range(0, len(data), SCREEN_PART):
+                await self._websocket.send_bytes(data[start : start + SCREEN_PART])
+                self._sent = time.monotonic()
 
     @contextlib.asynccontextmanager
     async def beating(self) -> AsyncGenerator[None]:
@@ -466,8 +480,7 @@ async def _send_events(sender: Sender, stream: Stream, flow: Flow) -> None:
             return
         match event:
             case Screen(data=data, columns=columns, rows=rows, history=history):
-                screen = ScreenJson(columns=columns, rows=rows, history=history)
-                await sender.binary(data, first=StreamScreenJson(screen=screen))
+                await sender.screen(ScreenJson(columns=columns, rows=rows, history=history), data)
                 flow.sent(len(data))
             case Output(data=data):
                 await sender.binary(data)

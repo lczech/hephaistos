@@ -239,8 +239,7 @@ describe("the Terminal View", () => {
     act(() => last().open());
     expect(last().messages).toEqual([{ token: "secret", columns: 100, rows: 30 }]);
     act(() => {
-      last().json({ screen: { columns: 100, rows: 30, history: 10_000 } });
-      last().bytes("$ ");
+      last().screen({ columns: 100, rows: 30, history: 10_000 }, "$ ");
       last().bytes("ls\r\n");
     });
     await waitFor(() => expect(xterm.written).toEqual(["(reset)", "$ ", "ls\r\n"]));
@@ -444,8 +443,7 @@ describe("the Terminal View", () => {
     expect(screen.queryByRole("button", { name: "Restore" })).toBeNull();
     act(() => last().open());
     act(() => {
-      last().json({ screen: { columns: 100, rows: 30, history: 10_000 } });
-      last().bytes("$ ");
+      last().screen({ columns: 100, rows: 30, history: 10_000 }, "$ ");
     });
     await waitFor(() => expect(xterm.written.at(-1)).toBe("$ "));
     await expectSettled();
@@ -685,11 +683,9 @@ describe("the Terminal View", () => {
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(1));
     act(() => last().open());
     act(() => {
-      last().json({ screen: { columns: 100, rows: 30, history: 500 } });
-      last().bytes("$ ");
+      last().screen({ columns: 100, rows: 30, history: 500 }, "$ ");
       last().bytes("ls\r\n");
-      last().json({ screen: { columns: 100, rows: 30, history: 50 } }); // e.g. after a drop
-      last().bytes("$ ");
+      last().screen({ columns: 100, rows: 30, history: 50 }, "$ "); // e.g. after a drop
     });
     await waitFor(() =>
       expect(xterm.written).toEqual(["(reset)", "$ ", "ls\r\n", "(reset)", "$ "]),

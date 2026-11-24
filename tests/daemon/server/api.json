@@ -3036,14 +3036,19 @@
           "type": "object"
         },
         "StreamScreenJson": {
-          "description": "All the Terminal shows, for a fresh terminal emulator of this size.\n\nThe next message, binary, holds its bytes; the output after it follows.",
+          "description": "All the Terminal shows, for a fresh terminal emulator of this size.\n\nThe next binary messages hold its `length` bytes, in parts of at most `SCREEN_PART`; the\noutput after them follows.",
           "properties": {
+            "length": {
+              "title": "Length",
+              "type": "integer"
+            },
             "screen": {
               "$ref": "#/components/schemas/ScreenJson"
             }
           },
           "required": [
-            "screen"
+            "screen",
+            "length"
           ],
           "title": "StreamScreenJson",
           "type": "object"

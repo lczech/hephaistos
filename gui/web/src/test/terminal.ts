@@ -37,6 +37,13 @@ export class FakeStreamSocket {
     this.onmessage?.(new MessageEvent("message", { data }));
   }
 
+  /** A Screen of `size`, its bytes in the binary messages `parts`. */
+  screen(size: { columns: number; rows: number; history: number }, ...parts: string[]): void {
+    const length = new TextEncoder().encode(parts.join("")).length;
+    this.json({ screen: size, length });
+    for (const part of parts) this.bytes(part);
+  }
+
   drop(code = 1006): void {
     this.closed = true;
     this.onclose?.({ code, reason: "" } as CloseEvent);

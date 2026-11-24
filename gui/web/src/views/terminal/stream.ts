@@ -29,6 +29,15 @@ export interface Shown {
   state(state: StreamState): void;
 }
 
+/** A Screen whose bytes come in binary messages after it (`SCREEN_PART` in
+ * src/hephaistos/daemon/server/streams.py), as a WebSocket delivers only whole messages: so a
+ * large one on a slow link brings a message before its silence counts as lost. */
+interface Gathered {
+  size: ScreenSize;
+  bytes: Uint8Array; // all of them, `at` of them come
+  at: number;
+}
+
 type Socket = Pick<WebSocket, "send" | "close"> & {
   binaryType: BinaryType;
   onopen: ((event: Event) => void) | null;
@@ -53,7 +62,7 @@ export class TerminalStream {
     if (!this.finished) this.later(false);
   });
   private unsubscribe: (() => void)[] = [];
-  private screen: ScreenSize | null = null; // a Screen's size, while its bytes are to come
+  private screen: Gathered | null = null; // a Screen, while its bytes are to come
   private written: Promise<void> = Promise.resolve(); // what is shown, in order
   private finished = false; // stopped, or gone
   private stopped = false; // nothing more is shown
@@ -148,19 +157,22 @@ export class TerminalStream {
   private take(socket: Socket, data: unknown): void {
     if (typeof data !== "string") {
       const bytes = new Uint8Array(data as ArrayBuffer);
-      const size = this.screen;
-      this.screen = null;
-      if (size) this.retry.connected(); // shown: so it may fail again as soon as the first time
-      this.shownThen(async () => {
-        await (size ? this.shown.screen(size, bytes) : this.shown.output(bytes));
-        if (socket === this.socket) socket.send(JSON.stringify({ ack: bytes.length }));
-      });
+      const screen = this.screen;
+      if (screen === null) this.shownThen(() => this.show(socket, bytes));
+      else {
+        screen.bytes.set(bytes, screen.at);
+        screen.at += bytes.length;
+        if (screen.at >= screen.bytes.length) this.gathered(socket, screen);
+      }
       return;
     }
     // A heartbeat, which only says that the connection is alive, is none of these.
     const message = JSON.parse(data) as Record<string, unknown>;
-    if ("screen" in message) this.screen = message.screen as ScreenSize;
-    else if ("resized" in message)
+    if ("screen" in message) {
+      const { screen, length } = message as Schemas["StreamScreenJson"];
+      this.screen = { size: screen, bytes: new Uint8Array(length), at: 0 };
+      if (length === 0) this.gathered(socket, this.screen);
+    } else if ("resized" in message)
       this.shownThen(() => this.shown.resized(message.resized as Size));
     else if ("dropped" in message) this.shownThen(() => this.shown.dropped());
     else if ("ended" in message) this.shownThen(() => this.shown.ended(message.ended as Ending));
@@ -168,6 +180,19 @@ export class TerminalStream {
       this.finished = true;
       this.shownThen(() => this.shown.gone(message.gone as Gone));
     }
+  }
+
+  /** Shows a Screen whose bytes all came. */
+  private gathered(socket: Socket, { size, bytes }: Gathered): void {
+    this.screen = null;
+    this.retry.connected(); // shown: so it may fail again as soon as the first time
+    this.shownThen(() => this.show(socket, bytes, size));
+  }
+
+  /** Shows output, or a Screen of `size`, then acknowledges its bytes. */
+  private async show(socket: Socket, bytes: Uint8Array, size?: ScreenSize): Promise<void> {
+    await (size ? this.shown.screen(size, bytes) : this.shown.output(bytes));
+    if (socket === this.socket) socket.send(JSON.stringify({ ack: bytes.length }));
   }
 
   private shownThen(next: () => void | Promise<void>): void {

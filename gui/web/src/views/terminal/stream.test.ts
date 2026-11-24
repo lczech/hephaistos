@@ -60,8 +60,7 @@ describe("the stream of a Terminal", () => {
     expect(last().url.pathname).toBe("/api/terminals/T1/stream");
     last().open();
     expect(last().messages).toEqual([{ token: "secret", columns: 80, rows: 24 }]);
-    last().json({ screen: { columns: 80, rows: 24, history: 500 } });
-    last().bytes("all of it");
+    last().screen({ columns: 80, rows: 24, history: 500 }, "all of it");
     last().json({ resized: { columns: 90, rows: 30 } });
     last().bytes("more");
     await shownAll();
@@ -73,6 +72,24 @@ describe("the stream of a Terminal", () => {
       "output more",
     ]);
     expect(last().messages.slice(1)).toEqual([{ ack: 9 }, { ack: 4 }]);
+  });
+
+  it("gathers the parts of a Screen, shows it once all came, and acknowledges them all", async () => {
+    const { shown, seen } = recording();
+    started(shown);
+    last().open();
+    last().screen({ columns: 80, rows: 24, history: 500 }, "all ", "of ", "it");
+    last().bytes("more");
+    last().screen({ columns: 80, rows: 24, history: 500 }); // empty
+    last().bytes("after");
+    await shownAll();
+    expect(seen.slice(2)).toEqual([
+      "screen 80x24 (500) all of it",
+      "output more",
+      "screen 80x24 (500) ",
+      "output after",
+    ]);
+    expect(last().messages.slice(1)).toEqual([{ ack: 9 }, { ack: 4 }, { ack: 0 }, { ack: 5 }]);
   });
 
   it("passes keys, sizes and colours, the colours again on connecting again", () => {
@@ -253,8 +270,7 @@ describe("a connection that stalls without closing", () => {
     const { shown, seen } = recording();
     started(shown);
     last().open();
-    last().json({ screen: { columns: 80, rows: 24, history: 500 } });
-    last().bytes("all of it");
+    last().screen({ columns: 80, rows: 24, history: 500 }, "all of it");
     for (let beat = 0; beat < 6; beat++) {
       vi.advanceTimersByTime(SILENCE - 1_000);
       last().json(heartbeat());
@@ -264,12 +280,25 @@ describe("a connection that stalls without closing", () => {
     expect(seen).toEqual(["state connecting", "state live", "screen 80x24 (500) all of it"]);
   });
 
+  it("stays while the parts of a large Screen come, each within the silence", async () => {
+    const { shown, seen } = recording();
+    started(shown);
+    last().open();
+    last().json({ screen: { columns: 80, rows: 24, history: 500 }, length: 9 });
+    for (const part of ["all ", "of ", "it"]) {
+      vi.advanceTimersByTime(SILENCE - 1_000);
+      last().bytes(part);
+    }
+    await shownAll();
+    expect(FakeSocket.opened).toHaveLength(1);
+    expect(seen.at(-1)).toBe("screen 80x24 (500) all of it");
+  });
+
   it("is dropped after a silence, which focus, the network and typing do not end", () => {
     const { shown, seen } = recording();
     const stream = started(shown);
     last().open();
-    last().json({ screen: { columns: 80, rows: 24, history: 500 } });
-    last().bytes("all of it");
+    last().screen({ columns: 80, rows: 24, history: 500 }, "all of it");
     const stalled = last();
     vi.advanceTimersByTime(SILENCE - 1_000);
     focusManager.onFocus();

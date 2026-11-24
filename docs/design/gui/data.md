@@ -30,6 +30,7 @@ A refetch with the same parameters, e.g. on a live hint, keeps what shows, the c
 The live connection reconnects after 1, 2, 4 … 30 s, as the streams of Terminals do (`Retry` in `api/sockets.ts`), and at once on focus or as the network comes back (`focusManager` and `onlineManager` of TanStack Query), if it waits to: one connecting is left to its deadline, so that a slow connection is not cut and made again on each focus.
 A WebSocket that does not open within 10 s, or once open brings no message for 25 s, counts as lost, for the live connection and the streams alike (`CONNECT`, `SILENCE` and `Silence` in `api/sockets.ts`): the Server accepts a WebSocket before it waits for the token, and once it admitted the token sends a message at least every 10 s, a heartbeat where it has nothing else to send ([live](../daemon/server.md#live)).
 So a connection stuck before it opens, or half open after a suspend, is dropped and made again, which focus, the network coming back and typing cannot do, as they cannot tell it from one that is fine.
+The Server sends a large Screen in parts, so that each comes within the silence on a slow link too ([terminals](../daemon/server.md#terminals)).
 Both count by the monotonic clock of the page (`performance.now`), not the wall clock, which jumps over a suspend or an NTP step: so a connection that is fine is not dropped on waking, before its heartbeat could come.
 The status bar says live, or since when disconnected; the health icon turns lost, and the Status View says what to check.
 

@@ -407,10 +407,13 @@ def test_a_stream_shows_the_terminal_and_takes_keys(
     terminal = created(client, tmp_path, name="sh", columns=100, rows=30)
     with connect(client, terminal["id"]) as socket:
         opened(socket, paths, 100, 30)
-        assert json.loads(received(socket)) == {
-            "screen": {"columns": 100, "rows": 30, "history": config.settings().terminals.history}
+        screen = json.loads(received(socket))
+        assert screen["screen"] == {
+            "columns": 100,
+            "rows": 30,
+            "history": config.settings().terminals.history,
         }
-        assert isinstance(received(socket), bytes)
+        assert len(cast("bytes", received(socket))) == screen["length"]
         socket.send_bytes(b"echo h''ello\r")
         until(socket, b"hello")
         socket.send_json({"resize": {"columns": 90, "rows": 20}})
@@ -714,7 +717,7 @@ class FakeSocket:
         self.sent.append((time.monotonic(), data))
 
 
-SCREEN = streams.StreamScreenJson(screen={"columns": 80, "rows": 24, "history": 1})
+SIZE = streams.ScreenJson(columns=80, rows=24, history=1)
 
 
 def test_a_stream_beats_not_while_it_sends_output(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -725,7 +728,7 @@ def test_a_stream_beats_not_while_it_sends_output(monkeypatch: pytest.MonkeyPatc
     async def scenario() -> None:
         sender = streams.Sender(cast("WebSocket", fake))
         async with sender.beating():
-            await sender.binary(b"screen", first=SCREEN)
+            await sender.screen(SIZE, b"screen")
             for _ in range(50):  # for 1 s, twice HEARTBEAT
                 await asyncio.sleep(0.02)
                 await sender.binary(b"output")
@@ -733,7 +736,7 @@ def test_a_stream_beats_not_while_it_sends_output(monkeypatch: pytest.MonkeyPatc
 
     asyncio.run(scenario())
     texts = [data for _, data in fake.sent if isinstance(data, str)]
-    assert [json.loads(text).keys() for text in texts] == [{"screen"}, {"heartbeat"}]
+    assert [json.loads(text).keys() for text in texts] == [{"screen", "length"}, {"heartbeat"}]
     assert fake.sent[1][1] == b"screen"
     beat_at = next(at for at, data in fake.sent if isinstance(data, str) and "heartbeat" in data)
     assert beat_at - fake.sent[-2][0] >= streams.HEARTBEAT  # after the last output
@@ -749,12 +752,55 @@ def test_a_stream_beats_not_between_a_screen_and_its_bytes(
     async def scenario() -> None:
         sender = streams.Sender(cast("WebSocket", fake))
         async with sender.beating():
-            await sender.binary(b"screen", first=SCREEN)
+            await sender.screen(SIZE, b"screen")
             await asyncio.sleep(streams.HEARTBEAT * 1.5)
 
     asyncio.run(scenario())
-    assert [data for _, data in fake.sent][:2] == [json.dumps(SCREEN), b"screen"]
+    screen = json.dumps({"screen": SIZE, "length": 6})
+    assert [data for _, data in fake.sent][:2] == [screen, b"screen"]
     assert "heartbeat" in json.loads(fake.sent[2][1])
+
+
+@pytest.mark.parametrize(
+    ("data", "parts"),
+    [(b"0123456789", [b"0123", b"4567", b"89"]), (b"01234567", [b"0123", b"4567"]), (b"", [])],
+)
+def test_a_screen_goes_in_parts(
+    monkeypatch: pytest.MonkeyPatch, data: bytes, parts: list[bytes]
+) -> None:
+    """Of at most SCREEN_PART bytes each, after its JSON, which says how many there are."""
+    monkeypatch.setattr(streams, "SCREEN_PART", 4)
+    fake = FakeSocket()
+    asyncio.run(streams.Sender(cast("WebSocket", fake)).screen(SIZE, data))
+    sent = [data for _, data in fake.sent]
+    assert sent == [json.dumps({"screen": SIZE, "length": len(data)}), *parts]
+
+
+def test_a_stream_sends_a_large_screen_in_parts(
+    client: TestClient,
+    paths: Paths,
+    keeper: TmuxKeeper,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """So that a slow link brings a message often enough; acknowledged as binary bytes."""
+    monkeypatch.setattr(streams, "SCREEN_PART", 1024)
+    script = "seq 1 3000; sleep 600"
+    terminal = created(client, tmp_path, name="seq", command=["sh", "-c", script])
+    eventually(lambda: "3000" in tmux(keeper, "capture-pane", "-p", "-t", "seq"))
+    with connect(client, terminal["id"]) as socket:
+        opened(socket, paths)
+        screen = json.loads(until(socket, "screen")[-1])
+        parts: list[bytes] = []
+        while sum(map(len, parts)) < screen["length"]:
+            parts.append(cast("bytes", received(socket)))
+        assert sum(map(len, parts)) == screen["length"]
+        assert len(parts) > 1
+        assert all(len(part) <= streams.SCREEN_PART for part in parts)
+        assert b"3000" in b"".join(parts)
+        socket.send_json({"ack": screen["length"]})
+        socket.send_bytes(b"x")  # echoed by the terminal, as sleep reads nothing
+        until(socket, b"x")
 
 
 def test_a_view_that_lags_still_hears_heartbeats(
@@ -861,8 +907,10 @@ def test_a_view_that_lags_gets_a_drop_then_a_screen_once_it_caught_up(
         socket.send_json({"ack": sent})  # caught up, all shown
         messages = until(socket, "screen")
         assert '{"dropped": true}' in messages
-        assert json.loads(messages[-1]) == {
-            "screen": {"columns": 80, "rows": 24, "history": config.settings().terminals.history}
+        assert json.loads(messages[-1])["screen"] == {
+            "columns": 80,
+            "rows": 24,
+            "history": config.settings().terminals.history,
         }
         until(socket, b"200000")  # the output after the Screen, to its end
 
