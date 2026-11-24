@@ -883,18 +883,23 @@ class TmuxKeeper:
         self.check()
         return TmuxStream([self.binary, *self._options()], self.version, session, size)
 
-    def kill(self, name: str, *, force: bool = False, only_at_prompt: bool = False) -> None:
-        """Ends a session; see `Keeper.kill`.
+    def kill(self, session: Session, *, force: bool = False, only_at_prompt: bool = False) -> None:
+        """Ends a session, by its ID (`key`), whatever it is named now; see `Keeper.kill`.
 
         With `force`, its scope and the processes in the session of its pane get SIGKILL first, as
         far as tmux still names its process: e.g. those a command left running when it ended.
-        With `only_at_prompt`, what runs is read from the same listing that finds the session,
-        right before ending it; a program started in between still ends with it.
+        With `only_at_prompt`, what runs is read from a listing right before ending it; a program
+        started in between still ends with it.
         """
         self.check()
-        session = self.session(name, programs=only_at_prompt)
-        if only_at_prompt and session.ending is None and not session.in_foreground:
-            raise ProgramRunningError(session.name, session.running, session.terminal_id)
+        gone = NoSuchSessionError(f"no terminal named {session.name}")
+        if only_at_prompt:
+            listed = [s for s in self._listing(programs=True).sessions if s.key == session.key]
+            if not listed:
+                raise gone
+            session = listed[0]
+            if session.ending is None and not session.in_foreground:
+                raise ProgramRunningError(session.name, session.running, session.terminal_id)
         if force:
             self._kill_hard(session)
         result = self._client("kill-session", "-t", session.key)
@@ -903,7 +908,7 @@ class TmuxKeeper:
             if session.key in self._keys():
                 raise self._failed(["kill-session"], result)
             if not force:  # ended meanwhile
-                raise NoSuchSessionError(f"no terminal named {name}")
+                raise gone
             # With `force`: gone with its processes, as it should.
 
     def _spared(self) -> set[int]:

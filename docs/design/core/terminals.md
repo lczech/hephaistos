@@ -119,6 +119,7 @@ A dead pane has no group, as tmux before 3.8 keeps the ID of its process, which 
 ### Closing and killing
 
 Closing a Terminal ends its session (`Keeper.kill`), and its processes get SIGHUP, as when a terminal emulator closes a tab.
+The session is found by the ID of the Terminal and ended by its own ID in tmux (`$3`), so that a rename by hand meanwhile changes nothing.
 tmux removes the session at once, also while a process ignores SIGHUP; that one runs on, its parent gone.
 So the Keeper finds what is left of a Terminal (`Keeper.left`), by its ID.
 One that ran in a scope of its own, `hephaistos-terminal-<id>.scope` with systemd, as the State records while it is open (`scoped`, by the cgroup of its process), has the processes in that scope, and none once it is gone: systemd collects it once empty (`--collect`), and shows no cgroup for it then.
@@ -222,7 +223,8 @@ Both are forgotten, their rows removed, `terminals.forget_after_days` (30, 0 for
 
 An observation looks for what is left of each Terminal whose session it finds closed, and of each closing already (`Keeper.left`, [closing](#closing-and-killing)), before its write session, as it asks the Keeper.
 What it does with programs left depends on whether hephaistos closed it, from the GUI, the CLI or the Server ([actions](#actions)).
-A close records that it was asked for (`closed_at`) before it ends the session, so that any observation that finds the session gone knows, also one of the Watcher meanwhile; one that finds the session still there keeps the record, and a close that ends no session, e.g. refused, removes it.
+A close records that it was asked for (`closed_at`) before it ends the session, so that any observation that finds the session gone knows, also one of the Watcher meanwhile; one that finds the session still there keeps the record, and a close that ends no session, e.g. refused, failing or interrupted, removes it.
+A close that dies first, e.g. killed, cannot: an observation that finds the session still there a minute after the record (`CLOSE_TAKES`), longer than the few commands of tmux and systemctl that end it take, each within its deadline, removes it, so that the end of its server later makes the Terminal lost, not closed.
 One closed so is closing, since the close was asked for, also where its server ended meanwhile.
 For its first `terminals.kill_after_seconds` (5) it names nothing, which the GUI shows as "closing…"; after that, the programs still running, each once, e.g. `python3`, and a kill is offered; nothing is killed without one.
 It keeps its name and row, its program and directory as last seen, and nothing of how it ended; its processes, as stored, go.

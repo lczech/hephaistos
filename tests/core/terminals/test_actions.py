@@ -312,9 +312,9 @@ def test_close_one_lost_meanwhile(
     actions.create(set_up, proj, name="api")
     kill = keeper.kill
 
-    def crashed_first(name: str, **how: bool) -> None:
+    def crashed_first(session: Session, **how: bool) -> None:
         tmux(keeper, "kill-server")  # the server ends after the first observation
-        kill(name, **how)
+        kill(session, **how)
 
     monkeypatch.setattr(keeper, "kill", crashed_first)
     actions.close(set_up, "api", keeper=keeper)
@@ -1148,6 +1148,39 @@ def test_a_close_refused_is_not_recorded(set_up: Paths, keeper: TmuxKeeper, proj
     with pytest.raises(actions.ProgramRunningError):
         actions.close(set_up, "sh", keeper=keeper, only_at_prompt=True)
     assert stored(set_up)["sh"].closed_at is None
+
+
+def test_a_close_interrupted_is_not_recorded(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """E.g. by Ctrl+C before the session ended: should it go otherwise, it closed by itself."""
+    actions.create(set_up, proj, name="sh", environment={"SHELL": "/bin/sh"})
+
+    def interrupted(*_: object, **__: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(keeper, "kill", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        actions.close(set_up, "sh", keeper=keeper)
+    assert stored(set_up)["sh"].closed_at is None
+
+
+def test_a_close_ends_a_session_renamed_meanwhile(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """By hand, after the close looked it up: it ends the session still, rather than take it for
+    closed meanwhile and leave it running with the close recorded."""
+    actions.create(set_up, proj, name="sh", environment={"SHELL": "/bin/sh"})
+    kill = keeper.kill
+
+    def renamed_first(session: Session, **options: bool) -> None:
+        tmux(keeper, "rename-session", "-t", session.key, "renamed")
+        kill(session, **options)
+
+    monkeypatch.setattr(keeper, "kill", renamed_first)
+    assert actions.close(set_up, "sh", keeper=keeper).closing is None
+    assert keeper.sessions() == []
+    assert stored(set_up) == {}
 
 
 def test_the_server_counts_as_left_in_no_terminal(

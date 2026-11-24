@@ -197,11 +197,11 @@ def test_a_taken_name(keeper: TmuxKeeper, tmp_path: Path) -> None:
 def test_names_are_matched_exactly(keeper: TmuxKeeper, tmp_path: Path) -> None:
     new(keeper, "ab", tmp_path)
     with pytest.raises(NoSuchSessionError, match=r"^no terminal named a$"):
-        keeper.kill("a")
+        keeper.session("a")
     with pytest.raises(NoSuchSessionError):
         keeper.rename("a", "c")
     new(keeper, "a", tmp_path)
-    keeper.kill("a")
+    keeper.kill(keeper.session("a"))
     assert [session.name for session in keeper.sessions()] == ["ab"]
 
 
@@ -215,8 +215,22 @@ def test_rename(keeper: TmuxKeeper, tmp_path: Path) -> None:
     assert (renamed.key, renamed.terminal_id) == (created.key, created.terminal_id)
 
 
+@pytest.mark.parametrize("only_at_prompt", [False, True])
+def test_kill_ends_a_session_renamed_since_it_was_listed(
+    keeper: TmuxKeeper,
+    tmp_path: Path,
+    only_at_prompt: bool,  # noqa: FBT001
+) -> None:
+    """By its ID: a rename by hand meanwhile changes nothing."""
+    new(keeper, "api", tmp_path)
+    listed = keeper.session("api")
+    keeper.rename("api", "web")
+    keeper.kill(listed, only_at_prompt=only_at_prompt)
+    assert keeper.sessions() == []
+
+
 def test_unknown_names_without_a_server(keeper: TmuxKeeper) -> None:
-    for act in (lambda: keeper.kill("x"), lambda: keeper.rename("x", "y")):
+    for act in (lambda: keeper.session("x"), lambda: keeper.rename("x", "y")):
         with pytest.raises(NoSuchSessionError):
             act()
 
@@ -231,7 +245,7 @@ def test_after_the_server_died(keeper: TmuxKeeper, tmp_path: Path) -> None:
 
 def test_the_server_outlives_its_last_session(keeper: TmuxKeeper, tmp_path: Path) -> None:
     new(keeper, "api", tmp_path)
-    keeper.kill("api")
+    keeper.kill(keeper.session("api"))
     time.sleep(0.2)
     assert keeper.running()
     assert keeper.sessions() == []
@@ -321,7 +335,7 @@ def test_adopting_a_session_gone(keeper: TmuxKeeper, tmp_path: Path) -> None:
     new(keeper, "other", tmp_path)  # keeps the server
     tmux(keeper, "new-session", "-d", "-s", "mine", "-c", str(tmp_path))
     found = keeper.session("mine")
-    keeper.kill("mine")
+    keeper.kill(keeper.session("mine"))
     assert keeper.adopt(found, uuid.uuid4()) is None
 
 
@@ -395,10 +409,10 @@ def test_kill_only_at_its_prompt_by_what_runs_right_then(
     tmux(keeper, "send-keys", "-t", "=api:", "sleep 60", "Enter")
     eventually(lambda: keeper.listing().sessions[0].running == "sleep")
     with pytest.raises(ProgramRunningError, match=r"^sleep is running in api$"):
-        keeper.kill("api", only_at_prompt=True)
+        keeper.kill(keeper.session("api"), only_at_prompt=True)
     tmux(keeper, "send-keys", "-t", "=api:", "C-c", "")
     eventually(lambda: keeper.listing().sessions[0].in_foreground)
-    keeper.kill("api", only_at_prompt=True)
+    keeper.kill(keeper.session("api"), only_at_prompt=True)
     assert keeper.sessions() == []
 
 
@@ -461,7 +475,7 @@ def test_nothing_shows_without_a_server(keeper: TmuxKeeper, tmp_path: Path) -> N
 
 def test_kill_hangs_up(keeper: TmuxKeeper, tmp_path: Path) -> None:
     pids = stubborn(keeper, tmp_path)
-    keeper.kill("stubborn")
+    keeper.kill(keeper.session("stubborn"))
     assert keeper.sessions() == []
     time.sleep(0.2)
     survivors = [pid for pid in pids if not gone(pid)]
@@ -472,7 +486,7 @@ def test_kill_hangs_up(keeper: TmuxKeeper, tmp_path: Path) -> None:
 
 def test_kill_with_force(keeper: TmuxKeeper, tmp_path: Path) -> None:
     pids = stubborn(keeper, tmp_path)
-    keeper.kill("stubborn", force=True)
+    keeper.kill(keeper.session("stubborn"), force=True)
     assert keeper.sessions() == []
     eventually(lambda: all(map(gone, pids)))
 
@@ -652,11 +666,12 @@ def test_ended_ones_are_renamed_and_killed(keeper: TmuxKeeper, tmp_path: Path) -
     ending(keeper, "b")
     keeper.rename("a", "c")
     assert keeper.session("c").ending is not None
-    keeper.kill("c")
-    keeper.kill("b", force=True)  # with no process left to SIGKILL
+    ended = keeper.session("b")
+    keeper.kill(keeper.session("c"))
+    keeper.kill(ended, force=True)  # with no process left to SIGKILL
     assert keeper.sessions() == []
     with pytest.raises(NoSuchSessionError):
-        keeper.kill("b")
+        keeper.kill(ended)
 
 
 def test_kill_with_force_of_an_ended_one_ends_what_it_left(
@@ -668,7 +683,7 @@ def test_kill_with_force_of_an_ended_one_ends_what_it_left(
     new(keeper, "left", tmp_path, "sh", "-c", script)
     pid = int(written(tmp_path / "pid"))
     assert ending(keeper, "left").status == 4
-    keeper.kill("left", force=True)
+    keeper.kill(keeper.session("left"), force=True)
     assert keeper.sessions() == []
     if not gone(pid):  # tmux 3.8 forgets the process of a dead pane, and so its kin
         os.kill(pid, signal.SIGKILL)
@@ -837,9 +852,9 @@ def test_no_decision_rests_on_the_messages_of_tmux(keeper: TmuxKeeper, tmp_path:
         new(garbled, "api", tmp_path)
     with pytest.raises(NameTakenError):
         garbled.rename("api", "web")
-    garbled.kill("web")
+    garbled.kill(garbled.session("web"))
     assert [session.name for session in garbled.sessions()] == ["api"]
-    garbled.kill("api")
+    garbled.kill(garbled.session("api"))
     assert garbled.sessions() == []  # a server without sessions
     assert garbled.running()
     tmux(keeper, "kill-server")
@@ -859,9 +874,10 @@ def test_a_session_gone_between_listing_and_acting(
         return listed
 
     monkeypatch.setattr(keeper, "session", as_listed_before)
-    with pytest.raises(NoSuchSessionError):
-        keeper.kill("api")
-    keeper.kill("api", force=True)  # gone: as forced
+    for only_at_prompt in (False, True):
+        with pytest.raises(NoSuchSessionError):
+            keeper.kill(listed, only_at_prompt=only_at_prompt)
+    keeper.kill(listed, force=True)  # gone: as forced
     with pytest.raises(NoSuchSessionError):
         keeper.rename("api", "web")
     assert keeper.adopt(listed, uuid.uuid4()) is None
@@ -912,7 +928,7 @@ def test_scopes_of_their_own(systemd_keeper: TmuxKeeper, tmp_path: Path) -> None
     # Never one that tmux makes, as on Ubuntu, see `NO_BUS`.
     unit = eventually(own)
     assert unit == f"hephaistos-terminal-{created.terminal_id}.scope"
-    systemd_keeper.kill("api")
+    systemd_keeper.kill(systemd_keeper.session("api"))
 
     def ended() -> bool:
         command = ["systemctl", "--user", "is-active", unit]
@@ -961,7 +977,7 @@ def test_kill_with_force_spares_the_server(systemd_keeper: TmuxKeeper, tmp_path:
     # Started by hand: without our scope, and in that of the server where tmux makes none (as the
     # tmux from conda).
     tmux(systemd_keeper, "new-session", "-d", "-s", "mine", "sleep 60")
-    systemd_keeper.kill("mine", force=True)
+    systemd_keeper.kill(systemd_keeper.session("mine"), force=True)
     assert [session.name for session in systemd_keeper.sessions()] == ["other"]
     assert other.pid is not None
     assert not gone(other.pid)
@@ -978,7 +994,7 @@ def test_systemds_environment(
 
 def test_kill_with_force_in_a_scope(systemd_keeper: TmuxKeeper, tmp_path: Path) -> None:
     pids = stubborn(systemd_keeper, tmp_path)
-    systemd_keeper.kill("stubborn", force=True)
+    systemd_keeper.kill(systemd_keeper.session("stubborn"), force=True)
     eventually(lambda: all(map(gone, pids)))
 
 

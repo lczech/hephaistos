@@ -77,7 +77,7 @@ def test_created_then_ended(set_up: Paths, keeper: TmuxKeeper, boot: Path, tmp_p
     keeper.create(uuid.uuid4(), "web", tmp_path, None, {})
     observe(set_up, keeper, boot)
     assert stored(set_up)["api"].id == created.terminal_id
-    keeper.kill("api")
+    keeper.kill(keeper.session("api"))
     result = observe(set_up, keeper, boot)
     assert result.changes is not None
     assert result.changes.closed == 1
@@ -114,7 +114,7 @@ def test_lost_after_a_reboot(set_up: Paths, keeper: TmuxKeeper, boot: Path, tmp_
     keeper.create(uuid.uuid4(), "api", tmp_path, None, {})
     keeper.create(uuid.uuid4(), "web", tmp_path, None, {})
     observe(set_up, keeper, boot)
-    keeper.kill("api")  # as if the server had come back after the reboot, without it
+    keeper.kill(keeper.session("api"))  # as if its server came back after the reboot, without it
     boot.write_text("boot-2\n")
     observe(set_up, keeper, boot)
     assert {name: state.status for name, state in stored(set_up).items()} == {

@@ -258,13 +258,14 @@ class Keeper(Protocol):
         """Renames a session; raises NoSuchSessionError, or NameTakenError for `new_name`."""
         ...
 
-    def kill(self, name: str, *, force: bool = False, only_at_prompt: bool = False) -> None:
-        """Ends a session, its processes getting SIGHUP; raises NoSuchSessionError.
+    def kill(self, session: Session, *, force: bool = False, only_at_prompt: bool = False) -> None:
+        """Ends a session, its processes getting SIGHUP; raises NoSuchSessionError once gone.
 
-        With `force`, they get SIGKILL first, which also ends those that ignore SIGHUP. One that
-        ended closes. With `only_at_prompt`, one whose program runs and is not `in_foreground`,
-        as listed right before, is left as it is: raises ProgramRunningError. A command is in the
-        foreground as it runs, so the caller refuses a command Terminal itself.
+        By the key of `session`, as listed, so also one renamed since. With `force`, they get
+        SIGKILL first, which also ends those that ignore SIGHUP. One that ended closes. With
+        `only_at_prompt`, one whose program runs and is not `in_foreground`, as listed right
+        before, is left as it is: raises ProgramRunningError. A command is in the foreground as
+        it runs, so the caller refuses a command Terminal itself.
         """
         ...
 

@@ -418,16 +418,20 @@ def _end(
 
     So that any observation that finds the session gone, also one of the Watcher meanwhile,
     makes it closing where processes of it are left, rather than one that closed by itself.
-    What is recorded goes again where the session is not ended, e.g. refused by
-    `only_at_prompt`, or as tmux fails.
+    The session is found by the ID of the Terminal, and ended by its own ID, so that a rename
+    by hand meanwhile changes nothing. What is recorded goes again where the session is not
+    ended, e.g. refused by `only_at_prompt`, as tmux fails, or as the process is interrupted;
+    where it dies first, observations drop it later (`state.CLOSE_TAKES`).
     """
     with write_session(paths) as session:
         state.close_asked(session, found, datetime.now(UTC))
     try:
-        keeper.kill(found.name, force=force, only_at_prompt=only_at_prompt)
+        listed = [item for item in keeper.sessions() if item.terminal_id == found.id]
+        if listed:  # else closed meanwhile: as asked
+            keeper.kill(listed[0], force=force, only_at_prompt=only_at_prompt)
     except NoSuchSessionError:
         pass  # closed meanwhile: as asked
-    except (ProgramRunningError, KeeperError):
+    except BaseException:  # e.g. refused, tmux failing, or KeyboardInterrupt: nothing ended
         with write_session(paths) as session:
             state.close_unasked(session, found)
         raise

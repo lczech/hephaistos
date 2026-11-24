@@ -49,6 +49,12 @@ NAMES = Names(
 _NUMBERS = re.compile(r"([0-9]+)")
 DEFAULT_BASE = "terminal"  # the start of a default name where the directory gives none
 
+#: How long after a close recorded that it was asked for (`close_asked`) it may still end the
+#: session: a few commands of the Keeper, each within the deadline of tmux (10 s), and systemctl,
+#: with a margin. Where the session is still found after that, the close died before ending it,
+#: e.g. killed: the record goes, so that the end of its server later makes the Terminal lost.
+CLOSE_TAKES = timedelta(minutes=1)
+
 #: The columns of `state_terminals`, decoded for raw listings.
 DECODERS = {
     "id": values.uuid_bytes,
@@ -764,6 +770,7 @@ def update(  # noqa: PLR0913 - keyword-only after the first two: what one observ
     as it is, and so does a session whose name such a row holds: the next observation has both.
     """
     observed_at = session.tick()
+    closing = closing or Closing({}, timedelta())
     known = {state.id: state for state in on_this_machine(session)}
     for terminal_id, run in (command or {}).items():
         old = known.get(terminal_id)
@@ -785,7 +792,7 @@ def update(  # noqa: PLR0913 - keyword-only after the first two: what one observ
         running=running,
         boot_id=boot_id,
         observed_at=observed_at,
-        closing=closing or Closing({}, timedelta()),
+        closing=closing,
     )
     remaining = {state.id: state for state in on_this_machine(session)}  # lost ones as lost now
     taking = _names_taken(seen, remaining, newer)
@@ -814,6 +821,7 @@ def update(  # noqa: PLR0913 - keyword-only after the first two: what one observ
             boot_id=boot_id,
             observed_at=observed_at,
             observed_by=session.machine_id,
+            now=closing.now,
         )
         ended += found_state.status is TerminalStatus.ENDED and (
             old is None or old.status is not TerminalStatus.ENDED
@@ -830,12 +838,16 @@ def update(  # noqa: PLR0913 - keyword-only after the first two: what one observ
     return Changes(open=running_now, added=added, ended=ended, closed=len(closed), lost=lost)
 
 
-def _asked(old: TerminalState | None) -> datetime | None:
+def _asked(old: TerminalState | None, now: datetime) -> datetime | None:
     """When a close was asked for of a Terminal whose session is found, kept until it is gone.
 
-    Not of one closing, or gone, found again, e.g. made by hand: that one was never closed.
+    Not of one closing, or gone, found again, e.g. made by hand: that one was never closed. Nor
+    once `CLOSE_TAKES` passed since, by the clock of the Machine (`now`): that close ended
+    nothing.
     """
     if old is None or old.session_gone or old.status is TerminalStatus.CLOSING:
+        return None
+    if old.closed_at is not None and now - old.closed_at > CLOSE_TAKES:
         return None
     return old.closed_at
 
@@ -850,8 +862,11 @@ def _found(  # noqa: PLR0913 - keyword-only after the first two: what one observ
     boot_id: str,
     observed_at: Timestamp,
     observed_by: uuid.UUID,
+    now: datetime,
 ) -> TerminalState:
     """The State of a Terminal whose session was found: open, or ended, as its program is.
+
+    `now` is the clock of the Machine, by which a close asked for passes (`_asked`).
 
     An ended one keeps when it was first seen so, where the Keeper does not say when it ended,
     and the program and directory last seen while it ran, as the Keeper gives only what it
@@ -887,7 +902,7 @@ def _found(  # noqa: PLR0913 - keyword-only after the first two: what one observ
         in_foreground=item.in_foreground and running,
         # Its process runs in a scope, or did, if it ended since: what it left runs in it.
         scoped=item.scoped if running else old is not None and not old.session_gone and old.scoped,
-        closed_at=_asked(old),
+        closed_at=_asked(old, now),
         attached=item.attached,
         panes=item.panes,
         observed_at=observed_at,

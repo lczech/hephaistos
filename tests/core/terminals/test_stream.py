@@ -776,7 +776,7 @@ def test_the_events_end_once_the_terminal_or_tmux_is_gone(
     async def scenario() -> list[Event]:
         async with keeper.stream(session, SIZE) as stream:
             if how == "session":
-                keeper.kill("t")
+                keeper.kill(keeper.session("t"))
             else:
                 tmux(keeper, "kill-server")
             return [event async for event in stream.events()]
@@ -788,7 +788,7 @@ def test_the_events_end_once_the_terminal_or_tmux_is_gone(
 def test_a_terminal_gone_cannot_be_streamed(keeper: TmuxKeeper, tmp_path: Path) -> None:
     session = new(keeper, tmp_path, ["sleep", "600"])
     new(keeper, tmp_path, ["sleep", "600"], name="other")
-    keeper.kill("t")
+    keeper.kill(keeper.session("t"))
 
     async def scenario() -> None:
         async with keeper.stream(session, SIZE):

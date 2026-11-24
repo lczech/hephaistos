@@ -911,6 +911,22 @@ def test_a_close_not_done_is_forgotten(set_up: Paths) -> None:
     assert (ended.status, ended.lost_because) == ("ended", "closed")
 
 
+def test_a_close_that_ended_nothing_in_time_is_forgotten(set_up: Paths) -> None:
+    """E.g. as the process closing died before it ended the session: once `CLOSE_TAKES` passed
+    with the session found still, the record goes, so that the end of its server makes it lost,
+    not closed. Within that time, it stays, as the close may end the session still."""
+    api, web = new_id(), new_id()
+    update(set_up, session("api", api), session("web", web))
+    now = datetime.now(UTC)
+    close_asked(set_up, api, now - terminals.CLOSE_TAKES - timedelta(seconds=1))
+    close_asked(set_up, web, now - terminals.CLOSE_TAKES + timedelta(seconds=10))
+    update(set_up, session("api", api), session("web", web))
+    assert stored(set_up)["api"].closed_at is None
+    assert stored(set_up)["web"].closed_at is not None
+    update_closing(set_up, left={}, running=False)
+    assert statuses(set_up) == {"api": "lost"}
+
+
 def test_closing_one_that_closed_by_itself_makes_it_closing(set_up: Paths) -> None:
     """As since its session was found gone; nothing of how it ended stays."""
     api = new_id()
