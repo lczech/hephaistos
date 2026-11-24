@@ -82,6 +82,7 @@ It follows the Terminals the GUI knows (`useTerminals`): once they say its Termi
 Open again means open in another session than the one that went, as a restore starts a new one: one that started at another time (`started_at`) than the Terminals said as its stream went, or first after; as its stream goes, they may still say open in the session that went, not having followed yet, or never say otherwise, if restored before they did.
 Closing its Panel only detaches.
 Its bar closes its Terminal, as a row of the Terminals View does, asking where the Core finds a program running.
+It shows only while it holds a button, Close while its Terminal is open or Kill for what is left of it, so that no empty row stands above the terminal otherwise.
 One closing has no screen, which went with its session: the View says what the Core says, "closing…", then "python3 is still running", its bar offering Kill then, and once it is gone, that it is closed.
 One lost, or ended with its last screen gone, with programs of it left, says what is left too ("This terminal is lost: …; python3 is still running."), and one that closed by itself that it is closed ("This terminal is closed; make is still running."), its bar offering Kill; once its row is gone, e.g. killed, it says that it is closed, as the Server does.
 Every key goes to the program, Ctrl+W, Ctrl+F and Alt+← and Alt+→ included, but Ctrl+Shift+W, which closes the Panel, Ctrl+Shift+C, which copies the selection, and Ctrl+Shift+V, which pastes, as the browser itself pastes.

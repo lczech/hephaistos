@@ -266,6 +266,34 @@ describe("the Terminal View", () => {
     expect(requests.some((request) => request.url.endsWith(`/${ID}/close`))).toBe(true);
   });
 
+  it("shows its bar only while it holds a button", async () => {
+    // Open, then ended, with nothing of it left: Close, then no bar, not an empty one.
+    let listed: object = {
+      id: ID,
+      name: "api",
+      status: "open",
+      command: null,
+      program: "bash",
+      at_prompt: true,
+      still_running: [],
+      active_at: secondsAgo(1),
+    };
+    serveTerminal({ answers: { "GET /api/terminals": () => json([listed]) } });
+    const { client, container } = renderWithQueries(
+      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />,
+    );
+    await connecting();
+    const bar = await screen.findByRole("button", { name: "Close terminal" });
+    expect(container.querySelector("header")).toContainElement(bar);
+    act(() => last().open());
+    act(() => last().json({ ended: { status: 0, signal: null, at: null } }));
+    listed = { ...listed, status: "ended", exit_status: 0, exit_signal: null };
+    await act(() => client.invalidateQueries());
+    await screen.findByText(/Ctrl\+D closes it/);
+    await waitFor(() => expect(container.querySelector("header")).toBeNull());
+    expect(screen.queryAllByRole("button")).toEqual([]);
+  });
+
   it("says so when Ctrl+D could not close it, and keeps its Panel", async () => {
     serveTerminal({
       answers: { [`POST /api/terminals/${ID}/close`]: () => json({ error: "tmux failed" }, 500) },

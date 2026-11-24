@@ -6,7 +6,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITerminalOptions, type ITheme, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { ClipboardPaste, Copy, ExternalLink, Skull, SquarePower, TextSelect } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { letterOf } from "../../../../desktop/src/letters";
 import { useTerminalActions, useTerminals } from "../../api/queries";
 import controls from "../../components/controls.module.css";
@@ -442,36 +442,36 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   const left =
     terminal && killable(terminal) ? `; ${stillRunningText(terminal.still_running)}` : "";
   const note = closing ?? (why ? `${GONE[why]}${left}.` : STATES[state]);
+  // What its bar offers, which shows only while there is any: Kill for what is left of it, else
+  // Close while it is open.
+  let action: ReactNode = null;
+  if (id && terminal && killable(terminal))
+    action = (
+      <IconButton
+        icon={Skull}
+        label="Kill"
+        title={`${leftText(terminal)}; kill it`}
+        onClick={() => close(id, { force: true })}
+      />
+    );
+  else if (id && terminal?.status === "open")
+    action = (
+      <IconButton
+        icon={SquarePower}
+        label="Close terminal"
+        onClick={() =>
+          close(id, {
+            onRunning: (running) =>
+              setAsked({ kind: "close", name: terminal.name, running, onDone: () => close(id) }),
+          })
+        }
+      />
+    );
   return (
     <ViewPage>
-      {id && terminal && (terminal.status === "open" || killable(terminal)) && (
+      {action && (
         <ViewBar>
-          <BarGroup>
-            {killable(terminal) ? (
-              <IconButton
-                icon={Skull}
-                label="Kill"
-                title={`${leftText(terminal)}; kill it`}
-                onClick={() => close(id, { force: true })}
-              />
-            ) : (
-              <IconButton
-                icon={SquarePower}
-                label="Close terminal"
-                onClick={() =>
-                  close(id, {
-                    onRunning: (running) =>
-                      setAsked({
-                        kind: "close",
-                        name: terminal.name,
-                        running,
-                        onDone: () => close(id),
-                      }),
-                  })
-                }
-              />
-            )}
-          </BarGroup>
+          <BarGroup>{action}</BarGroup>
         </ViewBar>
       )}
       {(note || ended) && (
