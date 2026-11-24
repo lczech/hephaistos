@@ -58,6 +58,7 @@ def no_systemd_or_desktop(
         failing.write_text("#!/bin/sh\nexit 1\n")
         failing.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(scopes, "_failed", None)  # each test logs its own first failure
     system = tmp_path_factory.mktemp("system")
     monkeypatch.setattr(apparmor, "RESTRICTION", system / "apparmor_restrict_unprivileged_userns")
     monkeypatch.setattr(apparmor, "INSTALLED", system / "apparmor.d" / apparmor.NAME)

@@ -85,6 +85,7 @@ It finds them by one `systemctl show` of that pattern, which matches the units s
 Stopping the Daemon, or an out-of-memory kill of one Terminal, ends no other.
 Elsewhere, e.g. on clusters, both start as plain processes.
 A user manager that does not answer within 5 s, e.g. under heavy load, is logged as a warning, and the Terminal starts without a scope of its own.
+Each way of failing is logged once for as long as it lasts, and its end once, as each new Keeper asks again, e.g. each second while a Terminal closes in a Daemon that systemd never answers, as over SSH.
 
 ### Environment
 

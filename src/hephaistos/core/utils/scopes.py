@@ -26,6 +26,9 @@ log = logging.getLogger(__name__)
 TIMEOUT = 5.0  # seconds for systemctl to answer; the user manager is local
 CGROUPS = Path("/sys/fs/cgroup")  # cgroup v2
 LITERAL_SINCE = 254  # the systemd that has `--expand-environment`
+#: How `detect` failed last, logged once for as long as it fails so, e.g. each second while a
+#: Daemon where the user manager never answers looks at a Terminal closing; None once it answers.
+_failed: str | None = None
 
 
 class UnansweredError(Exception):
@@ -197,7 +200,8 @@ def parse_environment(text: str) -> dict[str, str]:
 def detect() -> Scopes | None:
     """The systemd user manager, if it answers here and systemd-run exists; else None.
 
-    None e.g. on clusters, in containers or in an SSH session without a user manager.
+    None e.g. on clusters, in containers or in an SSH session without a user manager. A failure
+    is logged once for each kind in a row, not each time it is asked, and its end once.
     """
     systemctl, systemd_run = shutil.which("systemctl"), shutil.which("systemd-run")
     if systemctl is None or systemd_run is None:
@@ -213,18 +217,41 @@ def detect() -> Scopes | None:
         )
     except subprocess.TimeoutExpired:
         # Its manager is there but stuck, e.g. under heavy load: worth knowing, unlike its absence.
-        log.warning("no systemd scopes: systemctl did not answer within %g s", TIMEOUT)
+        _failing(
+            "timeout",
+            logging.WARNING,
+            "no systemd scopes: systemctl did not answer within %g s",
+            TIMEOUT,
+        )
         return None
     except (OSError, subprocess.SubprocessError) as error:
-        log.info("no systemd scopes: systemctl failed: %s", error)
+        _failing("error", logging.INFO, "no systemd scopes: systemctl failed: %s", error)
         return None
     if result.returncode != 0:
-        log.info("no systemd scopes: %s", result.stderr.strip() or f"exit code {result.returncode}")
+        why = result.stderr.strip() or f"exit code {result.returncode}"
+        _failing("status", logging.INFO, "no systemd scopes: %s", why)
         return None
+    _answered()
     environment = parse_environment(result.stdout)
     return Scopes(
         systemd_run, environment, systemctl, literal=_version(systemd_run) >= LITERAL_SINCE
     )
+
+
+def _failing(kind: str, level: int, message: str, *args: object) -> None:
+    """Logs that `detect` failed so, e.g. `timeout`, unless the last failure logged was of it."""
+    global _failed  # noqa: PLW0603 - one manager per process, asked by each new Keeper
+    if kind != _failed:
+        log.log(level, message, *args)
+    _failed = kind
+
+
+def _answered() -> None:
+    """Logs that the user manager answers again, if a failure was logged."""
+    global _failed  # noqa: PLW0603 - as in `_failing`
+    if _failed is not None:
+        log.info("systemd scopes again: the user manager answers")
+    _failed = None
 
 
 def _version(systemd_run: str) -> int:
