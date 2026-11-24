@@ -87,7 +87,7 @@ One lost, or ended with its last screen gone, with programs of it left, says wha
 Every key goes to the program, Ctrl+W, Ctrl+F and Alt+← and Alt+→ included, but Ctrl+Shift+W, which closes the Panel, Ctrl+Shift+C, which copies the selection, and Ctrl+Shift+V, which pastes, as the browser itself pastes.
 In the Desktop, the keys its window keeps do not reach it either, while Ctrl+R, F5 and Ctrl+Q do ([keys](interaction.md#keys)).
 A double click selects a word, a triple click a line, and Shift selects also where a program takes the mouse, e.g. htop, as xterm.js does.
-The right-click menu copies, pastes, selects all, and opens the link clicked on.
+The right-click menu opens where clicked, as the menus of lists do, and copies, pastes, selects all, and opens the link clicked on.
 Ctrl+click opens links in a new tab: plain URLs, and those programs mark (OSC 8), http and https only.
 Programs may write to the clipboard (OSC 52), e.g. vim over SSH, but only while the View has focus, its xterm.js in the page that has it, and never read it: anything printed in a Terminal could read it otherwise; writes at other times are dropped.
 While its right-click menu or a dialog has the focus, the View has not, so writes are dropped then too.
