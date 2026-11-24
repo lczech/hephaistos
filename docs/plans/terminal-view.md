@@ -170,7 +170,7 @@ Decided with the user then:
 - [x] 9 "Terminal here" at Checkouts and in the Explorer: in the menus of their rows.
 
 Decided with the user after step 9, each step by an agent, reviewed by another:
-- [ ] 10 Small ones: the Restore icon of Lucide (`rotate-ccw-square`); 503 where tmux is missing or does not answer; at most 500 connections (`limit_concurrency` of uvicorn); forgetting every 24 h; Ctrl+D closing the Panel; reconnecting at once; OSC 52 only from the focused View; `clipboard-read` in the Desktop; the colours following the theme; the scrollback from `terminals.history`, and no other constant in code that repeats a setting or should be one; dropped files in the ideas.
+- [x] 10 Small ones: the Restore icon of Lucide (`rotate-ccw-square`); 503 where tmux is missing or does not answer; forgetting every 24 h; Ctrl+D closing the Panel; reconnecting at once; OSC 52 only from the focused View; `clipboard-read` in the Desktop; the colours following the theme; the scrollback from `terminals.history`, and no other constant in code that repeats a setting or should be one; dropped files in the ideas.
 - [ ] 10a More, decided with the user after step 12:
   - [x] the look in layout effects, and the Terminal View restyling in a plain effect, without waiting a frame, as the App gives its Views the look it applied (`LookContext`);
   - [x] at most 16 WebSockets waiting for their token at once;
@@ -186,6 +186,7 @@ Decided with the user after step 9, each step by an agent, reviewed by another:
 - [x] 12 Closing: the status `closing`, processes left found by scope or by `HEPHAISTOS_TERMINAL`, checked each second while one closes; 5 s then Kill, decided in the Core; `terminal close` names `terminal kill`.
   Found: the cgroup of a scope is its `ControlGroup` (`systemctl show`), as systemd calls its layout of cgroups no API; our server started in a Terminal carried its variable, so it starts without it; any session that ends with processes left was closing, also one ended by hand or a shell that exited leaving a `nohup` job (step 10a tells them apart); a CLI close is seen by the Daemon only at the next pass of the Watcher.
 - [ ] 13 One pane: the hooks refusing splits and new windows.
+  Reverted: on tmux 3.8 the hook of a split with `-W` ran after its pane had closed, so `kill-pane` ended the Terminal or another; on every version the program was resized to half its width and back, which can erase output; tmux has no hook before a split and no option against it; to decide with the user.
 - [x] 14 The keys of the Desktop.
   Found: the Desktop has no menu (`Menu.setApplicationMenu(null)`, which also drops the accelerators of the default menu of Electron), so its keys are only those of `keyAction`; the waiting page named Ctrl+R, and names Ctrl+Shift+R now; letters match as before, by `letterOf`, the one typed in either case, else the one at the place of the key.
 - [x] 15 `[gui.terminal]`, with the palette of GNOME Terminal.
