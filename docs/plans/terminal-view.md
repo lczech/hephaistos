@@ -83,7 +83,7 @@ As in GNOME Terminal and Zed, and the terminal panels of VS Code and JetBrains:
 - Ctrl+Shift+W closes the active Panel, in every View; Ctrl+W keeps doing so outside Terminal Views.
 - In a Terminal View, every key goes to the program, Ctrl+W, Ctrl+F and Alt+← and Alt+→ included, but Ctrl+Shift+W, Ctrl+Shift+C (copy) and Ctrl+Shift+V (paste); later Ctrl+Shift+F (find).
 - In a browser, a page receives neither Ctrl+W nor Ctrl+Shift+W (reserved by Chrome and Firefox); only the Desktop does.
-- The Desktop keeps one key for each of its commands, in every View: reload Ctrl+Shift+R, quit Ctrl+Shift+Q, developer tools Ctrl+Shift+I, full screen F11, zoom Ctrl+=, Ctrl+- and Ctrl+0; Ctrl+R, F5 and Ctrl+Q go to the page, e.g. to the reverse search of bash.
+- The Desktop keeps one key for each of its commands, in every View: reload Ctrl+Shift+R, quit Ctrl+Shift+Q, developer tools Ctrl+Shift+I, full screen F11, zoom Ctrl+= or Ctrl++, Ctrl+- and Ctrl+0; Ctrl+R, F5 and Ctrl+Q go to the page, e.g. to the reverse search of bash.
 - At the merge with the keymap of the file-view branch, these keys become its commands, and the keys of all branches are checked together.
 
 ### Mouse, clipboard and links
