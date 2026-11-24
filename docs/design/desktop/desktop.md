@@ -19,6 +19,7 @@ The page gets no Node, and is refused permission requests, except two for the pa
 The window keeps one key for each of its commands, the same in every View: reload Ctrl+Shift+R, quit Ctrl+Shift+Q, developer tools Ctrl+Shift+I, full screen F11, zoom Ctrl+= or Ctrl++ (with Shift where + needs it), Ctrl+- and Ctrl+0 (`src/rules.ts`).
 All others reach the page, Ctrl+R, F5 and Ctrl+Q too, e.g. for the reverse search of bash in a Terminal View; elsewhere they do nothing.
 It takes their letters as the page does ([keys](../gui/interaction.md#keys)): the one typed, or, where that is not Latin, the one at the place of the key.
+It takes Ctrl+0 by the place of 0 on the top row too (`Digit0`), where the layout types another character there, e.g. à on AZERTY and é on a Czech layout; =, + and - have keys there that type them, so they are taken as typed.
 It has no title bar from the system: the GUI draws its own ([looks](../gui/looks.md#the-title-bar)), and Chromium the window buttons over its right end (Electron's `titleBarOverlay`, `src/titleBar.ts`).
 The buttons take the page's theme colour as it changes, their symbols light or dark against it.
 One Desktop runs per `HEPHAISTOS_HOME`, with its profile in the state directory.

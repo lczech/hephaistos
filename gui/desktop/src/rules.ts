@@ -59,6 +59,9 @@ const WITH_CONTROL: Record<string, KeyAction> = {
   "-": "zoomOut",
   "0": "zoomReset",
 };
+// Where the layout types another character in the place of 0 on the top row, e.g. à on AZERTY and
+// é on a Czech layout, Ctrl+0 is taken by that place; =, + and - have keys there that type them.
+const ZOOM_RESET_PLACE = "Digit0";
 const WITH_CONTROL_SHIFT: Record<string, KeyAction> = {
   R: "reload",
   Q: "quit",
@@ -73,5 +76,5 @@ export function keyAction(key: Key): KeyAction | null {
   // A letter in the case Shift gives it, whatever Caps Lock makes of it; any other key as it is.
   const letter = letterOf(key);
   if (key.shift) return WITH_CONTROL_SHIFT[letter?.toUpperCase() ?? key.key] ?? null;
-  return WITH_CONTROL[letter ?? key.key] ?? null;
+  return WITH_CONTROL[letter ?? key.key] ?? (key.code === ZOOM_RESET_PLACE ? "zoomReset" : null);
 }

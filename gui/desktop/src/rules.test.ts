@@ -54,6 +54,24 @@ describe("the window's keys", () => {
     expect(keyAction(key("0", control))).toBe("zoomReset");
   });
 
+  it("zoom on layouts that type other characters in the places of 0, = and -", () => {
+    const placed = (name: string, code: string, held = control) => ({ ...key(name, held), code });
+    // AZERTY: à in the place of 0, - in that of 6, = and + (with Shift) in that of =.
+    expect(keyAction(placed("à", "Digit0"))).toBe("zoomReset");
+    expect(keyAction(placed("=", "Equal"))).toBe("zoomIn");
+    expect(keyAction(placed("+", "Equal", controlShift))).toBe("zoomIn");
+    expect(keyAction(placed("-", "Digit6"))).toBe("zoomOut");
+    expect(keyAction(placed(")", "Minus"))).toBeNull(); // in the place of -: to the page
+    // Czech: é in the place of 0, + in that of 1, = in that of -, and - in that of /.
+    expect(keyAction(placed("é", "Digit0"))).toBe("zoomReset");
+    expect(keyAction(placed("+", "Digit1"))).toBe("zoomIn");
+    expect(keyAction(placed("=", "Minus"))).toBe("zoomIn");
+    expect(keyAction(placed("-", "Slash"))).toBe("zoomOut");
+    // US: as typed.
+    expect(keyAction(placed("0", "Digit0"))).toBe("zoomReset");
+    expect(keyAction(placed("0", "Numpad0"))).toBe("zoomReset");
+  });
+
   it("are the same with Caps Lock on, which turns the case of letters", () => {
     expect(keyAction(key("r", controlShift))).toBe("reload");
     expect(keyAction(key("q", controlShift))).toBe("quit");
