@@ -13,6 +13,8 @@ The commands to run are in the [README](../README.md#development).
 - Decide from what a program gives as data, never from its messages: exit codes, formats we choose (`git --porcelain -z`, the `-F` of tmux), and state we check (a socket that answers, a session still listed).
   Messages are for people and change between versions and languages, so they only go into ours.
   Where there is no other way, matching a message is a workaround, as above: named as one, tested with each version, and failing loudly on a message it does not know.
+- A failure about one item stays with that item: it is recorded or shown for that item, and the others go on.
+  A pass, a listing or a request over many Clones, Worktrees, Terminals or files never fails as a whole for one of them; the patterns for it are in [ideas/robustness.md](ideas/robustness.md).
 - The package version stays 0.1.0 until things are reasonably stable; only the API version moves ([ADR 004](decisions/004-server.md)).
 
 ## Commits

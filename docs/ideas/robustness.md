@@ -1,0 +1,39 @@
+# Ideas: one failure stays with its item
+
+Agreed 2026-11-24, after an audit on the terminal-view branch; the principle is in [development.md](../development.md#principles).
+A failure about one item (a Clone, a Worktree, a Terminal, a file, a log file, a check) is recorded or shown for that item, and the others go on.
+The Terminal cases found are fixed on terminal-view; those below are for a step of their own.
+They come from reading the source: each needs a test that shows it before its fix.
+
+## The patterns to reuse
+
+- `clone_observation` and `worktree_observation` (core/observers/clones.py) turn any error into the `error` column of that Clone or Worktree, and a failed Event.
+- `Result.problems` reaches `PassStatus.problems`: what a pass could not observe, shown in the status of the Daemon.
+- `Listing.unreadable` (core/state/terminals.py) keeps a row as it was when its item could not be read.
+- `utf8()` (core/utils/text.py) and `changes.utf8_text` make text from git safe to store and to send.
+- The scan of the registry gives each directory its own row, skipped or unreadable, with a note.
+- `terminal list` shows the last observed state, with a warning, when observing fails.
+
+## Found
+
+1. Text from git that is not UTF-8 (a branch name, an upstream, a lock reason, an error from git) reaches the database as it is, decoded with `surrogateescape`.
+   SQLite refuses lone surrogates, so the one write of the Clones observation fails, on every pass, and no Clone or Worktree is recorded.
+   The same holds for registering and scanning Clones.
+2. Surrogates stored escaped inside JSON (payloads of Events, the branches of a Clone) come back as lone surrogates from `json.loads`.
+   One such item makes the whole answer fail with 500: `/api/events`, `/api/clones`, `/api/repositories` and the details of a Clone.
+   The CLI survives them; the history and the graph already pass git text through `utf8_text`, except the branch of HEAD in the history.
+3. The write of the Clones observation is one transaction for all Clones: an error for one of them rolls back all.
+   A savepoint per Clone, its failure recorded as for its git phase, would keep the others.
+4. One administrative entry of a Worktree with an unreadable or garbled `gitdir` fails its whole Clone, and all its Worktrees stay as they were (`_worktree_names` in core/utils/git.py).
+   It could be skipped, as an entry without a name already is.
+5. A recorded Worktree whose directory became a symlink that loops makes `Path.resolve()` raise `RuntimeError`: in `recorded_checkout`, used for each Terminal and for paths given to the CLI, behind `/api/graph`, and in the scan of the registry.
+6. Listing files: `_holds` (core/utils/files.py) calls `is_dir()` outside any `try`, so a symlink into a directory that cannot be searched fails the whole listing; entry names and paths found by the search that are not UTF-8 fail it with 500.
+7. `clone list --refresh` and `worktree list --refresh` show nothing when observing fails, where `terminal list` shows the last state with a warning.
+8. Reading the log: one day file deleted meanwhile, or unreadable, fails `/api/log`, `hephaistos log` and the counts in `/api/status`; bad lines are already skipped one by one.
+9. One check of the Daemon raising an unexpected error (e.g. `PermissionError` reading the installed unit) drops all checks.
+
+## Related
+
+A filesystem that hangs is the same problem in time rather than in errors: one stuck mount must not hold the listings and texts of the others.
+The file-view branch plans a pool per mount for all access to the files of the user ("A pool per mount" in its `docs/ideas/daemon.md`, and its roadmap): an anyio `CapacityLimiter` per Filesystem inside a global one, a cap on stuck threads per mount, and an answer at once past it.
+The items here about files (6) fit into that pool once it exists.
