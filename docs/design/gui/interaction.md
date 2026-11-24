@@ -108,8 +108,14 @@ In a list, as VS Code's ([lists](lists.md#rows)), on the row focused:
 ## Controls
 
 React Aria Components (`react-aria-components`, unstyled), styled with our tokens, provide controls beyond the browser's own.
-Menus and popovers open by our own buttons (`Pressable`), for their tooltips: the "+" menu, filters (a menu for one choice, a dialog for many), the header menu.
+Menus and popovers open by our own buttons (`Pressable`), for their tooltips: the "+" menu, filters (a menu for one choice, a dialog for many), and the other pickers (`Picker`).
 The button of the View menu says its name, so it is a React Aria button, without a tooltip.
+Every right-click menu is a `ContextMenu` (`components/ContextMenu.tsx`): those of rows (`RowMenu`), of a list header (`ColumnsMenu`) and of the Terminal View.
+React Aria opens it (`useContextMenu`), by the right button, a long press, the menu key or Shift+F10, and keeps the browser's own menu from showing; its popover lies at the point asked for (`getTargetRect`), drawn over the page, so where the element sits, e.g. in a Panel, does not move it.
+In a Terminal View, xterm.js sends Shift+F10 to the program and cancels it, so of the two keys only the menu key opens it.
+By a key, its first item has the focus, and it opens below what was focused, in a list; closed, it gives the focus back to where it was.
+A right-click elsewhere while it is open closes it, and is left to the browser, which shows its own menu, the Desktop none; on the header of the list whose header menu is open, it opens that menu anew there.
+React Aria's `MenuTrigger` with `trigger="contextMenu"` does not fit these: it takes what opens it to be pressable (`usePress`), whose handling of clicks and keys would take those of rows and of xterm.js.
 
 ### Search field
 

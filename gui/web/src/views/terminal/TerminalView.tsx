@@ -9,8 +9,8 @@ import { ClipboardPaste, Copy, ExternalLink, Skull, SquarePower, TextSelect } fr
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { letterOf } from "../../../../desktop/src/letters";
 import { useTerminalActions, useTerminals } from "../../api/queries";
+import { type MenuPlace, useContextMenuTrigger } from "../../components/ContextMenu";
 import controls from "../../components/controls.module.css";
-import { cssVars } from "../../components/cssVars";
 import { IconButton } from "../../components/IconButton";
 import { type RowAction, RowMenu } from "../../components/list/RowMenu";
 import { BarGroup, ViewBar, ViewPage } from "../../components/ViewBar";
@@ -228,8 +228,10 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   // What the look of xterm.js follows: the theme, the font of code, and [gui.terminal].
   const look = useAppliedLook();
   const [asked, setAsked] = useState<Asked | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number; groups: RowAction[][] } | null>(null);
-  const anchor = useRef<HTMLSpanElement>(null);
+  const [menu, setMenu] = useState<{ at: MenuPlace; groups: RowAction[][] } | null>(null);
+  const menuProps = useContextMenuTrigger((at) =>
+    setMenu({ at, groups: menuGroups(shown.current?.terminal, hovered.current, notify) }),
+  );
   const hovered = useRef<string | null>(null); // the link under the mouse, for the menu
   const showTitle = useEffectEvent((title: string) => setTooltip?.(title || undefined));
 
@@ -484,51 +486,28 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
           )}
         </div>
       )}
-      <div className={styles.frame}>
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: the right-click menu, as in other terminals; its actions are keys too */}
-        <div
-          ref={box}
-          className={styles.terminal}
-          onDragOver={(event) => {
-            const types = event.dataTransfer.types;
-            if (types.includes("text/uri-list") || types.includes("Files")) event.preventDefault();
-          }}
-          onDrop={(event) => {
-            // Files dropped, e.g. from the file manager: their paths, quoted, as typed.
-            const types = event.dataTransfer.types;
-            if (!types.includes("text/uri-list") && !types.includes("Files")) return;
-            event.preventDefault();
-            const paths = droppedPaths(event.dataTransfer.getData("text/uri-list"));
-            if (paths.length > 0) shown.current?.terminal.paste(`${paths.map(quoted).join(" ")} `);
-            else
-              notify("The paths of files dropped are not known here, or hold control characters");
-          }}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            const groups = menuGroups(shown.current?.terminal, hovered.current, notify);
-            // From the corner of its frame, which it fills, as the List places its menus.
-            const at = event.currentTarget.getBoundingClientRect();
-            setMenu({ x: event.clientX - at.left, y: event.clientY - at.top, groups });
-          }}
-        />
-        {menu && (
-          <>
-            <span
-              ref={anchor}
-              className={styles.anchor}
-              style={cssVars({ "--x": `${menu.x}px`, "--y": `${menu.y}px` })}
-            />
-            <RowMenu
-              key={`${menu.x} ${menu.y}`}
-              label="Terminal"
-              anchor={anchor}
-              keyboard={false}
-              onClose={() => setMenu(null)}
-              groups={menu.groups}
-            />
-          </>
-        )}
-      </div>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the right-click menu, as in other terminals; its actions are keys too */}
+      <div
+        {...menuProps}
+        ref={box}
+        className={styles.terminal}
+        onDragOver={(event) => {
+          const types = event.dataTransfer.types;
+          if (types.includes("text/uri-list") || types.includes("Files")) event.preventDefault();
+        }}
+        onDrop={(event) => {
+          // Files dropped, e.g. from the file manager: their paths, quoted, as typed.
+          const types = event.dataTransfer.types;
+          if (!types.includes("text/uri-list") && !types.includes("Files")) return;
+          event.preventDefault();
+          const paths = droppedPaths(event.dataTransfer.getData("text/uri-list"));
+          if (paths.length > 0) shown.current?.terminal.paste(`${paths.map(quoted).join(" ")} `);
+          else notify("The paths of files dropped are not known here, or hold control characters");
+        }}
+      />
+      {menu && (
+        <RowMenu label="Terminal" at={menu.at} onClose={() => setMenu(null)} groups={menu.groups} />
+      )}
       {asked && <TerminalDialog asked={asked} onClose={() => setAsked(null)} />}
     </ViewPage>
   );

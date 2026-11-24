@@ -47,7 +47,7 @@
 }
 
 .head {
-  position: relative; /* for what it places: the drop line, the anchor of the menu */
+  position: relative; /* for the drop line it places */
   padding: var(--space-half) var(--space-3) var(--space-half) 0;
   color: var(--text-muted);
 }
@@ -76,15 +76,6 @@
 
 .header[data-dragging] {
   opacity: var(--dimmed);
-}
-
-/* Where the header was clicked, for its menu. */
-.anchor {
-  position: absolute;
-  top: var(--y);
-  left: var(--x);
-  width: 0;
-  height: 0;
 }
 
 .rows {

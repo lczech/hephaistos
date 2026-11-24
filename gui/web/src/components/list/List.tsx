@@ -15,6 +15,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { mergeProps } from "react-aria";
+import { type MenuPlace, useContextMenuTrigger } from "../ContextMenu";
 import { type CssVars, cssVars } from "../cssVars";
 import { flash } from "../flash";
 import { ColumnHeader } from "./ColumnHeader";
@@ -33,17 +35,12 @@ import { type Drawn, type RowsHandle, VirtualRows } from "./VirtualRows";
 /** How a row's square is coloured: amber, red, or filled red; or its row quieter. */
 export type Tone = "warning" | "danger" | "alarm" | "muted";
 
-/** A click with the right button, or the menu key's. */
-type Clicked = Pick<globalThis.MouseEvent, "target" | "clientX" | "clientY" | "preventDefault">;
-
 const NO_VALUES: string[] = [];
 
-/** Where a list's header menu opens, for which column, and whether by the keyboard. */
+/** Where a list's header menu opens, and for which column. */
 interface Menu {
-  x: number;
-  y: number;
+  at: MenuPlace;
   column: string | undefined;
-  keyboard: boolean;
 }
 
 /** How a row is opened: by a click of which button, or by a key, as the button's first. */
@@ -188,26 +185,9 @@ export function List<TData extends RowData>({
   const grid = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLParagraphElement>(null);
   const head = useRef<HTMLDivElement>(null);
-  const anchor = useRef<HTMLSpanElement>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
-  // A row's menu: which row's, where in it, and whether asked for by the keyboard.
-  const [rowMenuAt, setRowMenuAt] = useState<{
-    id: string;
-    x: number;
-    y: number;
-    keyboard: boolean;
-    copy: boolean; // asked for on its copy stuck, not on the row itself
-  } | null>(null);
-  // Whether the last key pressed in the list asks for a menu (the menu key, Shift+F10): told apart
-  // by the key, as Chromium places such a menu at the element focused, as a click there; jsdom at
-  // (0, 0).
-  const menuKey = useRef(false);
-  const byKeyboard = (event: Clicked) => {
-    const keyed = menuKey.current;
-    menuKey.current = false;
-    return keyed || (event.clientX === 0 && event.clientY === 0);
-  };
-  const rowAnchor = useRef<HTMLSpanElement>(null);
+  // A row's menu: which row's, and where, on the row or on its copy stuck.
+  const [rowMenuAt, setRowMenuAt] = useState<{ id: string; at: MenuPlace } | null>(null);
   const list = useId();
   const {
     hasNextPage = false,
@@ -248,55 +228,39 @@ export function List<TData extends RowData>({
     if (event.detail > 2 || (event.detail === 1 && selected)) return;
     opening();
   };
-  // Where the header was clicked, or, from the keyboard, below the header focused. While the
-  // menu is open, React Aria makes the page inert, so that a click reaches what it lays over
-  // the page, or the document: it is for what lies below by where it is, the header opening the
-  // menu there; anything else closes it.
-  const showMenu = (event: Clicked) => {
-    if (head.current === null) return;
-    const below = head.current.contains(event.target as Node)
-      ? (event.target as Element)
-      : [...head.current.querySelectorAll("[data-column]"), head.current].find((at) =>
-          within(at.getBoundingClientRect(), event.clientX, event.clientY),
-        );
-    if (below === undefined) return setMenu(null);
-    event.preventDefault();
-    const target = below.closest<HTMLElement>("[data-column]");
+  // The header menu for the column asked on, if one to arrange: where clicked, or, from the
+  // keyboard, below the header focused.
+  const placeMenu = (at: MenuPlace): Menu => {
+    const target = at.from.closest<HTMLElement>("[data-column]");
     const id = target?.dataset.column;
     const column = id === undefined ? undefined : table.getColumn(id);
-    const keyboard = byKeyboard(event);
-    const at =
-      keyboard && target
-        ? { x: target.getBoundingClientRect().left, y: target.getBoundingClientRect().bottom }
-        : { x: event.clientX, y: event.clientY };
-    const { left, top } = head.current.getBoundingClientRect();
-    setMenu({
-      x: at.x - left,
-      y: at.y - top,
+    const box = target?.getBoundingClientRect();
+    return {
+      at: at.keyboard && box ? { ...at, x: box.left, y: box.bottom } : at,
       column: column && arrangeable(column.columnDef) ? column.id : undefined,
-      keyboard,
-    });
+    };
   };
-  // A row's menu where it was clicked or long pressed; from the keyboard, below its start. Made
-  // only then: a row without one leaves the browser's own.
-  // On the row itself, not its details, which keep the browser's own.
-  const showRowMenu = (event: MouseEvent<HTMLElement>, row: TData, id: string, copy: boolean) => {
-    const own = event.currentTarget.firstElementChild ?? event.currentTarget;
-    if (event.target !== event.currentTarget && !own.contains(event.target as Node)) return;
-    if (rowMenu?.(row) === undefined) return;
-    event.preventDefault();
-    const box = own.getBoundingClientRect();
-    const keyboard = byKeyboard(event);
-    const [x, y] = keyboard ? [0, box.height] : [event.clientX - box.left, event.clientY - box.top];
-    setRowMenuAt({ id, x, y, keyboard, copy });
+  const headMenu = useContextMenuTrigger(
+    layout === "columns" ? (at) => setMenu(placeMenu(at)) : undefined,
+  );
+  // A right-click elsewhere while the header menu is open, which lands on what React Aria lays
+  // over the page: over the header, its menu opens anew there, for the column below.
+  const menuElsewhere = (x: number, y: number) => {
+    if (head.current === null || menu === null) return false;
+    const below = [...head.current.querySelectorAll("[data-column]"), head.current].find((at) =>
+      within(at.getBoundingClientRect(), x, y),
+    );
+    if (below === undefined) return false;
+    setMenu(placeMenu({ target: head.current, from: below, x, y, keyboard: false }));
+    return true;
+  };
+  // A row's menu where it was clicked or long pressed; from the keyboard, below the row itself,
+  // at its start.
+  const openRowMenu = (id: string, at: MenuPlace) => {
+    const own = (at.target.firstElementChild ?? at.target).getBoundingClientRect();
+    setRowMenuAt({ id, at: at.keyboard ? { ...at, x: own.left, y: own.bottom } : at });
   };
   const { dropProps, line, carried } = useColumnDrop(table, head, layout);
-  useEffect(() => {
-    if (menu === null) return;
-    const again = (event: globalThis.MouseEvent) => event.defaultPrevented || showMenu(event);
-    document.addEventListener("contextmenu", again);
-    return () => document.removeEventListener("contextmenu", again);
-  });
   // As wide as its widest cell, the header's too: measured with only its width given by them,
   // in each row, as each lays out the columns on its own; those of lists within details aside.
   const fitColumn = (id: string) => {
@@ -528,9 +492,8 @@ export function List<TData extends RowData>({
                 ahead?.(row.original);
               }
         }
-        onContextMenu={
-          rowMenu && ((event) => showRowMenu(event, row.original, row.id, copy !== undefined))
-        }
+        onMenu={rowMenu && ((at) => openRowMenu(row.id, at))}
+        hasMenu={() => rowMenu?.(row.original) !== undefined}
         data-index={copy ? undefined : drawn?.index}
         data-first={index === 0 || undefined}
         className={styles.item}
@@ -602,19 +565,18 @@ export function List<TData extends RowData>({
               ),
             })),
           ])}
-          {rowMenuAt?.id === row.id && rowMenuAt.copy === (copy !== undefined) && (
-            <RowMenuAt
-              at={rowMenuAt}
-              anchor={rowAnchor}
-              menu={rowMenu?.(row.original)}
-              onClose={() => setRowMenuAt(null)}
-            />
-          )}
         </div>
         {shown && !folding && !still && !view && !copy && (
           // Focusable, so that a click within takes the focus here, not to the row, whose keys
           // would then act on it rather than scroll: as on any page, but for Escape.
-          <Cell block tabIndex={-1} className={styles.details} data-bare={bareDetails || undefined}>
+          // Its own right-click menu is the browser's, not the row's.
+          <Cell
+            block
+            tabIndex={-1}
+            className={styles.details}
+            data-bare={bareDetails || undefined}
+            onContextMenu={(event) => event.stopPropagation()}
+          >
             <section id={`${id}-details`} aria-label={detailsLabel}>
               {details(row.original)}
             </section>
@@ -623,6 +585,11 @@ export function List<TData extends RowData>({
       </Row>
     );
   };
+  // The menu of the row it was asked for, closed once that row or its menu goes, so that it does
+  // not open again with a row of the same ID.
+  const menuRow = rowMenuAt && byId.get(rowMenuAt.id);
+  const shownRowMenu = menuRow && rowMenu?.(menuRow.original);
+  if (rowMenuAt && !shownRowMenu) setRowMenuAt(null);
   return (
     <div
       ref={frame}
@@ -641,12 +608,8 @@ export function List<TData extends RowData>({
         role="treegrid"
         aria-label={label}
         aria-rowcount={rows.length + 1} // the header too
-        onKeyDown={(event) => {
-          menuKey.current = event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey);
-          onKeyDown(event);
-        }}
+        onKeyDown={onKeyDown}
         onPointerDown={() => {
-          menuKey.current = false;
           if (grid.current) delete grid.current.dataset.keys;
         }}
         onFocus={() => {
@@ -665,12 +628,11 @@ export function List<TData extends RowData>({
       >
         {/* biome-ignore lint/a11y/useSemanticElements lint/a11y/useFocusableInteractive: a treegrid's header row, laying out its columns on its own, not as a table's; its buttons take the focus */}
         <div
-          {...dropProps}
+          {...mergeProps(dropProps, headMenu)}
           ref={head}
           role="row"
           aria-rowindex={1}
           className={styles.head}
-          onContextMenu={layout === "columns" ? showMenu : undefined}
         >
           {layout === "lines" ? (
             <HeaderCell>
@@ -718,23 +680,6 @@ export function List<TData extends RowData>({
           )}
           {line !== null && (
             <span className={styles.dropLine} style={cssVars({ "--x": `${line}px` })} />
-          )}
-          {menu && (
-            <>
-              <span
-                ref={anchor}
-                className={styles.anchor}
-                style={cssVars({ "--x": `${menu.x}px`, "--y": `${menu.y}px` })}
-              />
-              <ColumnsMenu
-                key={`${menu.x} ${menu.y}`} // opened anew where clicked again
-                table={table}
-                clicked={menu.column}
-                anchor={anchor}
-                keyboard={menu.keyboard}
-                onClose={() => setMenu(null)}
-              />
-            </>
           )}
         </div>
         {rows.length > 0 && (
@@ -785,6 +730,23 @@ export function List<TData extends RowData>({
           />
         )}
       </div>
+      {menu && (
+        <ColumnsMenu
+          table={table}
+          clicked={menu.column}
+          at={menu.at}
+          onElsewhere={menuElsewhere}
+          onClose={() => setMenu(null)}
+        />
+      )}
+      {rowMenuAt && shownRowMenu && (
+        <RowMenu
+          label={shownRowMenu.label}
+          groups={shownRowMenu.groups}
+          at={rowMenuAt.at}
+          onClose={() => setRowMenuAt(null)}
+        />
+      )}
       {message !== null && <p className={problem ? styles.problem : styles.quiet}>{message}</p>}
       {hasNextPage && (
         <p ref={end} className={styles.quiet}>
@@ -795,42 +757,22 @@ export function List<TData extends RowData>({
   );
 }
 
-/** A row's menu, opened where it was asked for in the row: at an anchor placed there. */
-function RowMenuAt({
-  at,
-  anchor,
-  menu,
-  onClose,
-}: {
-  at: { x: number; y: number; keyboard: boolean };
-  anchor: RefObject<HTMLSpanElement | null>;
-  menu: { label: string; groups: RowAction[][] } | undefined;
-  onClose: () => void;
+/**
+ * A treegrid's row: its own cells, and below them its details; its menu placed by `onMenu`, where
+ * `hasMenu` says, asked only as it opens.
+ */
+function Row({
+  onMenu,
+  hasMenu,
+  ...props
+}: HTMLAttributes<HTMLDivElement> & {
+  ref?: Ref<HTMLDivElement>;
+  onMenu?: ((at: MenuPlace) => void) | undefined;
+  hasMenu?: () => boolean;
 }) {
-  if (menu === undefined) return null;
-  return (
-    <>
-      <span
-        ref={anchor}
-        className={styles.anchor}
-        style={cssVars({ "--x": `${at.x}px`, "--y": `${at.y}px` })}
-      />
-      <RowMenu
-        key={`${at.x} ${at.y}`} // opened anew where clicked again
-        label={menu.label}
-        groups={menu.groups}
-        anchor={anchor}
-        keyboard={at.keyboard}
-        onClose={onClose}
-      />
-    </>
-  );
-}
-
-/** A treegrid's row: its own cells, and below them its details. */
-function Row(props: HTMLAttributes<HTMLDivElement> & { ref?: Ref<HTMLDivElement> }) {
+  const menu = useContextMenuTrigger(onMenu, hasMenu);
   // biome-ignore lint/a11y/useSemanticElements lint/a11y/useFocusableInteractive: a treegrid's row, as each row lays out its columns on its own, not as a table's
-  return <div role="row" {...props} />;
+  return <div role="row" {...mergeProps(props, menu)} />;
 }
 
 /**

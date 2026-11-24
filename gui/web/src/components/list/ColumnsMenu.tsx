@@ -1,8 +1,8 @@
 import { useAtom } from "@tanstack/react-store";
 import type { Column, ReactTable, RowData } from "@tanstack/react-table";
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
-import type { RefObject } from "react";
-import { Menu, MenuItem, MenuSection, Popover, Separator } from "react-aria-components";
+import { MenuItem, MenuSection, Separator } from "react-aria-components";
+import { ContextMenu, type MenuPlace } from "../ContextMenu";
 import popover from "../popover.module.css";
 import styles from "./ColumnsMenu.module.css";
 import { arrangedOrder, movable, movedPast } from "./columns";
@@ -12,8 +12,8 @@ import type { ListFeatures } from "./table";
 interface Props<TData extends RowData> {
   table: ReactTable<ListFeatures, TData>;
   clicked: string | undefined; // the column whose header was clicked, if one to arrange
-  anchor: RefObject<HTMLElement | null>; // where it was clicked
-  keyboard: boolean; // whether opened by it: then its first item is focused
+  at: MenuPlace; // where it was asked for
+  onElsewhere: (x: number, y: number) => boolean; // a right-click elsewhere: true if over the header
   onClose: () => void;
 }
 
@@ -25,8 +25,8 @@ interface Props<TData extends RowData> {
 export function ColumnsMenu<TData extends RowData>({
   table,
   clicked,
-  anchor,
-  keyboard,
+  at,
+  onElsewhere,
   onClose,
 }: Props<TData>) {
   const kind = table.options.meta?.kind ?? "";
@@ -70,71 +70,54 @@ export function ColumnsMenu<TData extends RowData>({
     label: `Move "${name}" ${step < 0 ? "left" : "right"}`,
   }));
   return (
-    <Popover
-      className={popover.popover}
-      triggerRef={anchor}
-      isOpen
-      onOpenChange={(open) => open || onClose()}
-      placement="bottom start"
-    >
-      <Menu
-        className={popover.menu}
-        aria-label="Columns"
-        autoFocus={keyboard ? "first" : true}
-        onClose={onClose}
-        onContextMenu={(event) => {
-          event.preventDefault(); // nor is it for the header below
-          event.stopPropagation();
-        }}
+    <ContextMenu at={at} label="Columns" onClose={onClose} onElsewhere={onElsewhere}>
+      <MenuSection
+        aria-label="Columns shown"
+        selectionMode="multiple"
+        selectedKeys={shown}
+        onSelectionChange={choose}
+        shouldCloseOnSelect={false}
       >
-        <MenuSection
-          aria-label="Columns shown"
-          selectionMode="multiple"
-          selectedKeys={shown}
-          onSelectionChange={choose}
-          shouldCloseOnSelect={false}
-        >
-          {columns.map((column) => (
+        {columns.map((column) => (
+          <MenuItem
+            key={column.id}
+            id={column.id}
+            className={styles.item}
+            isDisabled={reasons.has(column.id)}
+            textValue={column.columnDef.header as string}
+          >
+            {/* Its own tooltip: React Aria's items take none. */}
+            <span className={styles.label} title={reasons.get(column.id)}>
+              <Check className={styles.tick} aria-hidden="true" />
+              {column.columnDef.header as string}
+            </span>
+          </MenuItem>
+        ))}
+      </MenuSection>
+      <Separator className={popover.separator} />
+      {typeof name === "string" && (
+        <MenuSection className={styles.moves} aria-label={`Move "${name}"`}>
+          {moves.map(({ step, order, Icon, label }) => (
             <MenuItem
-              key={column.id}
-              id={column.id}
+              key={step}
+              id={step}
               className={styles.item}
-              isDisabled={reasons.has(column.id)}
-              textValue={column.columnDef.header as string}
+              aria-label={label}
+              isDisabled={order === undefined}
+              shouldCloseOnSelect={false}
+              onAction={() => order && setMoved(order)}
             >
-              {/* Its own tooltip: React Aria's items take none. */}
-              <span className={styles.label} title={reasons.get(column.id)}>
-                <Check className={styles.tick} aria-hidden="true" />
-                {column.columnDef.header as string}
+              <span className={styles.label} title={label}>
+                <Icon aria-hidden="true" />
               </span>
             </MenuItem>
           ))}
         </MenuSection>
-        <Separator className={popover.separator} />
-        {typeof name === "string" && (
-          <MenuSection className={styles.moves} aria-label={`Move "${name}"`}>
-            {moves.map(({ step, order, Icon, label }) => (
-              <MenuItem
-                key={step}
-                id={step}
-                className={styles.item}
-                aria-label={label}
-                isDisabled={order === undefined}
-                shouldCloseOnSelect={false}
-                onAction={() => order && setMoved(order)}
-              >
-                <span className={styles.label} title={label}>
-                  <Icon aria-hidden="true" />
-                </span>
-              </MenuItem>
-            ))}
-          </MenuSection>
-        )}
-        <MenuItem className={styles.item} onAction={() => resetLook(kind)}>
-          <span className={styles.label}>Reset columns</span>
-        </MenuItem>
-      </Menu>
-    </Popover>
+      )}
+      <MenuItem className={styles.item} onAction={() => resetLook(kind)}>
+        <span className={styles.label}>Reset columns</span>
+      </MenuItem>
+    </ContextMenu>
   );
 }
 

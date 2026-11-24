@@ -30,7 +30,7 @@ What a row opens, and how it shows that, is in [interaction](interaction.md#rows
 
 A row may have actions: icons after what names it, shown while it is pointed at or holds the focus of the keyboard, its name then making room, cut off, so that its other cells stay as they are (`actions`).
 A View may ask for what a row opens as it is pointed at or focused (`ahead`), and for what it shows as it comes into view, or near it (`seen`): as it is drawn, and again as the rows or what the View asks change.
-It may have a menu, by the right button, a long press, or the menu key or Shift+F10 on the row, not in its details (`menu`, `RowMenu`): what can be done with it, in groups, each by its icon, a View's in its family's colour.
+It may have a menu, by the right button, a long press, or the menu key or Shift+F10 on the row, not in its details, which leave it to the browser, as a row without a menu does (`menu`, `RowMenu`, a [`ContextMenu`](interaction.md#controls)): what can be done with it, in groups, each by its icon, a View's in its family's colour.
 The keys move between rows and open them ([interaction](interaction.md#keys)).
 The row focused is the only selection (`aria-selected`), by its ID, so that it stays as rows change: once it goes, the row holding it takes the focus, as a folder closed, else the row now at its place, or the one before where it was the last.
 A click focuses its row too, its square's button included, so that the keys go on from there; a click within its details focuses them, not the row, so that the keys scroll there as on any page, but for Escape.
@@ -139,7 +139,7 @@ Column widths can be dragged.
 A double click on a column's edge fits it to the cells drawn, those near the view, at most as wide as the list.
 A View whose stylesheet needs a column's width, e.g. the graph's, names a variable for it (`widths`), which the List sets as the column is dragged: the View itself need not draw again meanwhile, and does not.
 A column may be hidden until shown, e.g. one whose values cost to ask for; a View then asks only for the shown columns' (`useHidden`).
-In columns, the header's context menu (the right button; a long press on Android) shows or hides columns, moves the one clicked left or right past those shown, and resets the list's look, its layout too.
+In columns, the header's context menu (the right button; a long press on Android; `ColumnsMenu`) shows or hides columns, moves the one clicked left or right past those shown, and resets the list's look, its layout too.
 Dragging a header with a mouse moves its column too (React Aria's `useDrag`, the header row its `useDrop`).
 It goes to the gap between the headers shown nearest to where it is dropped, an accent line showing which while dragging.
 With a finger, whose long press opens the menu, its ← and → move it instead.

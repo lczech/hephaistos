@@ -1,13 +1,4 @@
-/* A Terminal View: xterm.js fills the Panel, on the background of the other Panels, in a frame
-   that the anchor of its menu is placed in. */
-.frame {
-  position: relative;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-}
-
+/* A Terminal View: xterm.js fills the Panel, on the background of the other Panels. */
 .terminal {
   flex: 1;
   min-height: 0;
@@ -21,14 +12,4 @@
   padding: var(--space-1) var(--space-2);
   border-bottom: 1px solid var(--border);
   color: var(--text-muted);
-}
-
-/* Where the right-click menu opens: the point clicked, from the corner of the frame, set by the
-   View; not fixed, as the overlay of dockview holding the Panel would be its containing block. */
-.anchor {
-  position: absolute;
-  top: var(--y);
-  left: var(--x);
-  width: 0;
-  height: 0;
 }

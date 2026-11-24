@@ -217,8 +217,20 @@ describe("a list, for screen readers", () => {
   });
 });
 
+/** The menu of a fruit in the basket. */
+const fruitMenu = (fruit: Fruit) => ({
+  label: `Actions on ${fruit.name}`,
+  groups: [[{ id: "copy", label: "Copy", icon: Copy, onAction: () => {} }]],
+});
+
 /** Fruits as given, each opening its details, a button of its own in its row, and a menu. */
-function Basket({ fruits }: { fruits: string[] }) {
+function Basket({
+  fruits,
+  menu = fruitMenu,
+}: {
+  fruits: string[];
+  menu?: (fruit: Fruit) => ReturnType<typeof fruitMenu> | undefined;
+}) {
   const columns = column.columns([
     column.display({ id: "square", cell: Chevron }),
     column.display({ id: "act", cell: () => <button type="button">Peel</button> }),
@@ -247,10 +259,7 @@ function Basket({ fruits }: { fruits: string[] }) {
       older="fruits"
       detailsLabel="Fruit details"
       details={(fruit) => <button type="button">Eat the {fruit.name}</button>}
-      menu={(fruit) => ({
-        label: `Actions on ${fruit.name}`,
-        groups: [[{ id: "copy", label: "Copy", icon: Copy, onAction: () => {} }]],
-      })}
+      menu={menu}
     />
   );
 }
@@ -386,6 +395,36 @@ describe("a list, by the keys", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     expect(fireEvent.contextMenu(screen.getByText("apple"))).toBe(false);
     expect(await screen.findByRole("menu", { name: "Actions on apple" })).toBeVisible();
+  });
+
+  it("closes a row's menu for a right-click elsewhere, not within it", async () => {
+    render(<Basket fruits={["apple"]} />);
+    fireEvent.contextMenu(screen.getByText("apple"));
+    const menu = await screen.findByRole("menu", { name: "Actions on apple" });
+    expect(fireEvent.contextMenu(within(menu).getAllByRole("menuitem")[0] as Element)).toBe(false);
+    expect(menu).toBeInTheDocument();
+    expect(fireEvent.contextMenu(document.body)).toBe(true); // the browser shows its own
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("asks for the menu of a row only as it opens, the browser showing its own where none", () => {
+    const menu = vi.fn((fruit: Fruit) => (fruit.name === "apple" ? fruitMenu(fruit) : undefined));
+    render(<Basket fruits={["apple", "pear"]} menu={menu} />);
+    expect(menu).not.toHaveBeenCalled();
+    expect(fireEvent.contextMenu(screen.getByText("pear"))).toBe(true); // not prevented
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(fireEvent.contextMenu(screen.getByText("apple"))).toBe(false);
+    expect(screen.getByRole("menu", { name: "Actions on apple" })).toBeVisible();
+  });
+
+  it("closes the menu of a row once the row goes, not opening it as the row comes back", () => {
+    const { rerender } = render(<Basket fruits={["apple", "pear"]} />);
+    fireEvent.contextMenu(screen.getByText("apple"));
+    expect(screen.getByRole("menu", { name: "Actions on apple" })).toBeVisible();
+    rerender(<Basket fruits={["pear"]} />);
+    expect(screen.queryByRole("menu")).toBeNull();
+    rerender(<Basket fruits={["apple", "pear"]} />);
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   it("leaves the focus where a click took it out of the list, as rows change", async () => {
