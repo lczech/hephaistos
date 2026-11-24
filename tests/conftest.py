@@ -4,6 +4,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import uuid
 from collections.abc import Generator, Iterator
 from pathlib import Path
@@ -38,6 +39,24 @@ BASE = pytest.StashKey[Path]()
 
 #: The name of this run in the environment of pytest (`guards.RUN_VARIABLE`).
 RUN = pytest.StashKey[str]()
+#: The temporary folder of this run, before any fixture (`pytest_configure`).
+RUN_HOME = pytest.StashKey[tempfile.TemporaryDirectory[str]]()
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Points HOME, HEPHAISTOS_HOME and the XDG folders at a temporary folder of this run, before
+    any fixture of any scope sets up, so that none starts with the real ones; `guarded` points
+    them at those of each test. pytest makes its own temporary folder later, for the fixtures."""
+    found = tempfile.TemporaryDirectory(prefix="hephaistos-tests-")
+    config.stash[RUN_HOME] = found
+    for name in (*guards.HOMES, *guards.XDG):
+        os.environ[name] = str(Path(found.name) / name.lower())
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    """Removes the temporary folder of this run."""
+    if (found := config.stash.get(RUN_HOME, None)) is not None:
+        found.cleanup()
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:

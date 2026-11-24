@@ -324,3 +324,35 @@ def test_the_audit_hook_lets_this_machine_through(tmp_path: Path) -> None:
             client.connect(str(path))
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sent:
         sent.sendto(b"", ("127.0.0.1", port))
+
+
+#: A fixture of the whole session, which records the homes as it sets up.
+SESSION_WIDE = """
+import os
+
+import pytest
+
+import guards
+
+
+@pytest.fixture(scope="session")
+def homes():
+    return {name: os.environ.get(name) for name in (*guards.HOMES, *guards.XDG)}
+
+
+def test_homes(homes):
+    real = {name: str(path) for name, path in guards.REAL.items()}
+    for name, value in homes.items():
+        assert value is not None and value != real.get(name), name
+"""
+
+
+def test_a_fixture_of_a_wider_scope_starts_without_the_real_homes(
+    own_run: pytest.Pytester,
+) -> None:
+    """Before `guarded`, which only a fixture of a test can request: the run of its own takes
+    the homes of this test as the real ones."""
+    pytester = own_run
+    pytester.makepyfile(test_wide=SESSION_WIDE)
+    result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--import-mode=importlib")
+    result.assert_outcomes(passed=1)
