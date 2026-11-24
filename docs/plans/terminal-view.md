@@ -62,15 +62,17 @@ This step only keeps them possible: a Terminal View is addressed by the ID of it
   Closing the window or the GUI closes nothing.
   The question before closing is the one of the file-view branch, for unsaved work (`layout/tabs.ts`, `CloseDialog.tsx`), made general for any View, so step 21 waits for that branch to merge.
 - The rows of the Terminals View close a Terminal without a Panel, by their action; the bar of the Terminal View has no Close while its Terminal is open, and shows only while it has a button, i.e. Kill; Restore is in the note of the View, not the bar.
-- A Terminal closed elsewhere, e.g. by the CLI, the Terminals View or another GUI, closes its Panel too; one ended with programs left keeps it, with what is left and Kill.
+- A Terminal closed elsewhere, e.g. by the CLI, the Terminals View or another GUI, closes its Panel too, once nothing of it is left; one closing, or ended, with programs left keeps it, with what is left and Kill, until none is.
+  The stream says which, as the Core knows it (`closed`, `closing`, `ended`, `lost`, `screen`), and the View only shows it; while it shows nothing, a change of its Terminal in the Terminals has it ask its stream again.
 - Closing asks first when a program runs: the Core checks right before closing whether the process of the Terminal is in the foreground of its terminal, and refuses with the name of the program otherwise; the GUI then asks, and `terminal close` asks when run in a terminal.
   tmux ends the session at once, while processes that ignore SIGHUP run on: the Terminal stays, `closing`, while any process of it is left, found by its systemd scope, else by `HEPHAISTOS_TERMINAL` in their environment; the Daemon checks each second while one closes.
   For 5 s it says "closing…"; after that, the programs still running ("python3 is still running") and "Kill" (SIGKILL, `terminal kill`); nothing is killed without it.
-- Ctrl+D in an ended Terminal closes it, as attached from the CLI: control mode runs no key bindings, so the View does it; its Panel closes too, as `terminal attach` exits.
+- Ctrl+D in an ended Terminal closes it, as attached from the CLI: control mode runs no key bindings, so the stream of the Core does what our binding does; its Panel closes too, as its stream says it closed, as `terminal attach` exits.
 - A Terminal has one pane, as far as keys go: our tmux server binds the keys that split or make windows (`"`, `%`, `c`) to a message instead; the prompt of tmux and its CLI can still split, and the code that copes with several panes stays (decided with the user after step 13 was reverted).
 - A lost Terminal is restored as a new login shell, its earlier output gone, in its last current directory; where that is gone, in the nearest of its parents that exists, else in the home directory.
   Opening the GUI restores the lost Terminals of the Terminal Views in its Layout, and only those; the Terminals View restores one by its action.
   While processes of a lost Terminal are left, e.g. a program that ignored SIGHUP as its tmux server crashed, restoring is refused: "make is still running; kill it first, or open a new terminal", as systemd refuses a second scope of the same name, and the new shell would end at once.
+  Kill on a lost Terminal kills what is left, and it stays lost, to be restored (decided with the user, step 20).
 - Lost Terminals, and ended ones whose last screen went, are forgotten `terminals.forget_after_days` (30) after they were found gone, when the Daemon starts and every 24 h after, as a Machine may run for longer than that.
   A Terminal View of a forgotten one says it is gone, with Close.
 - A Terminal opened again in the same GUI focuses its Panel; another GUI, e.g. the phone, attaches a client of its own.
@@ -215,7 +217,9 @@ Decided with the user on 2026-11-24, after trying the Desktop (paste, Ctrl+R and
   Also whether an ending is known, in the API from the Core (`ending_known`), not worked out again by the GUI (decided with the user: the GUI shows, the Core decides).
 - [x] 18 The live connection wakes the check of closing Terminals when it finds the Terminals changed.
 - [x] 19 The stream: the heartbeat and silence of the live connection, shared, and a deadline to connect.
-- [ ] 20 A Terminal closed elsewhere closes its Panel: the stream says it closed, rather than the View guessing it from the Terminals; Ctrl+D in an ended Terminal closed by the stream of the Core, as tmux binds it for `terminal attach`, not by the View.
+- [x] 20 A Terminal closed elsewhere closes its Panel: the stream says it closed, rather than the View guessing it from the Terminals; Ctrl+D in an ended Terminal closed by the stream of the Core, as tmux binds it for `terminal attach`, not by the View.
+  Also Kill on a lost Terminal keeping it lost, and the failures of the Terminals View naming a Terminal once.
+  Found: tmux answers the command `if-shell` chose in a block of its own, after its own, with each version, so the stream expects two; one that closed by itself with programs left said `closed`, now `ended`, keeping its Panel; one closing, as hephaistos closed it, with programs left, is `closing`, keeping its Panel with what is left and Kill, until nothing is, when it is `closed`; the View asks its stream again once its Terminal changes in the Terminals, rather than working out from `started_at` that it is open again; the lookup before a stream, which observes, has a deadline for each step but none overall.
 - [ ] 21 Closing the Panel closes the Terminal, asking when a program runs, detaching while another client shows it; the bar without Close; after the file-view branch merges, on its question before closing, made general.
 - [ ] 22 The preload script of the Desktop, with `pathForFile` for dropped files.
 - [ ] 23 One pane by keys: the split and window keys of our tmux bound to a message.
