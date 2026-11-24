@@ -256,7 +256,7 @@ Names hephaistos gives have ASCII letters, digits, `-` and `_`, at most 64, not 
 The default name of a new Terminal is that of its directory, numbered from 1: `hephaistos-1`, `hephaistos-2`.
 
 Without a working Keeper, e.g. without tmux, a Machine without Terminals is no news; with some, it is logged and a problem of the pass ([Watcher](../daemon/watcher.md#failures)), and their rows stay as they were, their age showing it.
-One Terminal that cannot be observed keeps its row as it was, and the others are observed: one whose remains the Keeper cannot tell, e.g. as systemd does not answer about its scope, so that a closing one stays closing until it can, and never closes for want of an answer; one whose session the Keeper fails to adopt, left for the next observation.
+One Terminal that cannot be observed keeps its row as it was, and the others are observed: one whose remains the Keeper cannot tell, e.g. as systemd does not answer about its scope, so that a closing one stays closing until it can, and never closes for want of an answer; one whose session the Keeper cannot read, e.g. renamed by hand to no name, or in a directory it cannot look at ("terminal api not observed: cannot tell its directory from what tmux prints: Permission denied"); one whose session the Keeper fails to adopt, left for the next observation.
 Each is logged and a problem of the pass, as its message says it (`Result.problems`), and `terminal list` and `show` warn of it.
 The look of the Daemon each second at those that close writes what it found of the others, then fails as before for those it could not tell ([daemon](../daemon/daemon.md#running)).
 

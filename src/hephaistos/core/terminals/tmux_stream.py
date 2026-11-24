@@ -106,7 +106,7 @@ _STATE = (
     "pane_width",
     "pane_height",
     "history_size",
-    "history_limit",  # of the pane, set as it was made, whatever `history-limit` is now
+    "history_limit",  # of the pane: `history-limit` as it was made; from tmux 3.7, as set since
     "alternate_on",
     "alternate_saved_x",
     "alternate_saved_y",

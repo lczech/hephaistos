@@ -817,7 +817,7 @@ def test_ended_and_running_ones_list_together(keeper: TmuxKeeper, tmp_path: Path
         new(keeper, f"t{n}", tmp_path, *(("sh", "-c", f"exit {n}") if n % 2 else ("sleep", "600")))
     eventually(lambda: sum(s.ending is not None for s in keeper.sessions()) == 5)
     listing = keeper.listing()
-    assert listing.unreadable == frozenset()
+    assert listing.unreadable == {}
     statuses = {s.name: None if s.ending is None else s.ending.status for s in listing.sessions}
     assert statuses == {f"t{n}": n if n % 2 else None for n in range(10)}
 

@@ -115,7 +115,7 @@ def _left(
     of it are left, as none joins them then. After a reboot, nothing of them is expected to be
     left, so nothing is looked for. Apart, why it cannot be told of some (`Keeper.left`).
     """
-    listed = {session.terminal_id for session in listing.sessions} | listing.unreadable
+    listed = {session.terminal_id for session in listing.sessions} | listing.unreadable.keys()
     left: dict[uuid.UUID, list[str]] = {}
     unknown: dict[uuid.UUID, LeftUnknownError] = {}
     for terminal in stored:
@@ -154,8 +154,9 @@ def observe(
     tmux, and without Terminals is no news; with Terminals, it is logged and their rows stay as
     they were, their age showing that. One Terminal whose remains cannot be told (`Keeper.left`),
     e.g. as systemd does not answer about its scope, keeps its row as it was, as none closes for
-    want of an answer, and a session the Keeper fails to adopt is left for the next observation,
-    while the others are observed: each is in `problems`.
+    want of an answer, and so does one whose session the Keeper could not read, e.g. in a
+    directory it cannot look at; a session the Keeper fails to adopt is left for the next
+    observation; the others are observed: each is in `problems`.
     """
     keeper = keeper or TmuxKeeper.from_settings(paths)
     with read_session(paths) as session:
@@ -185,6 +186,12 @@ def observe(
             kept={*listing.unreadable, *unknown},
             closing=state.Closing(left, _kill_after()),
         )
+    names = {terminal.id: terminal.name for terminal in stored}
+    problems += [
+        f"terminal {escaped(names[terminal_id])} not observed: {why}"
+        for terminal_id, why in listing.unreadable.items()
+        if terminal_id in names
+    ]
     problems += [str(error) for error in unknown.values()]
     for problem in problems:
         log.warning("%s", problem)

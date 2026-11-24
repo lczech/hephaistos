@@ -102,6 +102,9 @@ def test_one_that_cannot_be_read_keeps_its_row(
     assert result.changes is not None
     assert result.changes.closed == 0
     assert stored(set_up)["api"].status is TerminalStatus.OPEN
+    assert result.problems == (
+        "terminal api not observed: tmux lists its session in a form we cannot read",
+    )
 
 
 def test_one_whose_directory_cannot_be_looked_at_keeps_its_row(
@@ -127,6 +130,8 @@ def test_one_whose_directory_cannot_be_looked_at_keeps_its_row(
     assert result.changes.closed == 0
     assert stored(set_up)["api"] == before
     assert stored(set_up)["web"].status is TerminalStatus.OPEN
+    said = "terminal api not observed: cannot tell its directory from what tmux prints"
+    assert result.problems == (f"{said}: Permission denied",)
 
 
 def test_one_that_cannot_be_adopted_leaves_the_others_observed(

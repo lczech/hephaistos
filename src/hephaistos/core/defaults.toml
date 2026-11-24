@@ -38,11 +38,11 @@ workers = 8
 depth = 3
 
 [files]
-# Entries a Directory's listing gives, by name, in `hephaistos files` and the GUI;
+# Entries the listing of a Directory gives, by name, in `hephaistos files` and the GUI;
 # the rest are counted.
 max_entries = 5000
-# Paths a search by name lists below a Directory, in `hephaistos files search` and the GUI's
-# Explorer; it stops there, saying so.
+# Paths a search by name lists below a Directory, in `hephaistos files search` and the
+# Explorer of the GUI; it stops there, saying so.
 max_paths = 200000
 # Seconds a search may take to list them; it stops then, saying so.
 search_seconds = 10.0
@@ -50,10 +50,10 @@ search_seconds = 10.0
 # Daemon parts: `hephaistos daemon run` runs those enabled.
 
 [watcher]
-# Observes this Machine's Clones and their Worktrees in passes, at low priority:
+# Observes the Clones of this Machine and their Worktrees in passes, at low priority:
 # on a timer, and when a GUI asks.
 
-# Seconds from the end of one pass to the timer's next. 0: only when asked.
+# Seconds from the end of one pass to the next on the timer. 0: only when asked.
 interval = 60.0
 
 [server]
@@ -105,7 +105,7 @@ font = "system-ui, sans-serif"
 size = 13
 # Its font, also of hashes, paths and the like among text.
 font = 'ui-monospace, "DejaVu Sans Mono", monospace'
-# How it looks in light mode: a theme's name, as the syntax highlighter
+# How it looks in light mode: the name of a theme, as the syntax highlighter
 # Shiki names it, e.g. github-light, light-plus, solarized-light.
 theme_light = "github-light"
 # And in dark mode, e.g. github-dark, dark-plus, one-dark-pro, solarized-dark.
@@ -159,7 +159,7 @@ bold_is_bright = false
 minimum_contrast = 1.0
 
 [gui.diff]
-# Bytes of a file's diff or version the Server sends; it refuses larger ones.
+# Bytes of the diff or version of a file the Server sends; it refuses larger ones.
 max_bytes = 5_000_000
 # Unchanged lines shown around each change, as `git diff --unified`.
 context = 3

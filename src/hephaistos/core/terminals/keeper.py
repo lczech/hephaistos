@@ -8,7 +8,7 @@ State it stores.
 import uuid
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
@@ -217,8 +217,9 @@ class Listing:
     """All sessions of a Keeper at one moment."""
 
     sessions: list[Session]
-    #: The IDs of those it could not read, e.g. renamed by hand to no name: they still run.
-    unreadable: frozenset[uuid.UUID] = frozenset()
+    #: Those it could not read, by the ID of their Terminal, each with why, e.g. renamed by hand
+    #: to no name, or in a directory it cannot look at: they still run.
+    unreadable: Mapping[uuid.UUID, str] = field(default_factory=dict[uuid.UUID, str])
 
 
 class Keeper(Protocol):

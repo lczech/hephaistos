@@ -120,12 +120,21 @@ _FIELDS = (
     "#{pane_dead_time}",  # since 3.3; empty before
     "#{?pane_start_command,1,0}",  # whether started with a command, e.g. by `split-window vim`
     f"#{{{CONFIG_OPTION}}}",
-    "#{history_limit}",  # of the pane, set as it was made, whatever `history-limit` is now
+    "#{history_limit}",  # of the pane: `history-limit` as it was made; from tmux 3.7, as set since
 )
 _SEPARATOR = "\t\x1f\t"
 _END = "\x1e\n"
 _FORMAT = _SEPARATOR.join(_FIELDS) + _END.rstrip("\n")
 _ESCAPED = {"\t\\037\t": _SEPARATOR, "\\036\n": _END}  # as newer tmux prints them
+_MALFORMED = "tmux lists its session in a form we cannot read"
+
+
+@dataclasses.dataclass(frozen=True)
+class _Unread:
+    """A session of a Terminal that a listing could not read: the ID of the Terminal, and why."""
+
+    terminal_id: uuid.UUID
+    why: str
 
 
 def listable(path: str) -> bool:
@@ -591,19 +600,21 @@ class TmuxKeeper:
 
     # Sessions.
 
-    def _parsed(self, record: str) -> tuple[Session, bool, str] | uuid.UUID | None:
+    def _parsed(self, record: str) -> tuple[Session, bool, str] | _Unread | None:
         """The session of a pane, as that pane, whether it started with a command, and a marker.
 
         The marker is that of the config its server has.
 
-        If malformed, logged, the ID of its Terminal, if it reads; else None. The ID reads
-        whatever a name or path holds, as it comes before them, after the key, e.g. `$3`. So
-        for a path whose escapes cannot be told, as it lies in a directory we cannot search.
+        If malformed, logged, the ID of its Terminal, if it reads, and why it was not read; else
+        None. The ID reads whatever a name or path holds, as it comes before them, after the key,
+        e.g. `$3`. So for a path whose escapes cannot be told, as it lies in a directory we
+        cannot search.
         """
         fields = record.split(_SEPARATOR)
         if len(fields) != len(_FIELDS):
             log.warning("skipped a tmux session we cannot read: %r", record[: logs.QUOTED])
-            return _id(fields[1]) if len(fields) > 1 else None
+            found = _id(fields[1]) if len(fields) > 1 else None
+            return None if found is None else _Unread(found, _MALFORMED)
         (
             key,
             terminal_id,
@@ -629,7 +640,8 @@ class TmuxKeeper:
             if (self.socket, key) not in _UNNAMED:
                 _UNNAMED.add((self.socket, key))
                 log.warning("left tmux session %s alone: it has no name; rename it to see it", key)
-            return _id(terminal_id)
+            found = _id(terminal_id)
+            return None if found is None else _Unread(found, f"its tmux session {key} has no name")
         try:
             parsed_id = uuid.UUID(terminal_id) if terminal_id else None
         except ValueError:
@@ -653,9 +665,14 @@ class TmuxKeeper:
                 ending=ending(dead, kept, dead_status, dead_signal, dead_time),
                 alive=dead != "1",
             )
-        except (ValueError, OSError):  # OSError: e.g. a path in a directory we cannot search
+        except ValueError:
             log.warning("skipped a tmux session we cannot read: %r", record[: logs.QUOTED])
-            return parsed_id
+            return None if parsed_id is None else _Unread(parsed_id, _MALFORMED)
+        except OSError as error:  # e.g. a path in a directory we cannot search
+            log.warning("skipped a tmux session we cannot read: %r", record[: logs.QUOTED])
+            # The path in `error` is one way to read it, so not named.
+            why = f"cannot tell its directory from what tmux prints: {error.strerror or error}"
+            return None if parsed_id is None else _Unread(parsed_id, why)
         return session, command == "1", marker
 
     def sessions(self) -> list[Session]:
@@ -676,7 +693,7 @@ class TmuxKeeper:
             raise self._failed(["list-panes"], result)
         # By key, each with whether it started with a command; more than one if split by hand.
         panes: dict[str, list[tuple[Session, bool]]] = {}
-        unreadable: set[uuid.UUID] = set()
+        unreadable: dict[uuid.UUID, str] = {}
         markers: set[str] = set()
         output = result.stdout
         for escaped, raw in _ESCAPED.items():
@@ -684,8 +701,8 @@ class TmuxKeeper:
         for record in output.split(_END):
             if not record or (parsed := self._parsed(record)) is None:
                 continue
-            if isinstance(parsed, uuid.UUID):
-                unreadable.add(parsed)
+            if isinstance(parsed, _Unread):
+                unreadable.setdefault(parsed.terminal_id, parsed.why)
                 continue
             session, command, marker = parsed
             markers.add(marker)
@@ -698,7 +715,9 @@ class TmuxKeeper:
         sessions = [dataclasses.replace(found[key], panes=len(each)) for key, each in panes.items()]
         # A pane read, of a session with another pane that is not, still lists it.
         readable = {session.terminal_id for session in sessions}
-        return Listing(sessions, frozenset(unreadable - readable))
+        return Listing(
+            sessions, {key: why for key, why in unreadable.items() if key not in readable}
+        )
 
     def _load_config(self) -> None:
         """Loads our config into a running server that lacks it, e.g. one started by hand."""
