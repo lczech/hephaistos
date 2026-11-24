@@ -81,6 +81,17 @@ const STILL = terminal("stub", {
   still_running: ["python3"],
 });
 
+/** Lost as its tmux server ended, a program that ignored the SIGHUP of the server running on. */
+const LEFT = terminal("kept", {
+  status: "lost",
+  program_pid: null,
+  at_prompt: false,
+  noticed_at: secondsAgo(4),
+  lost_because: "server",
+  still_running: ["python3"],
+  active_at: secondsAgo(40),
+});
+
 function Terminals({ at = {} }: { at?: Params }) {
   return <InPanel view={TerminalsView} kind="terminals" params={at} />;
 }
@@ -163,6 +174,14 @@ describe("the statuses of Terminals", () => {
       "run\\tme is still running", // escaped as the Core escapes it
     );
     expect([CLOSING, STILL].map(toneOf)).toEqual(["muted", "warning"]);
+    // Gone with its tmux server, what is left of it, as the CLI says it.
+    expect(statusText(LEFT)).toBe("lost; python3 is still running");
+    const ended = { ...FAILED, noticed_at: secondsAgo(4), lost_because: "server" };
+    expect(statusText({ ...ended, still_running: ["python3"] })).toBe(
+      "ended with status 2; python3 is still running",
+    );
+    expect(statusText(ended)).toBe("ended with status 2");
+    expect([LEFT, LOST].map(toneOf)).toEqual(["warning", "muted"]);
   });
 
   it("list the most recently active first", () => {
@@ -261,6 +280,25 @@ describe("the Terminals View", () => {
     await waitFor(() =>
       expect(changes(requests)).toEqual([`POST /api/terminals/${STILL.id}/kill`]),
     );
+  });
+
+  it("offers Kill for what is left of one lost with its tmux server, instead of Close", async () => {
+    const requests = serveTerminals([LEFT]);
+    renderWithQueries(<Terminals />);
+    expect(await screen.findByText("lost; python3 is still running")).toBeInTheDocument();
+    expect(
+      screen.getByTitle(
+        "python3 is still running after its tmux server ended; kill it from its menu",
+      ),
+    ).toBeInTheDocument();
+    const menu = await menuOf("kept");
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Restore", "Rename…", "Kill"]);
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Kill" }));
+    await waitFor(() => expect(changes(requests)).toEqual([`POST /api/terminals/${LEFT.id}/kill`]));
   });
 
   it("filters those closing", async () => {

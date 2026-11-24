@@ -18,15 +18,7 @@ import type { ViewProps } from "../index";
 import { clickOpening, useOpenView } from "../opening";
 import { useTitle } from "../title";
 import { columns, whereText } from "./columns";
-import {
-  byActivity,
-  killable,
-  STATUSES,
-  statusOf,
-  statusText,
-  stillRunningText,
-  toneOf,
-} from "./status";
+import { byActivity, killable, leftText, STATUSES, statusOf, statusText, toneOf } from "./status";
 import { type Asked, runningIn, TerminalDialog } from "./TerminalDialog";
 import styles from "./TerminalsView.module.css";
 
@@ -102,26 +94,32 @@ export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
     );
   }
 
-  /** What can be done to a Terminal: none to one closing, until Kill is offered. */
+  /** What can be done to a Terminal: none to one closing, until Kill is offered; Kill, not
+   * Close, where programs of it are left, e.g. of one lost as its tmux server ended. */
   function rowActions(terminal: Terminal): RowAction[][] | undefined {
-    if (terminal.status === "closing") {
-      if (!killable(terminal)) return undefined;
-      return [[{ id: "kill", label: "Kill", icon: Skull, onAction: () => close(terminal, true) }]];
-    }
-    const ending: RowAction = {
-      id: "close",
-      label: "Close terminal",
-      icon: SquarePower,
-      onAction: () =>
-        close(terminal, false, (running) =>
-          setAsked({
-            kind: "close",
-            name: terminal.name,
-            running,
-            onDone: () => close(terminal, false),
-          }),
-        ),
+    const kill: RowAction = {
+      id: "kill",
+      label: "Kill",
+      icon: Skull,
+      onAction: () => close(terminal, true),
     };
+    if (terminal.status === "closing") return killable(terminal) ? [[kill]] : undefined;
+    const ending: RowAction = killable(terminal)
+      ? kill
+      : {
+          id: "close",
+          label: "Close terminal",
+          icon: SquarePower,
+          onAction: () =>
+            close(terminal, false, (running) =>
+              setAsked({
+                kind: "close",
+                name: terminal.name,
+                running,
+                onDone: () => close(terminal, false),
+              }),
+            ),
+        };
     const rename: RowAction = {
       id: "rename",
       label: "Rename…",
@@ -187,9 +185,7 @@ export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
         older="terminals"
         tone={toneOf}
         squareTitle={(terminal) =>
-          killable(terminal)
-            ? `${stillRunningText(terminal.still_running)} after closing; kill it from its menu`
-            : ""
+          killable(terminal) ? `${leftText(terminal)}; kill it from its menu` : ""
         }
         detailsLabel="Terminal details"
         details={(terminal) => (

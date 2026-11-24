@@ -51,7 +51,7 @@ export const STATUSES: Choice[] = [
   { value: "lost", label: "lost" },
 ];
 
-/** What still runs in a closing Terminal, as the Core says it (`still_running_text` in
+/** What still runs of a Terminal, as the Core says it (`still_running_text` in
  * src/hephaistos/core/state/terminals.py), its names escaped as there: `python3 is still
  * running`, `a and b are …`. */
 export function stillRunningText(programs: readonly string[]): string {
@@ -59,10 +59,18 @@ export function stillRunningText(programs: readonly string[]): string {
   return `${listText(named)} ${named.length === 1 ? "is" : "are"} still running`;
 }
 
-/** Whether Kill is offered for a Terminal: closing, programs still running in it once the
- * Core gave them `terminals.kill_after_seconds` to end, which it decides, naming them then. */
+/** Whether Kill is offered for a Terminal: programs of it still running, as the Core names
+ * them, which it decides: in one closing, once it gave them `terminals.kill_after_seconds` to
+ * end; of one whose session went with its tmux server, e.g. lost, at once, as nothing ends them. */
 export function killable(terminal: Terminal): boolean {
-  return terminal.status === "closing" && terminal.still_running.length > 0;
+  return terminal.still_running.length > 0;
+}
+
+/** What is left of a Terminal that Kill is offered for, and since when: `python3 is still
+ * running after closing`, `… after its tmux server ended`. */
+export function leftText(terminal: Terminal): string {
+  const since = terminal.status === "closing" ? "closing" : "its tmux server ended";
+  return `${stillRunningText(terminal.still_running)} after ${since}`;
 }
 
 /** What a closing Terminal says: `closing…`, then what is still running, once Kill is offered. */
@@ -71,15 +79,21 @@ export function closingText(terminal: Terminal): string {
 }
 
 /** What a Terminal's status says: `at its prompt`, `vim is running`, `closing…`, `python3 is
- * still running`, `ended with status 3`, `lost`. */
+ * still running`, `ended with status 3`, `lost`; and of one whose session went with its tmux
+ * server, what is left of it, as the CLI says it: `lost; python3 is still running`. */
 export function statusText(terminal: Terminal): string {
-  switch (statusOf(terminal)) {
+  const status = statusOf(terminal);
+  if (status === "closing") return closingText(terminal);
+  const own = ownText(terminal, status);
+  return killable(terminal) ? `${own}; ${stillRunningText(terminal.still_running)}` : own;
+}
+
+function ownText(terminal: Terminal, status: Exclude<Status, "closing">): string {
+  switch (status) {
     case "prompt":
       return "at its prompt";
     case "running":
       return `${terminal.program} is running`;
-    case "closing":
-      return closingText(terminal);
     case "ended":
       return "ended";
     case "failed":

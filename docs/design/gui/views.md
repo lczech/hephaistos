@@ -56,6 +56,7 @@ An open Terminal is at its prompt as the Core last observed it (`at_prompt`): it
 Its bar makes a new Terminal, in the home directory.
 A row's menu renames it, in a dialog that stays with why a name is refused; restores a lost one; and closes it only at its prompt, as the Core finds it right then: where a program runs, the Server refuses with 409, naming it, and a dialog asks with its message ("vim is running in api; closing ends it."), "Close terminal" closing it then.
 What ignores SIGHUP keeps it closing, as the Core says ([terminals](../core/terminals.md#observing)), with no timer of the GUI: "closing…" for `terminals.kill_after_seconds`, without actions, then the programs the Core names ("python3 is still running"), the row marked as a warning, and its menu offers only Kill; it goes once nothing of it is left, as live hints tell.
+Of one whose session went with its tmux server, lost or ended, the programs left of it, e.g. one that ignored the SIGHUP of the server, show at once, as the Core names them so: "lost; python3 is still running", the row marked as a warning, and its menu offers Kill instead of Close, which kills them, then removes it.
 An action that fails says so in the bar, naming it and the Terminal, until the next one is done.
 A row opens its Terminal View.
 
@@ -77,6 +78,7 @@ Open again means open after they said it was not, or not there: as its stream go
 Closing its Panel only detaches.
 Its bar closes its Terminal, as a row of the Terminals View does, asking where the Core finds a program running.
 One closing has no screen, which went with its session: the View says what the Core says, "closing…", then "python3 is still running", its bar offering Kill then, and once it is gone, that it is closed.
+One lost, or ended with its last screen gone, with programs of it left, says what is left too ("This terminal is lost: …; python3 is still running."), its bar offering Kill; once its row is gone, e.g. killed, it says that it is closed, as the Server does.
 Every key goes to the program, Ctrl+W, Ctrl+F and Alt+← and Alt+→ included, but Ctrl+Shift+W, which closes the Panel, Ctrl+Shift+C, which copies the selection, and Ctrl+Shift+V, which pastes, by the browser's own paste.
 A double click selects a word, a triple click a line, and Shift selects also where a program takes the mouse, e.g. htop, as xterm.js does.
 The right-click menu copies, pastes, selects all, and opens the link clicked on.

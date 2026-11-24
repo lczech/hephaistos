@@ -17,7 +17,7 @@ import { BarGroup, ViewBar, ViewPage } from "../../components/ViewBar";
 import { notify } from "../../notice";
 import { useColorScheme } from "../../theme";
 import type { ViewProps } from "../index";
-import { closingText, killable } from "../terminals/status";
+import { closingText, killable, leftText, stillRunningText } from "../terminals/status";
 import { type Asked, runningIn, TerminalDialog } from "../terminals/TerminalDialog";
 import { useTitle } from "../title";
 import { dropQueries } from "./queries";
@@ -40,10 +40,11 @@ const STATES: Partial<Record<StreamState, string>> = {
   refused: "the token was refused; see `hephaistos daemon token`",
 };
 
+/** Why it shows nothing; then what is left of it, if anything, and a full stop. */
 const GONE: Record<Gone, string> = {
-  closed: "This terminal is closed.",
-  lost: "This terminal is lost: its session went, e.g. with a restart.",
-  screen: "Its program ended, and its last screen went with tmux.",
+  closed: "This terminal is closed",
+  lost: "This terminal is lost: its session went, e.g. with a restart",
+  screen: "Its program ended, and its last screen went with tmux",
 };
 
 /** The stream shown now, a new one for each attempt, e.g. once restored: how its program ended,
@@ -376,7 +377,12 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
 
   // Its screen went with its session; the Core says what is still running in it, if anything.
   const closing = terminal?.status === "closing" ? closingText(terminal) : null;
-  const note = closing ?? (gone ? GONE[gone] : STATES[state]);
+  // Gone, and its row too, e.g. killed: closed, as the Server says of one without a row.
+  const why = gone !== null && listed !== undefined && terminal === undefined ? "closed" : gone;
+  // Of one whose session went with its tmux server, what is left of it, e.g. python3.
+  const left =
+    terminal && killable(terminal) ? `; ${stillRunningText(terminal.still_running)}` : "";
+  const note = closing ?? (why ? `${GONE[why]}${left}.` : STATES[state]);
   return (
     <ViewPage>
       {id && terminal && (terminal.status === "open" || killable(terminal)) && (
@@ -386,7 +392,7 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
               <IconButton
                 icon={Skull}
                 label="Kill"
-                title="Still running after closing: kill it"
+                title={`${leftText(terminal)}; kill it`}
                 onClick={() => close(id, { force: true })}
               />
             ) : (
@@ -412,7 +418,7 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
       {(note || ended) && (
         <div className={styles.note} role="status">
           {note ?? (ended && `Its program ${endingText(ended)}; Ctrl+D closes it.`)}
-          {gone === "lost" && id && (
+          {why === "lost" && id && (
             <button type="button" className={controls.action} onClick={() => restore(id)}>
               Restore
             </button>

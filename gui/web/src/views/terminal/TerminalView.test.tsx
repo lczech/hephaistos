@@ -144,6 +144,7 @@ function serveTerminal({
     program: "bash",
     program_pid: 4242,
     at_prompt: true,
+    still_running: [],
     active_at: secondsAgo(1),
   };
   return serve({
@@ -278,7 +279,14 @@ describe("the Terminal View", () => {
   });
 
   it("says when its Terminal is lost, and restores it to show it, by one stream", async () => {
-    const open = { id: ID, name: "api", status: "open", command: null, program: "bash" };
+    const open = {
+      id: ID,
+      name: "api",
+      status: "open",
+      command: null,
+      program: "bash",
+      still_running: [],
+    };
     let listed: object = { ...open, status: "lost", active_at: secondsAgo(1) };
     const requests = serveTerminal({
       answers: {
@@ -331,6 +339,7 @@ describe("the Terminal View", () => {
       program: "bash",
       program_pid: 4242,
       at_prompt: true,
+      still_running: [],
       active_at: secondsAgo(1),
     };
     let listed: object = open;
@@ -366,7 +375,14 @@ describe("the Terminal View", () => {
   });
 
   it("closes its Terminal from its bar, then shows it closing as the Core says, and Kill", async () => {
-    const open = { id: ID, name: "api", status: "open", command: null, program: "bash" };
+    const open = {
+      id: ID,
+      name: "api",
+      status: "open",
+      command: null,
+      program: "bash",
+      still_running: [],
+    };
     let listed: object | null = {
       ...open,
       program_pid: 4242,
@@ -409,6 +425,54 @@ describe("the Terminal View", () => {
     expect(await screen.findByText("This terminal is closed.")).toBeInTheDocument();
     expect(screen.queryByText("python3 is still running")).toBeNull();
     expect(closed).not.toHaveBeenCalled(); // its Panel stays, saying what became of it
+  });
+
+  it("offers Kill for what is left of it once lost with its tmux server, then says it is closed", async () => {
+    const lost = { id: ID, name: "api", status: "lost", command: null, program: "bash" };
+    let listed: object | null = {
+      ...lost,
+      lost_because: "server",
+      still_running: ["python3"], // which ignored the SIGHUP of the server
+      active_at: secondsAgo(1),
+    };
+    const requests = serveTerminal({
+      answers: {
+        "GET /api/terminals": () => json(listed ? [listed] : []),
+        [`POST /api/terminals/${ID}/kill`]: () => {
+          listed = null; // nothing of it is left
+          return new Response(null, { status: 204 });
+        },
+      },
+    });
+    const { client } = renderWithQueries(
+      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />,
+    );
+    await connecting();
+    act(() => last().open());
+    act(() => {
+      last().json({ gone: "lost" });
+      last().drop(1000);
+    });
+    expect(
+      await screen.findByText(
+        "This terminal is lost: its session went, e.g. with a restart; python3 is still running.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
+    const kill = await screen.findByRole("button", { name: "Kill" });
+    expect(kill).toHaveAttribute(
+      "title",
+      "python3 is still running after its tmux server ended; kill it",
+    );
+    expect(screen.queryByRole("button", { name: "Close terminal" })).toBeNull();
+    kill.click();
+    await waitFor(() =>
+      expect(requests.some((request) => request.url.endsWith(`/${ID}/kill`))).toBe(true),
+    );
+    await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
+    expect(await screen.findByText("This terminal is closed.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restore" })).toBeNull(); // nothing to restore
+    expect(FakeStreamSocket.opened).toHaveLength(1);
   });
 
   it("closes its Terminal only at its prompt, else asks, as the Core finds it", async () => {
