@@ -13,6 +13,7 @@ from hephaistos.core.observers import terminals as observer
 from hephaistos.core.registry import machines
 from hephaistos.core.state import terminals
 from hephaistos.core.state.terminals import TerminalStatus
+from hephaistos.core.terminals.keeper import KeeperError, Session
 from hephaistos.core.terminals.tmux import ID_OPTION, TmuxKeeper
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon.watcher import worker
@@ -98,6 +99,55 @@ def test_one_that_cannot_be_read_keeps_its_row(
     assert result.changes is not None
     assert result.changes.closed == 0
     assert stored(set_up)["api"].status is TerminalStatus.OPEN
+
+
+def test_one_whose_directory_cannot_be_looked_at_keeps_its_row(
+    set_up: Paths, keeper: TmuxKeeper, boot: Path, tmp_path: Path
+) -> None:
+    """Its current directory, as tmux prints it, holds what may be an escape, `\\b`, but its
+    parent cannot be searched, so whether that path exists cannot be told: the others go on."""
+    locked = tmp_path / "locked"
+    odd = locked / "a\\b"
+    odd.mkdir(parents=True)
+    script = 'sleep 1; cd "$1" && exec sleep 600'  # listed first, as created
+    keeper.create(uuid.uuid4(), "api", tmp_path, ["sh", "-c", script, "sh", str(odd)], {})
+    observe(set_up, keeper, boot)
+    before = stored(set_up)["api"]
+    eventually(lambda: keeper.session("api").current_directory == odd)
+    locked.chmod(0)
+    try:
+        keeper.create(uuid.uuid4(), "web", tmp_path, None, {})
+        result = observe(set_up, keeper, boot)
+    finally:
+        locked.chmod(0o700)
+    assert result.changes is not None
+    assert result.changes.closed == 0
+    assert stored(set_up)["api"] == before
+    assert stored(set_up)["web"].status is TerminalStatus.OPEN
+
+
+def test_one_that_cannot_be_adopted_leaves_the_others_observed(
+    set_up: Paths, keeper: TmuxKeeper, boot: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """E.g. as tmux fails for it: it is adopted at the next observation, and says why not."""
+    by_hand(keeper, "mine", tmp_path)
+    by_hand(keeper, "yours", tmp_path)
+    adopt = TmuxKeeper.adopt
+
+    def failing(self: TmuxKeeper, session: Session, terminal_id: uuid.UUID) -> uuid.UUID | None:
+        if session.name == "mine":
+            raise KeeperError("tmux if-shell failed: no luck")
+        return adopt(self, session, terminal_id)
+
+    monkeypatch.setattr(TmuxKeeper, "adopt", failing)
+    result = observe(set_up, keeper, boot)
+    assert result.changes is not None
+    assert result.error is None
+    assert result.problems == ("session mine not adopted: tmux if-shell failed: no luck",)
+    assert list(stored(set_up)) == ["yours"]
+    monkeypatch.undo()
+    assert observe(set_up, keeper, boot).problems == ()
+    assert list(stored(set_up)) == ["mine", "yours"]
 
 
 def test_lost_when_the_server_dies(

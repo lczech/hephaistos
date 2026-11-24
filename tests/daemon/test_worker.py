@@ -7,6 +7,7 @@ import subprocess
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import ANY
 
 import pytest
 
@@ -14,11 +15,12 @@ from hephaistos.core.db.sessions import read_session
 from hephaistos.core.observers import clones as observer
 from hephaistos.core.observers import terminals
 from hephaistos.core.state import terminals as state
+from hephaistos.core.state.terminals import Changes
 from hephaistos.core.terminals import actions
 from hephaistos.core.terminals.keeper import TERMINAL_VARIABLE
 from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils import logs
-from hephaistos.core.utils.errors import DatabaseBusyError
+from hephaistos.core.utils.errors import DatabaseBusyError, HephaistosError
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon import status
 from hephaistos.daemon.status import Status
@@ -145,10 +147,11 @@ def test_a_busy_database_is_retried(paths: Paths, monkeypatch: pytest.MonkeyPatc
         raise DatabaseBusyError(5)
 
     monkeypatch.setattr(observer, "observe", always_busy)
-    failed = worker.observed(paths)
+    done = worker.observed(paths)
     assert len(attempts) == 4
-    assert isinstance(failed, PassFailed)
-    assert failed.message.startswith("the database stayed busy")
+    assert isinstance(done, Done)
+    [problem] = done.problems
+    assert problem.startswith("clones not observed: the database stayed busy")
 
 
 def test_terminals_not_observed_are_a_problem_of_the_pass(
@@ -205,6 +208,32 @@ def test_terminals_failing_leave_the_clones_observed(
         2,
         ("terminals not observed: unexpected ValueError: bad",),
     )
+
+
+def test_clones_failing_leave_the_terminals_observed(
+    paths: Paths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    observed: list[str] = []
+
+    def broken(_: Paths) -> observer.Result:
+        raise KeyError("x")
+
+    def found(_: Paths) -> terminals.Result:
+        observed.append("terminals")
+        return terminals.Result(Changes(open=2, added=0, ended=0, closed=0, lost=0))
+
+    monkeypatch.setattr(observer, "observe", broken)
+    monkeypatch.setattr(terminals, "observe", found)
+    assert worker.observed(paths) == Done(
+        0, 0, 0, 0, 0, 2, ("clones not observed: unexpected KeyError: 'x'",)
+    )
+    assert observed == ["terminals"]
+
+    def failing(_: Paths) -> terminals.Result:
+        raise HephaistosError("tmux is gone")
+
+    monkeypatch.setattr(terminals, "observe", failing)
+    assert worker.observed(paths) == PassFailed("unexpected KeyError: 'x'", ANY)  # both failed
 
 
 def test_an_unexpected_error_comes_with_its_traceback(

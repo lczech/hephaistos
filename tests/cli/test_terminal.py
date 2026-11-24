@@ -269,6 +269,22 @@ def unobserved(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(observer, "observe", failing)
 
 
+def test_one_not_observed_is_a_warning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The others are observed; it shows as last observed."""
+    ok("create", "-n", "api", "-d", str(tmp_path))
+    observe = observer.observe
+    problem = "cannot tell what is left of terminal stub, as systemctl failed; try again once"
+
+    def partly(paths: Paths) -> Result:
+        return dataclasses.replace(observe(paths), problems=(problem,))
+
+    monkeypatch.setattr(observer, "observe", partly)
+    result = runner.invoke(app, ["terminal", "list"])
+    assert result.exit_code == 0, result.output
+    assert result.stderr == f"warning: {problem}\n"
+    assert result.stdout.splitlines()[1].split()[:2] == ["api", "open"]
+
+
 def test_unobserved_and_none_stored(monkeypatch: pytest.MonkeyPatch) -> None:
     unobserved(monkeypatch)
     result = runner.invoke(app, ["terminal", "list"])

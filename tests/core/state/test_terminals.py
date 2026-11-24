@@ -146,7 +146,7 @@ def test_ones_that_cannot_be_read_stay(set_up: Paths) -> None:
             running=True,
             boot_id=BOOT,
             started=clock(set_up),
-            unreadable={api},
+            kept={api},
         )
     assert changes.closed == 0
     assert set(stored(set_up)) == {"api", "web"}

@@ -107,6 +107,7 @@ The escapes in a path count where the path so read exists and the text as printe
 tmux runs with `-u`, else without a UTF-8 locale, e.g. in a Daemon, it prints `_` for each character beyond ASCII; its output is decoded as bytes, as text mode would turn a `\r` into a `\n`.
 A pane whose fields do not add up is skipped and logged, never misread; so is a session without a name, which tmux 3.8 makes of `new -s '#'`.
 Its Terminal still runs, so where its ID reads, as it comes before any name or path, its row stays as it was, e.g. after a `cd` into a directory whose name holds the separator.
+So it is for a path whose escapes cannot be told, as it lies in a directory we cannot search.
 Without a server, or with one whose socket refuses connections, e.g. left by a crash, there are no sessions.
 
 The process group in the foreground of the terminal of each pane comes from the OS, not from tmux, which gives no format for it: one `ps -o pid=,tpgid= -p <pids>` for every pane of every session, by the process tmux started in it (`pane_pid`), in each listing for an observation and in the check of a close only at its prompt, and in no other.
@@ -253,7 +254,9 @@ Names hephaistos gives have ASCII letters, digits, `-` and `_`, at most 64, not 
 The default name of a new Terminal is that of its directory, numbered from 1: `hephaistos-1`, `hephaistos-2`.
 
 Without a working Keeper, e.g. without tmux, a Machine without Terminals is no news; with some, it is logged and a problem of the pass ([Watcher](../daemon/watcher.md#failures)), and their rows stay as they were, their age showing it.
-So it is where the Keeper cannot tell what is left of one, e.g. as systemd does not answer about its scope: a closing one stays closing until it can, never closes for want of an answer.
+One Terminal that cannot be observed keeps its row as it was, and the others are observed: one whose remains the Keeper cannot tell, e.g. as systemd does not answer about its scope, so that a closing one stays closing until it can, and never closes for want of an answer; one whose session the Keeper fails to adopt, left for the next observation.
+Each is logged and a problem of the pass, as its message says it (`Result.problems`), and `terminal list` and `show` warn of it.
+The look of the Daemon each second at those that close writes what it found of the others, then fails as before for those it could not tell ([daemon](../daemon/daemon.md#running)).
 
 ## Actions
 

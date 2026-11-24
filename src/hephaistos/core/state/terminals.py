@@ -751,7 +751,7 @@ def update(  # noqa: PLR0913 - keyword-only after the first two: what one observ
     boot_id: str,
     started: Timestamp,
     command: Mapping[uuid.UUID, tuple[str, ...]] | None = None,
-    unreadable: Collection[uuid.UUID] = (),
+    kept: Collection[uuid.UUID] = (),
     closing: Closing | None = None,
 ) -> Changes:
     """Stores what the Keeper showed of the Terminals of this Machine.
@@ -761,8 +761,9 @@ def update(  # noqa: PLR0913 - keyword-only after the first two: what one observ
     same boot; else it is lost. A found one takes its name from the Keeper; another holding
     that name moves to a free one. `command` holds what Terminals just created run, also for
     rows another process stored first; others found anew run a shell, or whatever was started
-    by hand, which the Keeper does not say. `unreadable` are the IDs of sessions it lists but
-    could not read, e.g. renamed by hand to no name: their rows stay as they were. `closing`
+    by hand, which the Keeper does not say. `kept` are the IDs of Terminals that could not be
+    observed, whose rows stay as they were: of sessions it lists but could not read, e.g. renamed
+    by hand to no name, and of those whose remains could not be told (`Keeper.left`). `closing`
     holds what is left of those whose session is gone; one not in it has nothing left.
 
     `started` is the clock before the Keeper was asked. A row observed later, e.g. of a
@@ -783,7 +784,7 @@ def update(  # noqa: PLR0913 - keyword-only after the first two: what one observ
     missing = [
         state
         for state in known.values()
-        if state.id not in seen and state.id not in newer and state.id not in unreadable
+        if state.id not in seen and state.id not in newer and state.id not in kept
     ]
     # First, so that the names of closed Terminals become free.
     closed, lost = _close_or_lose(

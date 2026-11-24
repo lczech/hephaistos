@@ -19,7 +19,7 @@ from hephaistos.core.registry import machines
 from hephaistos.core.state import terminals
 from hephaistos.core.state.terminals import NoSuchTerminalError, TerminalState, TerminalStatus
 from hephaistos.core.terminals import actions
-from hephaistos.core.terminals.keeper import KeeperError, Session
+from hephaistos.core.terminals.keeper import KeeperError, LeftUnknownError, Session
 from hephaistos.core.terminals.tmux import TERMINAL_UNIT, TmuxKeeper, scope_of
 from hephaistos.core.utils import processes, scopes
 from hephaistos.core.utils.errors import HephaistosError
@@ -1432,6 +1432,50 @@ def test_one_started_in_another_scope_from_inside_is_left_of_none(
     assert keeper.left(observed.id, scoped=False) == ["sleep"]  # by its variable
 
 
+def test_one_whose_remains_cannot_be_told_keeps_its_row_and_the_others_go_on(
+    set_up: Paths,
+    keeper: TmuxKeeper,
+    proj: Path,
+    reaped: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """E.g. as systemd does not answer about its scope: what is left of it is unknown, not none,
+    so it stays closing as it was, and the others are observed, and looked at while they close."""
+    kill_after(0)
+    command = ["python3", "-c", STUBBORN.format(600)]
+    pids: dict[str, int] = {}
+    for name in ("stub", "other"):
+        actions.create(set_up, proj, name=name, command=command, keeper=keeper)
+        pid = observed_running(set_up, keeper, name, "python3").pid
+        assert pid is not None
+        reaped.append(pid)
+        pids[name] = pid
+        assert actions.close(set_up, name, keeper=keeper, wait=0).closing is not None
+    before = stored(set_up)["stub"]
+    left = TmuxKeeper.left
+
+    def unanswered(self: TmuxKeeper, terminal_id: uuid.UUID, *, scoped: bool) -> list[str]:
+        if terminal_id == before.id:
+            why = "systemctl failed", "try again once `systemctl --user` answers"
+            raise LeftUnknownError(str(terminal_id), *why)
+        return left(self, terminal_id, scoped=scoped)
+
+    monkeypatch.setattr(TmuxKeeper, "left", unanswered)
+    os.kill(pids["other"], signal.SIGKILL)
+    eventually(lambda: not alive(pids["other"]))
+    unknown = "^cannot tell what is left of terminal stub, as systemctl failed;"
+    with pytest.raises(LeftUnknownError, match=unknown):  # to look again, with a new Keeper
+        actions.observer.observe_closing(set_up, keeper)
+    assert stored(set_up) == {"stub": before}  # the other closed
+    actions.create(set_up, proj, name="web", keeper=keeper, environment={"SHELL": "/bin/sh"})
+    result = actions.observer.observe(set_up, keeper)
+    assert (result.changes is not None, result.error) == (True, None)
+    said = "cannot tell what is left of terminal stub, as systemctl failed; try again once"
+    assert result.problems == (f"{said} `systemctl --user` answers",)
+    assert stored(set_up)["stub"] == before
+    assert stored(set_up)["web"].status is TerminalStatus.OPEN
+
+
 def tmux_scope_of(pid: int) -> str | None:
     """The scope a process runs in, once systemd moved it there."""
     unit = scope_of(pid)
@@ -1464,8 +1508,9 @@ def test_a_scope_systemd_does_not_answer_about_keeps_its_terminal(
     before = stored(set_up)["stub"]
     assert before.status is TerminalStatus.CLOSING
     result = actions.observer.observe(set_up, keeper)
-    assert result.error is not None
-    assert result.error.startswith("cannot tell what is left of terminal stub, as")
+    assert result.error is None
+    [problem] = result.problems
+    assert problem.startswith("cannot tell what is left of terminal stub, as")
     failed = "cannot tell what is left of terminal stub, as systemctl failed; try again once"
     with pytest.raises(KeeperError, match=f"^{failed}"):
         actions.observer.observe_closing(set_up, keeper)

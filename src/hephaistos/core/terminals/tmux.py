@@ -234,7 +234,8 @@ def tmux_path(text: str) -> Path:
     Some builds, e.g. 3.4 on Ubuntu, write control characters and bytes that are not UTF-8 as
     escapes, `\037` or `\b` as in C, and `$` as `\$`, but a backslash as itself (those of
     conda-forge print them as they are): the escapes count where the path so read exists and the
-    text as printed does not.
+    text as printed does not. Raises OSError where that cannot be told, e.g. PermissionError in a
+    directory we cannot search.
     """
     printed = Path(text)
     if "\\" not in text:
@@ -587,7 +588,8 @@ class TmuxKeeper:
         The marker is that of the config its server has.
 
         If malformed, logged, the ID of its Terminal, if it reads; else None. The ID reads
-        whatever a name or path holds, as it comes before them, after the key, e.g. `$3`.
+        whatever a name or path holds, as it comes before them, after the key, e.g. `$3`. So
+        for a path whose escapes cannot be told, as it lies in a directory we cannot search.
         """
         fields = record.split(_SEPARATOR)
         if len(fields) != len(_FIELDS):
@@ -642,7 +644,7 @@ class TmuxKeeper:
                 ending=ending(dead, kept, dead_status, dead_signal, dead_time),
                 alive=dead != "1",
             )
-        except ValueError:
+        except (ValueError, OSError):  # OSError: e.g. a path in a directory we cannot search
             log.warning("skipped a tmux session we cannot read: %r", record[: logs.QUOTED])
             return parsed_id
         return session, command == "1", marker

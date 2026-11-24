@@ -15,6 +15,7 @@ from hephaistos.core.terminals.keeper import Keeper, KeeperError, LeftUnknownErr
 from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.paths import Paths
+from hephaistos.core.utils.text import escaped
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +29,9 @@ class Result:
 
     changes: Changes | None  # None if the Keeper could not be asked
     error: str | None = None  # why not, if this Machine has Terminals; else that is no news
+    #: What it could not observe of single Terminals, each kept as it was, e.g. what is left of
+    #: one whose scope systemd does not answer about; the others are observed.
+    problems: tuple[str, ...] = ()
 
 
 def boot_id(path: Path = BOOT_ID) -> str:
@@ -38,12 +42,15 @@ def boot_id(path: Path = BOOT_ID) -> str:
         return UNKNOWN_BOOT
 
 
-def _adopted(keeper: Keeper, found: list[Session], stored: list[TerminalState]) -> list[Session]:
+def _adopted(
+    keeper: Keeper, found: list[Session], stored: list[TerminalState], problems: list[str]
+) -> list[Session]:
     """`found`, each with an ID of its own; gone ones are left out.
 
     Adopts those without one, with an invalid one, or with one another session has (copied by
     hand, say). A session named like a Terminal whose session is gone, lost or ended, takes the ID
-    of that one, e.g. one started by hand after a reboot.
+    of that one, e.g. one started by hand after a reboot. One the Keeper fails to adopt is left
+    out too, for the next observation, saying why in `problems`.
     """
     names = {terminal.id: terminal.name for terminal in stored}
     lost = {t.name: t.id for t in stored if t.session_gone}
@@ -67,7 +74,11 @@ def _adopted(keeper: Keeper, found: list[Session], stored: list[TerminalState]) 
         wanted = lost.get(item.name)
         if wanted is None or wanted in claimed:
             wanted = new_id()
-        given = keeper.adopt(item, wanted)
+        try:
+            given = keeper.adopt(item, wanted)
+        except KeeperError as error:
+            problems.append(f"session {escaped(item.name)} not adopted: {error}")
+            continue
         if given is None or given in claimed:  # gone, or another process is midway: next time
             continue
         log.info("adopted terminal %s as %s", item.name, given)
@@ -90,24 +101,32 @@ def left_of(keeper: Keeper, terminal: TerminalState) -> list[str]:
 
 def _left(
     keeper: Keeper, stored: list[TerminalState], listing: Listing, *, boot: str
-) -> dict[uuid.UUID, list[str]]:
+) -> tuple[dict[uuid.UUID, list[str]], dict[uuid.UUID, LeftUnknownError]]:
     """What is left of each Terminal not listed in the same boot, or that closes already.
 
     Those whose session closed, or went with their server, e.g. a program that ignored SIGHUP
     as the server ended; of one whose session was gone already, e.g. lost, only while programs
     of it are left, as none joins them then. After a reboot, nothing of them is expected to be
-    left, so nothing is looked for.
+    left, so nothing is looked for. Apart, why it cannot be told of some (`Keeper.left`).
     """
     listed = {session.terminal_id for session in listing.sessions} | listing.unreadable
-    return {
-        terminal.id: left_of(keeper, terminal)
-        for terminal in stored
-        if terminal.id not in listed
-        and (
-            terminal.status is TerminalStatus.CLOSING
-            or (terminal.boot_id == boot and (not terminal.session_gone or terminal.still_running))
-        )
-    }
+    left: dict[uuid.UUID, list[str]] = {}
+    unknown: dict[uuid.UUID, LeftUnknownError] = {}
+    for terminal in stored:
+        if terminal.id in listed or not _looked_for(terminal, boot):
+            continue
+        try:
+            left[terminal.id] = left_of(keeper, terminal)
+        except LeftUnknownError as error:
+            unknown[terminal.id] = error
+    return left, unknown
+
+
+def _looked_for(terminal: TerminalState, boot: str) -> bool:
+    """Whether what is left of a Terminal not listed is looked for; see `_left`."""
+    return terminal.status is TerminalStatus.CLOSING or (
+        terminal.boot_id == boot and (not terminal.session_gone or bool(terminal.still_running))
+    )
 
 
 def observe(
@@ -127,19 +146,22 @@ def observe(
 
     The Keeper runs outside any transaction. A Machine without a working Keeper, e.g. without
     tmux, and without Terminals is no news; with Terminals, it is logged and their rows stay as
-    they were, their age showing that. So it is where what is left of one cannot be told
-    (`Keeper.left`), e.g. as systemd does not answer: none closes for want of an answer.
+    they were, their age showing that. One Terminal whose remains cannot be told (`Keeper.left`),
+    e.g. as systemd does not answer about its scope, keeps its row as it was, as none closes for
+    want of an answer, and a session the Keeper fails to adopt is left for the next observation,
+    while the others are observed: each is in `problems`.
     """
     keeper = keeper or TmuxKeeper.from_settings(paths)
     with read_session(paths) as session:
         started = session.clock_value  # rows observed after it are newer than what we find
         stored = state.on_this_machine(session)
     boot = boot_id(boot_file)
+    problems: list[str] = []
     try:
         listing = keeper.listing()
         running = bool(listing.sessions or listing.unreadable) or keeper.running()
-        found = _adopted(keeper, listing.sessions, stored)
-        left = _left(keeper, stored, listing, boot=boot)
+        found = _adopted(keeper, listing.sessions, stored, problems)
+        left, unknown = _left(keeper, stored, listing, boot=boot)
     except KeeperError as error:
         if not stored:
             log.debug("no terminals observed: %s", error)
@@ -154,10 +176,13 @@ def observe(
             boot_id=boot,
             started=started,
             command=command,
-            unreadable=listing.unreadable,
+            kept={*listing.unreadable, *unknown},
             closing=state.Closing(left, _kill_after()),
         )
-    return Result(changes)
+    problems += [str(error) for error in unknown.values()]
+    for problem in problems:
+        log.warning("%s", problem)
+    return Result(changes, problems=tuple(problems))
 
 
 def observe_closing(paths: Paths, keeper: Keeper) -> bool:
@@ -167,17 +192,29 @@ def observe_closing(paths: Paths, keeper: Keeper) -> bool:
     Without a listing of the Keeper, as none of them has a session: cheap enough for each second.
     Writes only what changed, so that a GUI hears of nothing else: one that closes, one whose
     programs show once `terminals.kill_after_seconds` passed, or one whose programs left changed.
-    One that another process wrote meanwhile is still looked at, until looked at again. Raises
-    KeeperError where what is left of one cannot be told, writing nothing.
+    One that another process wrote meanwhile is still looked at, until looked at again. Where
+    what is left of some cannot be told, e.g. as systemd does not answer about their scope, it
+    writes what it found of the others, then raises the LeftUnknownError of the first, so that
+    the caller looks again, also with a new Keeper.
     """
     with read_session(paths) as session:
         started = session.clock_value
         looked = [t for t in state.on_this_machine(session) if state.looked_at(t)]
     if not looked:
         return False
-    left = {t.id: left_of(keeper, t) for t in looked}
+    left: dict[uuid.UUID, list[str]] = {}
+    unknown: list[LeftUnknownError] = []
+    for terminal in looked:
+        try:
+            left[terminal.id] = left_of(keeper, terminal)
+        except LeftUnknownError as error:
+            unknown.append(error)
     found = state.Closing(left, _kill_after())
-    if not any(state.closing_changes(t, found) for t in looked):
-        return True  # each as stored, with programs left
-    with write_session(paths) as session:
-        return state.update_closing(session, found, started)
+    if any(state.closing_changes(t, found) for t in looked if t.id in left):
+        with write_session(paths) as session:
+            closing = state.update_closing(session, found, started)
+    else:
+        closing = True  # each as stored, with programs left
+    if unknown:
+        raise unknown[0]
+    return closing

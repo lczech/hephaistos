@@ -25,6 +25,7 @@ from hephaistos.core import config, serialize
 from hephaistos.core.config import TimeFormat
 from hephaistos.core.db.sessions import read_session
 from hephaistos.core.observers import terminals as observer
+from hephaistos.core.observers.terminals import Result
 from hephaistos.core.registry import clones
 from hephaistos.core.registry.clones import CheckoutDetails
 from hephaistos.core.state import terminals
@@ -45,24 +46,28 @@ app = typer.Typer(
 NameArgument = Annotated[str, typer.Argument(help="Name of the terminal.")]
 
 
-def _observed(paths: Paths) -> str | None:
+def _observed(paths: Paths) -> Result:
     """Observes first: Terminals change between the passes of the Watcher, e.g. by `exit`.
 
-    Returns why it could not, if so; `_said_unobserved` says it, once the Terminals are read.
+    Says what it could not observe of single Terminals, which show as they were; returns why it
+    could not observe at all, if so, which `_said_unobserved` says, once the Terminals are read.
     """
-    return observer.observe(paths).error
+    result = observer.observe(paths)
+    for problem in result.problems:
+        typer.echo(f"warning: {problem}", err=True)
+    return result
 
 
-def _said_unobserved(error: str | None, found: Sequence[TerminalState]) -> None:
+def _said_unobserved(result: Result, found: Sequence[TerminalState]) -> None:
     """Says that the Terminals shown are as last observed, and when that was.
 
-    tmux could not be asked now: `error` says why, and what to do.
+    tmux could not be asked now: the error of `result` says why, and what to do.
     """
-    if error is None:
+    if result.error is None:
         return
     seen = max((state.observed_at.datetime for state in found), default=None)
     when = "stored" if seen is None else f"observed at {full_time(seen)}"
-    typer.echo(f"warning: showing terminals as last {when}: {error}", err=True)
+    typer.echo(f"warning: showing terminals as last {when}: {result.error}", err=True)
 
 
 def _command_text(state: TerminalState) -> str:
@@ -186,10 +191,10 @@ def attach(name: NameArgument) -> None:
 def list_(*, time_format: TimeFormatOption = None, as_json: JsonOption = False) -> None:
     """List the terminals of this machine."""
     paths = Paths.from_environment()
-    error = _observed(paths)
+    observed = _observed(paths)
     with read_session(paths) as session:
         found = terminals.on_this_machine(session)
-        _said_unobserved(error, found)
+        _said_unobserved(observed, found)
         if as_json:
             print_json(serialize.terminals_json(session))
             return
@@ -219,10 +224,10 @@ def show(
 ) -> None:
     """Show a terminal: where it started, what runs in it, and its checkout."""
     paths = Paths.from_environment()
-    error = _observed(paths)
+    observed = _observed(paths)
     with read_session(paths) as session:
         state = terminals.by_name(session, name)
-        _said_unobserved(error, [state])
+        _said_unobserved(observed, [state])
         if as_json:
             print_json(serialize.terminal_json(session, state))
             return

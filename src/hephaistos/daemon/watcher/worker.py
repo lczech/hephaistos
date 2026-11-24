@@ -96,19 +96,28 @@ def _retried[T](observe: Callable[[], T]) -> T | PassFailed:
 def observed(paths: Paths) -> Done | PassFailed:
     """Observes Clones, then Terminals, of this Machine, each retried while the database is busy.
 
-    Terminals that cannot be observed are a problem of the pass, which the Clones still make.
+    Either that cannot be observed is a problem of the pass, which the other still makes; the pass
+    fails where neither can, as that of the Clones.
     """
     result = _retried(lambda: observer.observe(paths))
-    if isinstance(result, PassFailed):
-        return result
     found = _retried(lambda: terminals.observe(paths))
+    if isinstance(result, PassFailed) and isinstance(found, PassFailed):
+        return result
+    problems: tuple[str, ...] = ()
+    if isinstance(result, PassFailed):
+        if result.details is not None:
+            log.error("clones not observed: %s\n%s", result.message, result.details)
+        problems += (f"clones not observed: {result.message}",)
+        result = observer.Result([], 0, 0, 0, 0)
     if isinstance(found, PassFailed):
         if found.details is not None:
             log.error("terminals not observed: %s\n%s", found.message, found.details)
-        problems = (f"terminals not observed: {found.message}",)
+        problems += (f"terminals not observed: {found.message}",)
         open_terminals = 0
     else:
-        problems = () if found.error is None else (f"terminals not observed: {found.error}",)
+        if found.error is not None:
+            problems += (f"terminals not observed: {found.error}",)
+        problems += found.problems
         open_terminals = 0 if found.changes is None else found.changes.open
     return Done(
         len(result.events),
