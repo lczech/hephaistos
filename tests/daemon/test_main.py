@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import dataclasses
 import json
 import logging
@@ -12,7 +13,7 @@ import time
 import types
 import urllib.error
 import urllib.request
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -353,6 +354,23 @@ def _daemon(*args: str, port: int | None = None, interval: int = 1) -> subproces
     )
 
 
+type Daemons = Callable[..., subprocess.Popen[str]]
+
+
+@pytest.fixture
+def daemons() -> Iterator[Daemons]:
+    """Starts Daemons as `_daemon` does; after the test, kills any still running, e.g. one stuck
+    while stopping, and waits for it, as the documentation of `communicate` advises."""
+    with contextlib.ExitStack() as started:
+
+        def start(*args: str, port: int | None = None, interval: int = 1) -> subprocess.Popen[str]:
+            daemon = started.enter_context(_daemon(*args, port=port, interval=interval))
+            started.callback(daemon.kill)  # before the Popen closes its pipes and waits
+            return daemon
+
+        yield start
+
+
 def _running(paths: Paths, daemon: subprocess.Popen[str]) -> Status | None:
     """The Daemon's status, once its Watcher has reported its first pass."""
     found = status.read(paths.state_dir)
@@ -366,8 +384,8 @@ def _messages(paths: Paths) -> list[object]:
     return [record["message"] for record in logged(paths) if record["process"] == "daemon"]
 
 
-def test_observes_until_stopped(paths: Paths, repo: Path) -> None:
-    daemon = _daemon()
+def test_observes_until_stopped(paths: Paths, repo: Path, daemons: Daemons) -> None:
+    daemon = daemons()
     try:
         assert _until(lambda: _running(paths, daemon)).stopped_at is None
         git(repo, "commit", "--quiet", "--allow-empty", "--message", "two")
@@ -379,7 +397,7 @@ def test_observes_until_stopped(paths: Paths, repo: Path) -> None:
 
         _until(committed)
 
-        second = _daemon()
+        second = daemons()
         _, err = second.communicate(timeout=WAIT)
         assert second.returncode == EX_CONFIG
         assert err == f"error: a daemon is already running on this machine (pid {daemon.pid})\n"
@@ -402,9 +420,9 @@ def test_observes_until_stopped(paths: Paths, repo: Path) -> None:
 
 
 @pytest.mark.usefixtures("repo")
-def test_ctrl_c_stops_it_and_a_crash_is_noticed(paths: Paths) -> None:
+def test_ctrl_c_stops_it_and_a_crash_is_noticed(paths: Paths, daemons: Daemons) -> None:
     status.write(paths.state_dir, Status(41233, "0.1.0", datetime.now(UTC)))  # never stopped
-    daemon = _daemon()
+    daemon = daemons()
     _until(lambda: _running(paths, daemon))
     daemon.send_signal(signal.SIGINT)
     daemon.communicate(timeout=WAIT)
@@ -437,8 +455,8 @@ def _server(paths: Paths, daemon: subprocess.Popen[str]) -> ServerStatus | None:
 
 
 @pytest.mark.usefixtures("repo")
-def test_serves_until_stopped(paths: Paths) -> None:
-    daemon = _daemon(port=0)  # a free port, as it reports
+def test_serves_until_stopped(paths: Paths, daemons: Daemons) -> None:
+    daemon = daemons(port=0)  # a free port, as it reports
     try:
         port = _until(lambda: _server(paths, daemon)).port
         assert port > 0
@@ -477,8 +495,8 @@ def _checked(paths: Paths, after: datetime) -> Checked | None:
 
 
 @pytest.mark.usefixtures("repo")
-def test_records_its_checks_at_start_and_when_asked(paths: Paths) -> None:
-    daemon = _daemon(port=0)
+def test_records_its_checks_at_start_and_when_asked(paths: Paths, daemons: Daemons) -> None:
+    daemon = daemons(port=0)
     try:
         port = _until(lambda: _server(paths, daemon)).port
         started = _until(lambda: _checked(paths, datetime.min.replace(tzinfo=UTC)))
@@ -498,8 +516,8 @@ def test_records_its_checks_at_start_and_when_asked(paths: Paths) -> None:
 
 
 @pytest.mark.usefixtures("repo")
-def test_stopping_closes_live_connections_first(paths: Paths) -> None:
-    daemon = _daemon(port=0)
+def test_stopping_closes_live_connections_first(paths: Paths, daemons: Daemons) -> None:
+    daemon = daemons(port=0)
     stopping = False
     try:
         port = _until(lambda: _server(paths, daemon)).port
@@ -539,12 +557,12 @@ def _requests(paths: Paths) -> int:
 
 
 @pytest.mark.usefixtures("repo")
-def test_a_taken_port_fails_only_the_server(paths: Paths) -> None:
+def test_a_taken_port_fails_only_the_server(paths: Paths, daemons: Daemons) -> None:
     with socket.socket() as taken:
         taken.bind(("127.0.0.1", 0))
         taken.listen()
         port = taken.getsockname()[1]
-        daemon = _daemon(port=port)
+        daemon = daemons(port=port)
         try:
             failed = _until(lambda: _server(paths, daemon))
             _until(lambda: _running(paths, daemon))
@@ -557,8 +575,8 @@ def test_a_taken_port_fails_only_the_server(paths: Paths) -> None:
 
 
 @pytest.mark.usefixtures("repo")
-def test_observes_on_request_only(paths: Paths) -> None:
-    daemon = _daemon(port=0, interval=0)
+def test_observes_on_request_only(paths: Paths, daemons: Daemons) -> None:
+    daemon = daemons(port=0, interval=0)
     try:
         port = _until(lambda: _server(paths, daemon)).port
         headers = {"Authorization": f"Bearer {token.token(paths)}"}
@@ -599,40 +617,34 @@ def _in_thread(port: int, path: str, headers: dict[str, str], method: str = "GET
 
 
 @pytest.mark.usefixtures("repo")
-def test_a_second_signal_exits_at_once(paths: Paths, slow_git: SlowGit) -> None:
-    daemon = _daemon(port=0, interval=0)
-    try:
-        port = _until(lambda: _server(paths, daemon)).port
-        headers = {"Authorization": f"Bearer {token.token(paths)}"}
-        _, (clone,) = _get(port, "/api/clones", headers)
-        slow_git.hang.touch()
-        _in_thread(port, f"/api/changes?clone={clone['id']}", headers)  # git runs in the Server
-        _until(lambda: slow_git.started.exists() or None)
-        daemon.send_signal(signal.SIGTERM)
-        _until(lambda: None if _listening(port) else True)  # it waits for the request
-        daemon.send_signal(signal.SIGTERM)
-        daemon.communicate(timeout=WAIT)
-    finally:
-        daemon.kill()
-        daemon.communicate()
+def test_a_second_signal_exits_at_once(paths: Paths, slow_git: SlowGit, daemons: Daemons) -> None:
+    daemon = daemons(port=0, interval=0)
+    port = _until(lambda: _server(paths, daemon)).port
+    headers = {"Authorization": f"Bearer {token.token(paths)}"}
+    _, (clone,) = _get(port, "/api/clones", headers)
+    slow_git.hang.touch()
+    _in_thread(port, f"/api/changes?clone={clone['id']}", headers)  # git runs in the Server
+    _until(lambda: slow_git.started.exists() or None)
+    daemon.send_signal(signal.SIGTERM)
+    _until(lambda: None if _listening(port) else True)  # it waits for the request
+    daemon.send_signal(signal.SIGTERM)
+    daemon.communicate(timeout=WAIT)
     assert daemon.returncode == 128 + signal.SIGTERM
     assert "SIGTERM while stopping: exiting at once" in _messages(paths)
 
 
 @pytest.mark.usefixtures("repo")
-def test_open_requests_finish_when_stopping(paths: Paths, slow_git: SlowGit) -> None:
-    daemon = _daemon(port=0, interval=0)
-    try:
-        port = _until(lambda: _server(paths, daemon)).port
-        headers = {"Authorization": f"Bearer {token.token(paths)}"}
-        slow_git.hang.touch()
-        answered = _in_thread(port, "/api/observe", headers, method="POST")
-        _until(lambda: slow_git.started.exists() or None)  # in the pass it waits for
-        daemon.send_signal(signal.SIGTERM)
-        _, err = daemon.communicate(timeout=WAIT)
-    finally:
-        daemon.kill()
-        daemon.communicate()
+def test_open_requests_finish_when_stopping(
+    paths: Paths, slow_git: SlowGit, daemons: Daemons
+) -> None:
+    daemon = daemons(port=0, interval=0)
+    port = _until(lambda: _server(paths, daemon)).port
+    headers = {"Authorization": f"Bearer {token.token(paths)}"}
+    slow_git.hang.touch()
+    answered = _in_thread(port, "/api/observe", headers, method="POST")
+    _until(lambda: slow_git.started.exists() or None)  # in the pass it waits for
+    daemon.send_signal(signal.SIGTERM)
+    _, err = daemon.communicate(timeout=WAIT)
     assert daemon.returncode == 0, err
     assert _until(lambda: answered or None) == [
         (503, {"error": "the pass failed: the daemon is stopping", "checkout": None})
