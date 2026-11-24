@@ -73,7 +73,7 @@ def test_show(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ("gui.terminal.line_height", "1.0", "default"),
         ("gui.terminal.letter_spacing", "0", "default"),
         ("gui.terminal.cursor", "block", "default"),
-        ("gui.terminal.cursor_blink", "true", "default"),
+        ("gui.terminal.cursor_blink", "false", "default"),
         ("gui.terminal.palette_light", GNOME_PALETTE, "default"),
         ("gui.terminal.palette_dark", "auto", "default"),
         ("gui.terminal.foreground_light", "auto", "default"),

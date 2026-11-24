@@ -256,6 +256,7 @@ def test_terminal_look(tmp_path: Path) -> None:
     assert DEFAULTS.gui.terminal.palette_light.split()[:2] == ["#171421", "#c01c28"]
     assert len(DEFAULTS.gui.terminal.palette_light.split()) == config.PALETTE_COLOURS
     assert DEFAULTS.gui.terminal.palette_dark == "auto"
+    assert DEFAULTS.gui.terminal.cursor_blink is False  # a cursor that stays
     assert config.setting_type("gui.terminal.cursor") == "text"
 
 

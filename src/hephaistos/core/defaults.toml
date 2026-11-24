@@ -129,7 +129,7 @@ letter_spacing = 0
 # The shape of the cursor: block, bar or underline.
 cursor = "block"
 # Whether the cursor blinks.
-cursor_blink = true
+cursor_blink = false
 # The 16 colours programs choose from, in light mode, #rrggbb separated by spaces: black,
 # red, green, yellow, blue, magenta, cyan and white, then each bright. These are those of
 # GNOME Terminal.
