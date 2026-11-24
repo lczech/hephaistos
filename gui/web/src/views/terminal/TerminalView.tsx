@@ -8,14 +8,14 @@ import "@xterm/xterm/css/xterm.css";
 import { ClipboardPaste, Copy, ExternalLink, Skull, SquarePower, TextSelect } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { letterOf } from "../../../../desktop/src/letters";
-import { useSetting, useTerminalActions, useTerminals } from "../../api/queries";
+import { useTerminalActions, useTerminals } from "../../api/queries";
 import controls from "../../components/controls.module.css";
 import { cssVars } from "../../components/cssVars";
 import { IconButton } from "../../components/IconButton";
 import { type RowAction, RowMenu } from "../../components/list/RowMenu";
 import { BarGroup, ViewBar, ViewPage } from "../../components/ViewBar";
+import { type Look, useAppliedLook } from "../../look";
 import { notify } from "../../notice";
-import { useColorScheme } from "../../theme";
 import type { ViewProps } from "../index";
 import { closingText, killable, leftText, stillRunningText } from "../terminals/status";
 import { type Asked, runningIn, TerminalDialog } from "../terminals/TerminalDialog";
@@ -164,10 +164,9 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   const [state, setState] = useState<StreamState>("connecting");
   const [run, setRun] = useState<Run>({ attempt: 0, ended: null, gone: null, away: false });
   const { attempt, ended, gone } = run;
-  const shown = useRef<{ terminal: Terminal; restyle: (look: string) => void } | null>(null);
+  const shown = useRef<{ terminal: Terminal; restyle: () => void } | null>(null);
   // What the colours and font of xterm.js follow: the theme, and the font of code.
-  const [codeFont, codeSize] = [useSetting("gui.code.font"), useSetting("gui.code.size")];
-  const look = [useColorScheme(), codeFont, codeSize].join(" ");
+  const look = useAppliedLook();
   const [asked, setAsked] = useState<Asked | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; groups: RowAction[][] } | null>(null);
   const anchor = useRef<HTMLSpanElement>(null);
@@ -218,12 +217,11 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
     close(terminalId, { onClosed: closePanel }),
   );
 
-  // The theme switched, or the font of code: as the page shows them, once it does, as the App
-  // applies them in effects of its own, which run after those of its Views (`useTheme`, `useLook`).
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => shown.current?.restyle(look));
-    return () => cancelAnimationFrame(frame);
-  }, [look]);
+  // The theme switched, or the font of code: read from the page, which shows them, as the App
+  // applied them in layout effects of the commit that changed `look` (`usePageLook`); so not
+  // from `look`, which only says when.
+  const restyleFor = useEffectEvent((_applied: Look) => shown.current?.restyle());
+  useEffect(() => restyleFor(look), [look]);
 
   useEffect(() => {
     const element = box.current;
@@ -346,12 +344,8 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
       const fits = size();
       if (fits) stream.resize(fits);
     };
-    // The colours and font of a look as the page shows them, tmux given the colours again; once
-    // for each look, the first one too, as the App may apply it only after this effect.
-    let styledFor: string | null = null;
-    const restyle = (look: string) => {
-      if (look === styledFor) return;
-      styledFor = look;
+    // The colours and font as the page shows them now, tmux given the colours again.
+    const restyle = () => {
       const next = colours(element);
       terminal.options.theme = next;
       giveColours(stream, next);

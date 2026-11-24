@@ -2,7 +2,7 @@
 // following the system's as it changes. The page says it as `data-theme` on its root, which
 // theme.css's colours and the browser's own controls follow; diffs ask `useColorScheme`.
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 import { useSetting } from "./api/queries";
 
 export type ColorScheme = "light" | "dark";
@@ -50,8 +50,10 @@ function showThemeColour(): void {
   meta.content = colour;
 }
 
-/** Keeps the page's scheme as `useColorScheme` has it. */
-export function useTheme(): void {
+/** Keeps the scheme of the page as `useColorScheme` has it; the scheme shown. In a layout
+ * effect, as the rest of the look (`usePageLook`). */
+export function useTheme(): ColorScheme {
   const scheme = useColorScheme();
-  useEffect(() => showScheme(scheme), [scheme]);
+  useLayoutEffect(() => showScheme(scheme), [scheme]);
+  return scheme;
 }

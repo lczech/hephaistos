@@ -132,6 +132,8 @@ Each kind of View has an icon, shown before its tab's title (`layout/ViewTab.tsx
 ## Text
 
 What Views show takes its size and font from `[gui.text]`, code from `[gui.code]` (`look.ts`).
+The App applies them, and light or dark, in layout effects (`usePageLook`), and gives its Views the look it applied (`LookContext`): a View that reads it from the page, as the Terminal View reads its colours and font, follows that look in a passive effect, which runs after the layout effects of the same commit, and so reads the page as applied.
+Passive effects would not do, as those of the Views, its children, run before those of the App; nor would the settings read by the View itself, as TanStack Query may tell the View of them a commit before the App.
 Tabs, View bars and the status bar keep theirs, so zooming is not needed to read.
 Controls (buttons, fields) take the font of the text around them, not the one each browser gives them, so that they and their icons, sized by `em`, look the same in all browsers.
 Monospace among text is a little smaller (`--mono-size`), as its letters look larger.

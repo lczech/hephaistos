@@ -1,9 +1,9 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Schemas } from "../../api/client";
 import { KEYS } from "../../api/queries";
-import { useLook } from "../../look";
+import { LookContext, usePageLook } from "../../look";
 import { noticeAtom } from "../../notice";
 import { info, json, renderWithQueries, secondsAgo, serve, setting } from "../../test/server";
 import { FakeStreamSocket } from "../../test/terminal";
@@ -157,6 +157,29 @@ function serveTerminal({
       refusing ? json({ error: "tmux is gone" }, 400) : json(terminal),
     ...answers,
   });
+}
+
+/** The colours of `theme.css` that the View reads, which tests do not load. */
+const LIGHT = { background: "#ffffff", text: "#1f1f1f" };
+const DARK = { background: "#1e2024", text: "#d0d0d0" };
+const THEMES = `:root { --background: ${LIGHT.background}; --text: ${LIGHT.text}; }
+:root[data-theme="dark"] { --background: ${DARK.background}; --text: ${DARK.text}; }`;
+
+/** The colours of the themes, for this test. */
+function showThemes(): void {
+  const themes = document.createElement("style");
+  themes.textContent = THEMES;
+  document.head.append(themes);
+  onTestFinished(() => themes.remove());
+}
+
+/** The View in the App, which applies the look and gives it to its Views. */
+function Looked() {
+  return (
+    <LookContext value={usePageLook()}>
+      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />
+    </LookContext>
+  );
 }
 
 beforeEach(() => {
@@ -529,34 +552,6 @@ describe("the Terminal View", () => {
     pageFocused.mockRestore();
   });
 
-  it("follows the theme and the font of code as they change", async () => {
-    let settings = [setting("gui.code.size", 13)];
-    serveTerminal({ settings: () => settings });
-    const { container, client } = renderWithQueries(
-      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />,
-    );
-    await connecting();
-    act(() => last().open());
-    // What the App shows for the settings once they change, which the View reads from the page.
-    const box = container.querySelector("[class*=terminal]") as HTMLElement;
-    box.style.setProperty("--background", "#1e2024");
-    box.style.setProperty("--text", "#d0d0d0");
-    box.style.setProperty("--font-mono", "Iosevka");
-    box.style.setProperty("--code-size", "15px");
-    xterm.fits = { cols: 90, rows: 26 }; // larger cells
-    settings = [setting("gui.code.size", 15), setting("gui.theme", "dark")];
-    await act(() => client.invalidateQueries({ queryKey: KEYS.config }));
-    await waitFor(() => expect(xterm.options.fontSize).toBe(15));
-    expect(xterm.options).toMatchObject({
-      fontFamily: "Iosevka",
-      theme: { background: "#1e2024", foreground: "#d0d0d0" },
-    });
-    expect(last().messages).toContainEqual({
-      colours: { foreground: "#d0d0d0", background: "#1e2024" },
-    });
-    expect(last().messages).toContainEqual({ resize: { columns: 90, rows: 26 } });
-  });
-
   it("connects without the settings, keeping the rows above the screen each Screen says", async () => {
     serveTerminal({ answers: { "GET /api/config": () => new Promise<Response>(() => {}) } });
     renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
@@ -597,18 +592,65 @@ describe("the Terminal View", () => {
     expect(xterm.options).toMatchObject({ fontFamily: "Iosevka", fontSize: 15 });
   });
 
-  it("takes the font of code the App applies to the page as it changes", async () => {
-    let settings = [setting("gui.code.font", "Iosevka")];
+  it("takes the font and theme the App applies as they change, in the same commit", async () => {
+    const frames = vi.fn(() => 0); // never run: nothing waits for one
+    vi.stubGlobal("requestAnimationFrame", frames);
+    showThemes();
+    let settings = [setting("gui.code.font", "Iosevka"), setting("gui.code.size", 13)];
     serveTerminal({ settings: () => settings });
-    function Looked() {
-      useLook();
-      return <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />;
-    }
     const { client } = renderWithQueries(<Looked />);
-    await waitFor(() => expect(xterm.options.fontFamily).toBe("Iosevka"));
-    settings = [setting("gui.code.font", "Fira Code")];
+    await connecting();
+    await waitFor(() =>
+      expect(xterm.options).toMatchObject({ fontFamily: "Iosevka", fontSize: 13 }),
+    );
+    act(() => last().open());
+    const options = xterm.options;
+    xterm.fits = { cols: 90, rows: 26 }; // larger cells
+    settings = [
+      setting("gui.code.font", "Fira Code"),
+      setting("gui.code.size", 15),
+      setting("gui.theme", "dark"),
+    ];
     await act(() => client.invalidateQueries({ queryKey: KEYS.config }));
-    await waitFor(() => expect(xterm.options.fontFamily).toBe("Fira Code"));
+    await waitFor(() => expect(options.fontFamily).toBe("Fira Code")); // as TanStack tells
+    // As the App applied them, all at once: none read from the page before it did.
+    expect(options).toMatchObject({
+      fontSize: 15,
+      theme: { background: DARK.background, foreground: DARK.text },
+    });
+    expect(xterm.options).toBe(options); // the same xterm.js
+    expect(last().messages).toContainEqual({
+      colours: { foreground: DARK.text, background: DARK.background },
+    });
+    expect(last().messages).toContainEqual({ resize: { columns: 90, rows: 26 } });
+    expect(frames).not.toHaveBeenCalled();
+  });
+
+  it("follows the theme of the system as it switches", async () => {
+    const listeners = new Set<() => void>();
+    const system = {
+      matches: false,
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    };
+    vi.stubGlobal("matchMedia", () => system);
+    showThemes();
+    serveTerminal({ settings: () => [setting("gui.theme", "system")] });
+    renderWithQueries(<Looked />);
+    await connecting();
+    act(() => last().open());
+    expect(xterm.options.theme).toMatchObject({ background: LIGHT.background });
+    act(() => {
+      system.matches = true; // dark now
+      for (const listener of listeners) listener();
+    });
+    expect(xterm.options.theme).toMatchObject({
+      background: DARK.background,
+      foreground: DARK.text,
+    });
+    expect(last().messages).toContainEqual({
+      colours: { foreground: DARK.text, background: DARK.background },
+    });
   });
 
   it("gives every key to the program but Ctrl+Shift+W, C and V; Ctrl+Shift+C copies", async () => {

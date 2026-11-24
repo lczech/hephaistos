@@ -67,7 +67,7 @@ So it connects at once, without waiting for the settings.
 It sends the size of its Panel, and keeps the size of the pane, which the output was written for.
 A Screen resets it, then shows all again.
 tmux answers the queries of programs, so xterm.js answers none (`views/terminal/queries.ts`): device attributes, reports of the cursor, the size, modes and settings, colours asked for, and the clipboard, which is never read.
-Its colours are those of the theme, and its font that of code (`gui.code.font`, `gui.code.size`); both follow as they change, the size of the Panel in cells sent again.
+Its colours are those of the theme, and its font that of code (`gui.code.font`, `gui.code.size`); both follow as they change, read from the page as the App applied them ([looks](looks.md#text)), in the same commit, the size of the Panel in cells sent again.
 It gives tmux the colours of the theme, for programs that ask, and again with those of xterm.js when the theme switches.
 It connects again as the live connection does, after 1, 2, 4 … 30 s, and at once when the page is shown or gains focus, e.g. after a suspend, or the network comes back (`focusManager` and `onlineManager` of TanStack Query); output comes whether it has focus or not.
 It connects at once too as the user types or clicks in it while it waits; the keys typed meanwhile are lost.
