@@ -363,6 +363,7 @@ describe("the Terminal View", () => {
       program_pid: 4242,
       at_prompt: true,
       still_running: [],
+      started_at: secondsAgo(60),
       active_at: secondsAgo(1),
     };
     let listed: object = open;
@@ -382,7 +383,7 @@ describe("the Terminal View", () => {
     await expectSettled(); // drawn with it, as a live hint would come a while before the next
     expect(FakeStreamSocket.opened).toHaveLength(1); // still lost
     // Restored from the Terminals View, the CLI or another GUI, which a live hint tells.
-    listed = { ...open, program_pid: 4343 };
+    listed = { ...open, program_pid: 4343, started_at: secondsAgo(0) };
     await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2));
     expect(screen.queryByText(/This terminal is lost/)).toBeNull();
@@ -395,6 +396,44 @@ describe("the Terminal View", () => {
     await waitFor(() => expect(xterm.written.at(-1)).toBe("$ "));
     await expectSettled();
     expect(FakeStreamSocket.opened).toHaveLength(2); // one stream, however often it is told
+  });
+
+  it("shows its Terminal again once open in a new session, though never listed otherwise", async () => {
+    const open = {
+      id: ID,
+      name: "api",
+      status: "open",
+      command: null,
+      program: "bash",
+      program_pid: 4242,
+      at_prompt: true,
+      still_running: [],
+      started_at: secondsAgo(60),
+      active_at: secondsAgo(1),
+    };
+    let listed: object = open;
+    serveTerminal({ answers: { "GET /api/terminals": () => json([listed]) } });
+    const { client } = renderWithQueries(
+      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />,
+    );
+    await connecting();
+    act(() => last().open());
+    act(() => {
+      last().json({ gone: "lost" }); // its tmux server went, which the Terminals do not say yet
+      last().drop(1000);
+    });
+    await screen.findByText(/This terminal is lost/);
+    // Listed again as last observed, open in the session that went: still lost.
+    await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
+    await expectSettled();
+    expect(FakeStreamSocket.opened).toHaveLength(1);
+    // Restored meanwhile, e.g. as the GUI opened, before the Terminals said it was lost.
+    listed = { ...open, program_pid: 4343, started_at: secondsAgo(0) };
+    await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
+    await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2));
+    expect(screen.queryByText(/This terminal is lost/)).toBeNull();
+    await expectSettled();
+    expect(FakeStreamSocket.opened).toHaveLength(2);
   });
 
   it("closes its Terminal from its bar, then shows it closing as the Core says, and Kill", async () => {

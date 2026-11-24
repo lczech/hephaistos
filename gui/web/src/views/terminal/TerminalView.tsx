@@ -48,20 +48,20 @@ const GONE: Record<Gone, string> = {
 };
 
 /** The stream shown now, a new one for each attempt, e.g. once restored: how its program ended,
- * or why it shows nothing; and whether the Terminals said its Terminal was not open, or not
- * there, since they last said it was open. */
+ * or why it shows nothing; and then when the session that went started (`started_at`), as the
+ * Terminals said as it went, or first after, as a restore starts another; null until known. */
 interface Run {
   attempt: number;
   ended: Ending | null;
   gone: Gone | null;
-  away: boolean;
+  went: string | null;
 }
 
 /** A new stream, once its Terminal is there again: one only, however that came to be known. */
 function shownAgain(run: Run): Run {
   return run.gone === null
     ? run
-    : { attempt: run.attempt + 1, ended: null, gone: null, away: false };
+    : { attempt: run.attempt + 1, ended: null, gone: null, went: null };
 }
 
 /** A theme's value of a variable of `theme.css`, e.g. `--background`. */
@@ -162,7 +162,7 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   useTitle(setTitle, terminal?.name);
   const box = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<StreamState>("connecting");
-  const [run, setRun] = useState<Run>({ attempt: 0, ended: null, gone: null, away: false });
+  const [run, setRun] = useState<Run>({ attempt: 0, ended: null, gone: null, went: null });
   const { attempt, ended, gone } = run;
   const shown = useRef<{ terminal: Terminal; restyle: () => void } | null>(null);
   // What the colours and font of xterm.js follow: the theme, and the font of code.
@@ -204,13 +204,17 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
     });
   }
 
-  // Open again while it shows nothing, e.g. restored from the Terminals View, the CLI or another
-  // GUI: shown again, as after its own Restore. Only once the Terminals said it was not open since
-  // they last said it was: as its stream went, they may say open still, not having followed yet.
-  const open = terminal?.status === "open";
-  if (listed !== undefined && !open && !run.away) setRun((was) => ({ ...was, away: true }));
-  if (open && run.away)
-    setRun((was) => (was.gone === null ? { ...was, away: false } : shownAgain(was)));
+  // Its stream went: the session that went, as the Terminals say now, or first once they do.
+  const goneNow = useEffectEvent((why: Gone) =>
+    setRun((was) => ({ ...was, gone: why, went: was.went ?? terminal?.started_at ?? null })),
+  );
+  if (gone !== null && run.went === null && terminal !== undefined)
+    setRun((was) => ({ ...was, went: terminal.started_at }));
+  // Open again in another session while it shows nothing, e.g. restored as the GUI opened, or from
+  // the Terminals View, the CLI or another GUI: shown again, as after its own Restore. Not while
+  // the Terminals say it is open in the session that went, not having followed yet.
+  const again = terminal?.status === "open" && terminal.started_at !== run.went;
+  if (gone !== null && run.went !== null && again) setRun(shownAgain);
 
   // Ctrl+D, which the user typed: as `terminal attach` exits then, the Panel closes too.
   const closeEnded = useEffectEvent((terminalId: string) =>
@@ -316,7 +320,7 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
       },
       // Lost: restored by the GUI as it opened, if the saved Layout held it (`restoring.ts`),
       // which the Terminals then tell; else it offers Restore.
-      gone: (why) => setRun((was) => ({ ...was, gone: why })),
+      gone: (why) => goneNow(why),
       state: (next) => {
         streamState = next;
         setState(next);
