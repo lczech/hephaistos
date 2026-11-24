@@ -430,22 +430,29 @@ POLL = 0.1  # seconds between looks at what is left, while a close waits
 
 @dataclass(frozen=True)
 class Closed:
-    """A Terminal closed: as it was before, and as it is now if closing, as processes are left."""
+    """A Terminal closed: as it was before, and as it is now if closing, as processes are left.
+
+    Or, killed while lost, as it is now (`lost`): what was left of it killed, it stays lost, to be
+    restored.
+    """
 
     was: TerminalState
     closing: TerminalState | None
+    lost: TerminalState | None = None
 
 
 class NotKilledError(HephaistosError):
-    """A Terminal killed is closing still, as what is left of it could not be killed.
+    """A Terminal killed is closing still, or lost, as what is left of it could not be killed.
 
     E.g. a process of root in its scope, which SIGKILL from its user does not reach.
     """
 
-    def __init__(self, name: str, left: Sequence[str]) -> None:
-        """Creates the error, naming the Terminal, and the programs left of it, if known."""
+    def __init__(
+        self, name: str, left: Sequence[str], status: TerminalStatus = TerminalStatus.CLOSING
+    ) -> None:
+        """Creates the error, naming the Terminal, its status, and the programs left of it."""
         super().__init__(
-            f"terminal {escaped(name)} is closing, and {state.still_running_text(left)} in it,"
+            f"terminal {escaped(name)} is {status}, and {state.still_running_text(left)} in it,"
             " which could not be killed"
         )
 
@@ -454,12 +461,15 @@ def _settled(keeper: Keeper, terminal: TerminalState, until: float, *, kill: boo
     """Waits until nothing is left of a Terminal, or until `until` (monotonic seconds).
 
     With `kill`, it kills what it finds, each time, also what that started meanwhile. Returns
-    the programs still running at the last look, none if none is.
+    the programs still running at the last look, none if none is, or if it has a session again,
+    e.g. lost and restored by another process once what was left of it ended: what runs then is
+    of that session, which the Keeper never kills (`Keeper.kill_leftovers`).
     """
     while leftovers := observer.leftovers_of(keeper, terminal):
         if kill:
             try:
-                keeper.kill_leftovers(terminal.id, scoped=terminal.scoped)
+                if not keeper.kill_leftovers(terminal.id, scoped=terminal.scoped):
+                    return []
             except LeftoversUnknownError as error:
                 raise error.named(terminal.name) from None
         if time.monotonic() >= until:
@@ -512,6 +522,8 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
     The row of one whose session is gone is removed, also of one whose session went meanwhile
     with its server, once nothing of it is left: what is, e.g. a program that ignored SIGHUP as
     its server ended, `force` kills first; otherwise it is closing, as since its session went.
+    But one lost as asked, with `force`, only has what is left of it killed, and stays lost, to be
+    restored (`Closed.lost`); what cannot be killed raises NotKilledError, saying it is lost.
     Of one of an earlier boot, nothing is left, so nothing is looked for, e.g. in its scope.
     One that closed meanwhile counts as closed. One whose remains cannot be told here, as it ran
     in a scope of the systemd user manager, which does not answer here or did not in time, is
@@ -544,6 +556,8 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
                 raise NotKilledError(closing.name, leftovers or closing.still_running)
             return Closed(found, closing)
         found = found_now  # gone meanwhile, with its server: it is forgotten as well
+    elif force and found.status is TerminalStatus.LOST:
+        return _killed_lost(paths, keeper, found, wait)
     # Nothing ends what is left of it, which ignored SIGHUP as its session went: no wait but
     # for what `force` kills. Nothing is left of one of an earlier boot, so nothing is looked for.
     leftovers = _settled(keeper, found, time.monotonic() + (wait if force else 0), kill=force)
@@ -561,6 +575,20 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
         state.forget(session, found)
     _observed(paths, keeper)
     return Closed(found, None)
+
+
+def _killed_lost(paths: Paths, keeper: Keeper, found: TerminalState, wait: float) -> Closed:
+    """Kills what is left of a lost Terminal, waiting up to `wait` for it to end; it stays lost.
+
+    The observation after stores what is left of it then, nothing once all ended.
+    """
+    leftovers = _settled(keeper, found, time.monotonic() + wait, kill=True)
+    _observed(paths, keeper)
+    with read_session(paths) as session:
+        found_now = state.by_id(session, found.id)
+    if leftovers:
+        raise NotKilledError(found.name, leftovers, TerminalStatus.LOST)
+    return Closed(found, None, lost=found_now or found)
 
 
 def forget_gone(paths: Paths, *, now: datetime | None = None) -> list[TerminalState]:

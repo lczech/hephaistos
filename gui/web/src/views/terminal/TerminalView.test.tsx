@@ -720,7 +720,7 @@ describe("the Terminal View", () => {
     expect(closed).not.toHaveBeenCalled(); // ended, not closed: its Panel stays
   });
 
-  it("offers Kill for what is left of it once lost with its tmux server, then asks again", async () => {
+  it("offers Kill for what is left of it once lost with its tmux server, keeping Restore", async () => {
     const lost = { id: ID, name: "api", status: "lost", command: null, program: "bash" };
     let listed: object | null = {
       ...lost,
@@ -732,7 +732,7 @@ describe("the Terminal View", () => {
       answers: {
         "GET /api/terminals": () => json(listed ? [listed] : []),
         [`POST /api/terminals/${ID}/kill`]: () => {
-          listed = null; // nothing of it is left
+          listed = { ...listed, still_running: [] }; // nothing of it is left: lost, to restore
           return new Response(null, { status: 204 });
         },
       },
@@ -764,15 +764,15 @@ describe("the Terminal View", () => {
     await waitFor(() =>
       expect(requests.some((request) => request.url.endsWith(`/${ID}/kill`))).toBe(true),
     );
-    // Its row went, which a live hint tells: its stream, asked again, says it is closed.
+    // What was left went, which a live hint tells: lost still, so its stream is not asked again.
     await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
-    await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2));
-    act(() => last().open());
-    act(() => {
-      last().json({ gone: "closed" });
-      last().drop(1000);
-    });
-    await waitFor(() => expect(closed).toHaveBeenCalledOnce());
+    expect(
+      await screen.findByText("This terminal is lost: its session went, e.g. with a restart."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Kill" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
+    expect(FakeStreamSocket.opened).toHaveLength(1);
+    expect(closed).not.toHaveBeenCalled();
   });
 
   it("closes its Terminal only at its prompt, else asks, as the Core finds it", async () => {

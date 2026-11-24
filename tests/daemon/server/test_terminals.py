@@ -228,6 +228,19 @@ def test_close_or_kill_a_terminal(client: TestClient, tmp_path: Path, how: str) 
     assert client.post(f"{path}/{how}").status_code == 404
 
 
+def test_kill_a_lost_terminal_keeps_it_lost(
+    client: TestClient, paths: Paths, keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    terminal = created(client, tmp_path, name="api")
+    tmux(keeper, "kill-server")
+    observer.observe(paths, keeper)
+    path = f"/api/terminals/{terminal['id']}"
+    assert client.post(f"{path}/kill").status_code == 204
+    assert client.get(path).json()["status"] == "lost"  # to be restored
+    assert client.post(f"{path}/close").status_code == 204
+    assert client.get(path).status_code == 404
+
+
 def test_a_terminal_whose_program_ignores_sighup_is_closing(paths: Paths, tmp_path: Path) -> None:
     """Until killed; the Daemon is told to look at it each second."""
     stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"

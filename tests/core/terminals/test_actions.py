@@ -1360,11 +1360,11 @@ def test_a_kill_that_leaves_processes_fails(
     assert stored(set_up) == {}
 
 
-def test_what_a_lost_one_left_shows_and_is_killed_with_it(
+def test_what_a_lost_one_left_shows_and_is_killed_keeping_it_lost(
     set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
 ) -> None:
     """Its server killed in the same boot, a program that ignores SIGHUP runs on: the Terminal
-    is lost, with that program left; Kill ends it, then removes the row."""
+    is lost, with that program left; Kill ends it, and it stays lost, to be restored."""
     found = stubborn(set_up, keeper, proj, reaped)
     assert found.pid is not None
     lose_all(keeper, set_up)
@@ -1376,8 +1376,80 @@ def test_what_a_lost_one_left_shows_and_is_killed_with_it(
     assert stored(set_up)["stub"] == lost
     closed = actions.close(set_up, "stub", keeper=keeper, force=True)
     assert closed.closing is None
-    assert stored(set_up) == {}
     assert not alive(found.pid)
+    assert closed.lost == stored(set_up)["stub"]
+    assert closed.lost is not None
+    assert (closed.lost.status, closed.lost.still_running) == (TerminalStatus.LOST, ())
+    restored = actions.restore(set_up, "stub", keeper=keeper)  # refused while it was left
+    assert restored.status is TerminalStatus.OPEN
+
+
+def test_killing_a_lost_one_that_left_nothing_keeps_it_lost(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path
+) -> None:
+    actions.create(set_up, proj, name="sh", keeper=keeper)
+    lose_all(keeper, set_up)
+    lost = stored(set_up)["sh"]
+    closed = actions.close(set_up, "sh", keeper=keeper, force=True)
+    assert closed.lost == lost
+    assert stored(set_up) == {"sh": lost}
+    assert actions.close(set_up, "sh", keeper=keeper).lost is None  # closing removes it
+    assert stored(set_up) == {}
+
+
+def test_what_a_lost_one_left_that_cannot_be_killed_keeps_it_lost(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
+) -> None:
+    found = stubborn(set_up, keeper, proj, reaped)
+    assert found.pid is not None
+    lose_all(keeper, set_up)
+    with pytest.MonkeyPatch.context() as unkillable:  # e.g. a process of root
+        unkillable.setattr(TmuxKeeper, "kill_leftovers", kill_nothing)
+        with pytest.raises(
+            actions.NotKilledError,
+            match=r"^terminal stub is lost, and python3 is still running in it, which could not",
+        ):
+            actions.close(set_up, "stub", keeper=keeper, force=True)
+    lost = stored(set_up)["stub"]
+    assert (lost.status, lost.still_running) == (TerminalStatus.LOST, ("python3",))
+    assert alive(found.pid)
+
+
+@pytest.mark.parametrize("scoped", [False, True], ids=["by its variable", "by its scope"])
+def test_killing_what_a_lost_one_left_spares_it_once_restored_meanwhile(
+    set_up: Paths,
+    request: pytest.FixtureRequest,
+    proj: Path,
+    reaped: list[int],
+    scoped: bool,  # noqa: FBT001
+) -> None:
+    """By another client, between two looks of the Kill, once what was left ended: its new shell
+    has the same ID, and the same scope, but is not what was left."""
+    keeper: TmuxKeeper = request.getfixturevalue("systemd_keeper" if scoped else "keeper")
+    found = stubborn(set_up, keeper, proj, reaped)
+    assert found.scoped is scoped
+    assert found.pid is not None
+    old = found.pid
+    lose_all(keeper, set_up)
+    kill = keeper.kill_leftovers
+    restored: list[TerminalState] = []
+
+    def restored_after(terminal_id: uuid.UUID, *, scoped: bool) -> bool:
+        killed = kill(terminal_id, scoped=scoped)
+        if not restored:
+            eventually(lambda: not alive(old))
+            shell = {"SHELL": "/bin/sh"}
+            restored.append(actions.restore(set_up, "stub", keeper=keeper, environment=shell))
+        return killed
+
+    with pytest.MonkeyPatch.context() as restoring:
+        restoring.setattr(keeper, "kill_leftovers", restored_after)
+        actions.close(set_up, "stub", keeper=keeper, force=True, wait=10)
+    assert restored[0].status is TerminalStatus.OPEN
+    [session] = keeper.sessions()
+    assert session.pid is not None
+    assert alive(session.pid)
+    assert stored(set_up)["stub"].status is TerminalStatus.OPEN
 
 
 @pytest.mark.parametrize("scoped", [False, True], ids=["by its variable", "by its scope"])

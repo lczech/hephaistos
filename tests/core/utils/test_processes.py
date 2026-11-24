@@ -122,8 +122,6 @@ def test_with_a_variable_leaves_out_those_spared(tagged: tuple[str, int]) -> Non
     """E.g. the Daemon, asked about by a process of its Watcher."""
     value, pid = tagged
     assert processes.with_variable("HEPHAISTOS_TEST_TAG", value, spared=[pid]) == []
-    assert processes.kill_with_variable("HEPHAISTOS_TEST_TAG", value, spared=[pid]) == []
-    assert _state(pid) not in ("", "Z")
 
 
 def test_apart_from(tagged: tuple[str, int], spawned: Spawn) -> None:
@@ -135,17 +133,42 @@ def test_apart_from(tagged: tuple[str, int], spawned: Spawn) -> None:
     assert processes.apart_from([pid], [pid]) == []
 
 
-def test_kill_with_a_variable(tagged: tuple[str, int]) -> None:
+def test_held_and_killed(tagged: tuple[str, int]) -> None:
+    """Those for which the check holds once held, e.g. their variable."""
     value, pid = tagged
-    assert processes.kill_with_variable("HEPHAISTOS_TEST_TAG", value) == [
-        processes.Process(pid, "sleep")
-    ]
+    with processes.Held([pid], lambda _: False) as held:
+        assert held.pids == []
+        held.kill()
+    assert _state(pid) not in ("", "Z")
+    with processes.Held([pid], lambda each: has_tag(each, value)) as held:
+        assert held.pids == [pid]
+        held.kill()
 
     def gone() -> bool:
         return not Path(f"/proc/{pid}").exists() or "Z" in _state(pid)
 
     eventually(gone)
     assert processes.with_variable("HEPHAISTOS_TEST_TAG", value) == []
+    with processes.Held([pid], lambda each: has_tag(each, value)) as held:
+        assert held.pids == []  # gone
+
+
+def test_held_not_where_it_ended_while_checked(spawned: Spawn) -> None:
+    """The check reads the process by its ID, which another may have taken once it ended."""
+    child = spawned(["sleep", "60"])
+
+    def ends(pid: int) -> bool:
+        del pid
+        child.kill()
+        child.wait()  # reaped: its ID is free
+        return True  # as for a process that took its ID
+
+    with processes.Held([child.pid], ends) as held:
+        assert held.pids == []
+
+
+def has_tag(pid: int, value: str) -> bool:
+    return processes.has_variable(pid, "HEPHAISTOS_TEST_TAG", value)
 
 
 def _state(pid: int) -> str:

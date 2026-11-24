@@ -1012,27 +1012,41 @@ class TmuxKeeper:
             found = processes.with_variable(TERMINAL_VARIABLE, str(terminal_id), spared=spared)
         return list(dict.fromkeys(process.name for process in found))
 
-    def kill_leftovers(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
-        """SIGKILL for what `leftovers` finds: its scope, else each process naming it.
+    def kill_leftovers(self, terminal_id: uuid.UUID, *, scoped: bool) -> bool:
+        """SIGKILL for what `leftovers` finds: in its scope, else each process naming it.
 
-        The whole scope at once, by systemd, unless it holds a process that never counts
-        (`leftovers`): then each other one, checked to be in the scope still once held. See
-        `leftovers`.
+        Each held first, checked to be of it still once held (`processes.Held`), then the sessions
+        listed: a session of it holds its ID once listed, as tmux runs the list of commands that
+        made it before the command of another client (`cmdq_next` in cmd-queue.c), so that what
+        is held is of no session listed then. Not by its scope at once, by systemd, as a scope of
+        the same name may start meanwhile. See `Keeper.kill_leftovers`, and `leftovers`.
         """
         spared = self._spared()
         scope = self._in_scope(terminal_id, scoped=scoped)
         if scope is None:
-            processes.kill_with_variable(TERMINAL_VARIABLE, str(terminal_id), spared=spared)
-            return
-        unit, pids = scope
-        killed = processes.apart_from(pids, spared)
-        if not killed:
-            return
-        if killed == pids and self.scopes:
-            self.scopes.kill(unit)
-            return
-        for pid in killed:
-            processes.kill_checked(pid, lambda pid=pid: scope_of(pid) == unit)
+            found = processes.with_variable(TERMINAL_VARIABLE, str(terminal_id), spared=spared)
+            pids = [process.pid for process in found]
+            value = str(terminal_id)
+
+            def still(pid: int) -> bool:
+                return processes.has_variable(pid, TERMINAL_VARIABLE, value)
+        else:
+            unit, in_scope = scope
+            pids = processes.apart_from(in_scope, spared)
+
+            def still(pid: int) -> bool:
+                return scope_of(pid) == unit
+
+        with processes.Held(pids, still) as held:
+            if not held.pids:
+                return True
+            listing = self._listing(programs=False)
+            if terminal_id in {each.terminal_id for each in listing.sessions} | set(
+                listing.unreadable
+            ):
+                return False
+            held.kill()
+        return True
 
     def _stop_empty_scopes(self) -> None:
         """Stops the scopes of Terminals that systemd keeps with no process, see `scopes`.

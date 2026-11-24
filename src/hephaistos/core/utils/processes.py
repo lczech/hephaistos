@@ -4,11 +4,13 @@ import contextlib
 import logging
 import os
 import re
+import select
 import signal
 import subprocess
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Self
 
 from hephaistos.core.utils import logs
 
@@ -269,42 +271,73 @@ def _ps(ps: str, *args: str) -> str:
     return result.stdout
 
 
-def kill_checked(pid: int, still: Callable[[], bool]) -> None:
-    """SIGKILL for a process, if `still` holds once it is held, e.g. still in a scope.
+class Held:
+    """Processes held as they were when found, in a context, so that `kill` reaches no other.
 
-    On Linux by a pidfd, so that a process that ended since and whose ID another took is never
-    hit; elsewhere by its ID. Best effort: one gone, or of another user, is left.
+    Those in `pids` for which `still` holds once held, e.g. still in a scope. On Linux by a pidfd
+    each (pidfd_open(2)), so that a signal never reaches a process that started since with the ID
+    of one that ended; elsewhere by its ID, unchecked, as nothing holds it then. One gone already
+    is left out; so is one that ended while `still` looked, as it may have looked at a process
+    that took its ID since.
     """
-    if not hasattr(os, "pidfd_open"):
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.kill(pid, signal.SIGKILL)
-        return
-    try:
-        descriptor = os.pidfd_open(pid)
-    except OSError:  # gone meanwhile
-        return
-    try:
-        if still():
+
+    def __init__(self, pids: Iterable[int], still: Callable[[int], bool]) -> None:
+        """Holds each process in `pids` for which `still` holds once held."""
+        self._held: dict[int, int | None] = {}  # each pid, and its pidfd if any
+        try:
+            for pid in pids:
+                try:
+                    descriptor = os.pidfd_open(pid) if hasattr(os, "pidfd_open") else None
+                except OSError:  # gone meanwhile
+                    continue
+                if descriptor is None or (still(pid) and not ended(descriptor)):
+                    self._held[pid] = descriptor
+                else:
+                    os.close(descriptor)
+        except BaseException:
+            self.close()
+            raise
+
+    @property
+    def pids(self) -> list[int]:
+        """The processes held, by pid."""
+        return list(self._held)
+
+    def kill(self) -> None:
+        """SIGKILL for each process held; best effort: one gone, or of another user, is left."""
+        for pid, descriptor in self._held.items():
             with contextlib.suppress(ProcessLookupError, PermissionError):
-                signal.pidfd_send_signal(descriptor, signal.SIGKILL)
-    finally:
-        os.close(descriptor)
+                if descriptor is None:
+                    os.kill(pid, signal.SIGKILL)
+                else:
+                    signal.pidfd_send_signal(descriptor, signal.SIGKILL)
+
+    def close(self) -> None:
+        """Lets the processes go: none is held any more."""
+        for descriptor in self._held.values():
+            if descriptor is not None:
+                os.close(descriptor)
+        self._held = {}
+
+    def __enter__(self) -> Self:
+        """The processes held, until the context ends."""
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        """Lets them go."""
+        self.close()
 
 
-def kill_with_variable(
-    variable: str,
-    value: str,
-    *,
-    spared: Collection[int] = (),
-    proc: Path = PROC,
-    ps: str = PS,
-) -> list[Process]:
-    """SIGKILL for the processes that `with_variable` finds; returns them.
+def ended(pidfd: int) -> bool:
+    """Whether the process held by `pidfd` ended: it is readable then (pidfd_open(2))."""
+    polled = select.poll()
+    polled.register(pidfd, select.POLLIN)
+    return bool(polled.poll(0))
 
-    Each checked again once held (`kill_checked`), for the variable.
+
+def has_variable(pid: int, variable: str, value: str, *, proc: Path = PROC) -> bool:
+    """Whether the environment of a process sets `variable` to `value`, as `with_variable` finds.
+
+    On Linux only; False for one gone, or of another user.
     """
-    found = with_variable(variable, value, spared=spared, proc=proc, ps=ps)
-    pair = os.fsencode(f"{variable}={value}")
-    for process in found:
-        kill_checked(process.pid, lambda pid=process.pid: _has_variable(proc, pid, pair))
-    return found
+    return _has_variable(proc, pid, os.fsencode(f"{variable}={value}"))

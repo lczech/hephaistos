@@ -223,13 +223,15 @@ def test_close_asks_nothing_at_its_prompt_or_from_a_script(
     assert ok("close", "job") == ["Closed terminal job"]
 
 
-@pytest.mark.parametrize("command", ["close", "kill"])
-def test_close_a_lost_one(keeper: TmuxKeeper, tmp_path: Path, command: str) -> None:
-    """Nothing is left to close, so it is removed."""
+def test_close_a_lost_one(keeper: TmuxKeeper, tmp_path: Path) -> None:
+    """Nothing is left to close, so it is removed; `kill` kills only what is left of it."""
     ok("create", "-n", "api", "-d", str(tmp_path))
     subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
     assert ok("list")[1].split()[:5] == ["api", "lost", "(tmux", "server", "ended)"]
-    assert ok(command, "api") == ["Removed lost terminal api"]
+    nothing = "Nothing of lost terminal api was left to kill;"
+    assert ok("kill", "api") == [f"{nothing} `hephaistos terminal attach api` restores it"]
+    assert ok("list")[1].split()[:2] == ["api", "lost"]
+    assert ok("close", "api") == ["Removed lost terminal api"]
 
 
 def test_close_says_where_systemd_does_not_answer(
@@ -941,8 +943,8 @@ def test_a_lost_one_says_what_is_still_running(keeper: TmuxKeeper, tmp_path: Pat
         shown = fields_of(ok("show", "api"))
         assert shown["status"] == "lost (tmux server ended; python3 is still running)"
         assert shown["next"] == (
-            "`hephaistos terminal attach api` restores it, as a new shell;"
-            " `hephaistos terminal kill api` kills what still runs of it, and removes it"
+            "`hephaistos terminal kill api` kills what still runs of it;"
+            " then `hephaistos terminal attach api` restores it, as a new shell"
         )
         said = "Closed lost terminal api; python3 is still running in it;"
         assert ok("close", "api") == [f"{said} `hephaistos terminal kill api` kills it"]
@@ -952,6 +954,30 @@ def test_a_lost_one_says_what_is_still_running(keeper: TmuxKeeper, tmp_path: Pat
     finally:
         with contextlib.suppress(ProcessLookupError):
             os.kill(found, signal.SIGKILL)
+
+
+def test_kill_kills_what_a_lost_one_left_and_keeps_it(
+    keeper: TmuxKeeper, tmp_path: Path, reaped: list[int]
+) -> None:
+    """What ignored SIGHUP as its server ended: killed, the Terminal stays lost, to be restored."""
+    stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
+    ok("create", "-n", "api", "-d", str(tmp_path), "--", "python3", "-c", stubborn)
+
+    def pid() -> int | None:
+        return json.loads("\n".join(ok("show", "api", "--json")))["program_pid"]
+
+    found = eventually(pid)
+    assert found is not None
+    reaped.append(found)
+    kill_server(keeper)
+    killed = "Killed what was left of lost terminal api;"
+    assert ok("kill", "api") == [f"{killed} `hephaistos terminal attach api` restores it"]
+    shown = fields_of(ok("show", "api"))
+    assert shown["status"] == "lost (tmux server ended)"
+    assert shown["next"] == (
+        "`hephaistos terminal attach api` restores it, as a new shell;"
+        " `hephaistos terminal close api` removes it"
+    )
 
 
 def test_one_that_closed_by_itself_says_what_is_still_running(

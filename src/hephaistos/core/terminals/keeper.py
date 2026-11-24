@@ -314,10 +314,13 @@ class Keeper(Protocol):
         """
         ...
 
-    def kill_leftovers(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
+    def kill_leftovers(self, terminal_id: uuid.UUID, *, scoped: bool) -> bool:
         """SIGKILL for what `leftovers` finds of a Terminal, which none can ignore; best effort.
 
-        Raises KeeperError as `leftovers` does.
+        Only while its session is gone: where this Keeper lists a session of it, e.g. one restored
+        meanwhile, which has its ID, and its scope, it kills nothing, and returns False. What it
+        kills is held first, then the sessions listed, so that nothing of a session that started
+        meanwhile is among it. Raises KeeperError as `leftovers` does.
         """
         ...
 

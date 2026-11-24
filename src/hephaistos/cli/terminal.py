@@ -292,6 +292,9 @@ def _next_fields(state: TerminalState) -> list[tuple[str, str]]:
         if state.still_running
         else f"`{close}` removes it"
     )
+    if state.status is terminals.TerminalStatus.LOST and state.still_running:
+        restores = f"`{attach}` restores it, as a new shell"
+        return [("next", f"`{kill}` kills what still runs of it; then {restores}")]
     if state.status is terminals.TerminalStatus.LOST:
         return [("next", f"`{attach}` restores it, as a new shell; {removes}")]
     if state.status is terminals.TerminalStatus.CLOSING:
@@ -341,7 +344,8 @@ def _closed(name: str, *, force: bool) -> None:
 
     Closing waits up to `terminals.kill_after_seconds` for what ignores SIGHUP, then names what
     is still running, and the command that kills it. Killing what cannot be killed fails, naming
-    it (NotKilledError).
+    it (NotKilledError). Killing a lost one kills only what is left of it: it stays lost, to be
+    restored.
     """
     paths = Paths.from_environment()
     wait = actions.SETTLE if force else config.settings().terminals.kill_after_seconds
@@ -357,6 +361,16 @@ def _closed(name: str, *, force: bool) -> None:
                 raise typer.Abort from None
             closed = actions.close(paths, name if refused is None else refused, wait=wait)
     was = closed.was
+    if closed.lost is not None:
+        attach = shlex.join(["hephaistos", "terminal", "attach", closed.lost.name])
+        name = escaped(was.name)
+        done = (
+            f"Killed what was left of lost terminal {name}"
+            if was.still_running
+            else f"Nothing of lost terminal {name} was left to kill"
+        )
+        typer.echo(f"{done}; `{attach}` restores it")
+        return
     if was.session_gone and closed.closing is None:
         done = "Removed"
     elif force and was.status in {terminals.TerminalStatus.OPEN, terminals.TerminalStatus.CLOSING}:
@@ -391,6 +405,6 @@ def close(name: NameArgument) -> None:
 def kill(name: NameArgument) -> None:
     """Kill a terminal that does not close: what runs in it gets SIGKILL, which none can ignore.
 
-    Also what is left of one closing.
+    Also what is left of one closing, or lost, which stays lost, to be restored.
     """
     _closed(name, force=True)
