@@ -5,7 +5,7 @@ import signal
 import subprocess
 import sys
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -25,6 +25,7 @@ from hephaistos.core.utils import processes, scopes
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import Timestamp, new_id
 from hephaistos.core.utils.paths import Paths
+from hephaistos.core.utils.scopes import Scopes
 from support import eventually, kill_nothing, slow_scopes
 
 pytestmark = pytest.mark.tmux
@@ -342,11 +343,12 @@ def test_close_a_lost_one_of_a_scope_systemd_does_not_answer_about(
                 actions.close(set_up, "api", keeper=keeper, force=force)
             assert str(refused.value) == (
                 "terminal api ran in a systemd scope, and the systemd user manager does not"
-                f" answer here, as in some sudo or container shells; {done} it from the GUI, or"
-                " from a login shell"
+                " answer here"
             )
-        with pytest.raises(actions.ScopeUnreachableError, match="; restore it from the GUI,"):
+            assert (refused.value.done, refused.value.lasting) == (done, True)
+        with pytest.raises(actions.ScopeUnreachableError) as refused:
             actions.restore(set_up, "api", keeper=keeper)
+        assert refused.value.done == "restore"
         assert stored(set_up)["api"].status is TerminalStatus.LOST
     else:
         assert actions.close(set_up, "api", keeper=keeper).closing is None
@@ -369,23 +371,49 @@ def test_one_in_a_scope_is_not_closed_where_systemd_does_not_answer(
     with pytest.raises(actions.ScopeUnreachableError) as refused:
         actions.close(set_up, "api", force=force, keeper=cli)
     assert str(refused.value) == (
-        "terminal api runs in a systemd scope, and the systemd user manager does not answer"
-        f" here, as in some sudo or container shells; {'kill' if force else 'close'} it from the"
-        " GUI, or from a login shell"
+        "terminal api runs in a systemd scope, and the systemd user manager does not answer here"
     )
     assert systemd_keeper.session("api").alive  # nothing ended
     found = stored(set_up)["api"]
     assert (found.status, found.closed_at) == (TerminalStatus.OPEN, None)
 
 
-def without_systemd(keeper: TmuxKeeper) -> TmuxKeeper:
-    """A Keeper on the socket of `keeper` where the systemd user manager does not answer."""
+def test_one_in_a_scope_is_not_closed_while_systemd_is_late(
+    set_up: Paths, systemd_keeper: TmuxKeeper, proj: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """E.g. under heavy load: the user manager did not answer the Keeper in time, which may
+    pass, so it is refused before anything ends, saying to try again; a new Keeper asks again,
+    and closes it."""
+    actions.create(set_up, proj, name="api", command=["sleep", "600"], keeper=systemd_keeper)
+    assert observed_running(set_up, systemd_keeper, "api", "sleep").scoped
+    monkeypatch.setattr(scopes, "TIMEOUT", 0.3)
+
+    def late() -> Scopes:
+        raise scopes.UnansweredError("show-environment")
+
+    with pytest.raises(actions.ScopeUnreachableError) as refused:
+        actions.close(set_up, "api", keeper=without_systemd(systemd_keeper, late))
+    assert str(refused.value) == (
+        "terminal api runs in a systemd scope, and the systemd user manager did not answer within"
+        " 0.3 s; try again"
+    )
+    assert not refused.value.lasting
+    assert systemd_keeper.session("api").alive  # nothing ended
+    actions.close(set_up, "api")  # a new Keeper, which systemd answers
+    assert stored(set_up) == {}
+
+
+def without_systemd(
+    keeper: TmuxKeeper, detect: Callable[[], Scopes | None] = lambda: None
+) -> TmuxKeeper:
+    """A Keeper on the socket of `keeper` where the systemd user manager does not answer, as
+    `detect` finds it: by default not at all."""
     return TmuxKeeper(
         binary=keeper.binary,
         socket=keeper.socket,
         config_file=keeper.config_file,
         history=keeper.history,
-        detect_scopes=lambda: None,
+        detect_scopes=detect,
     )
 
 
@@ -1512,22 +1540,20 @@ def test_one_whose_remains_cannot_be_told_keeps_its_row_and_the_others_go_on(
 
     def unanswered(self: TmuxKeeper, terminal_id: uuid.UUID, *, scoped: bool) -> list[str]:
         if terminal_id == before.id:
-            why = "systemctl failed", "try again once `systemctl --user` answers"
-            raise LeftUnknownError(str(terminal_id), *why)
+            raise LeftUnknownError(str(terminal_id), "systemctl failed", lasting=False)
         return left(self, terminal_id, scoped=scoped)
 
     monkeypatch.setattr(TmuxKeeper, "left", unanswered)
     os.kill(pids["other"], signal.SIGKILL)
     eventually(lambda: not alive(pids["other"]))
-    unknown = "^cannot tell what is left of terminal stub, as systemctl failed;"
-    with pytest.raises(LeftUnknownError, match=unknown):  # to look again, with a new Keeper
+    unknown = "cannot tell what is left of terminal stub, as systemctl failed"
+    with pytest.raises(LeftUnknownError, match=f"^{unknown}$"):  # to look again, with a new Keeper
         actions.observer.observe_closing(set_up, keeper)
     assert stored(set_up) == {"stub": before}  # the other closed
     actions.create(set_up, proj, name="web", keeper=keeper, environment={"SHELL": "/bin/sh"})
     result = actions.observer.observe(set_up, keeper)
     assert (result.changes is not None, result.error) == (True, None)
-    said = "cannot tell what is left of terminal stub, as systemctl failed; try again once"
-    assert result.problems == (f"{said} `systemctl --user` answers",)
+    assert result.problems == (unknown,)
     assert stored(set_up)["stub"] == before
     assert stored(set_up)["web"].status is TerminalStatus.OPEN
 
@@ -1567,8 +1593,8 @@ def test_a_scope_systemd_does_not_answer_about_keeps_its_terminal(
     assert result.error is None
     [problem] = result.problems
     assert problem.startswith("cannot tell what is left of terminal stub, as")
-    failed = "cannot tell what is left of terminal stub, as systemctl failed; try again once"
-    with pytest.raises(KeeperError, match=f"^{failed}"):
+    failed = "cannot tell what is left of terminal stub, as systemctl failed"
+    with pytest.raises(KeeperError, match=f"^{failed}$"):
         actions.observer.observe_closing(set_up, keeper)
     assert stored(set_up)["stub"] == before
     monkeypatch.undo()

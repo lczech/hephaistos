@@ -469,6 +469,7 @@ class TmuxKeeper:
         self.config = config_text(history)  # until `check` knows the version of tmux
         self.timeout = timeout
         self._detect_scopes = detect_scopes
+        self._scopes_unanswered = False  # the user manager did not answer `scopes` in time
         self.daemon_status = daemon_status
         self._checked = False
         self.version: tuple[int, int] | None = None  # once `check` found it
@@ -487,8 +488,16 @@ class TmuxKeeper:
 
     @cached_property
     def scopes(self) -> Scopes | None:
-        """The systemd user manager, asked once, when first needed."""
-        return self._detect_scopes()
+        """The systemd user manager, asked once, when first needed; None where it does not answer.
+
+        Also where it did not answer in time, which may pass: then `_scopes_unanswered`, and a new
+        Keeper asks again.
+        """
+        try:
+            return self._detect_scopes()
+        except scopes_module.UnansweredError:
+            self._scopes_unanswered = True
+            return None
 
     # Running tmux.
 
@@ -936,19 +945,32 @@ class TmuxKeeper:
         if not scoped:
             return None
         unit = f"{TERMINAL_UNIT}-{terminal_id}.scope"
-        if not self.scopes:
-            raise LeftUnknownError(
-                str(terminal_id),
-                "the systemd user manager does not answer here",
-                "close it where `systemctl --user` answers, e.g. from the GUI",
-            )
         try:
-            cgroup = self.scopes.cgroup(unit)
+            cgroup = self._scopes_of(terminal_id).cgroup(unit)
         except scopes_module.UnansweredError:
-            raise LeftUnknownError(
-                str(terminal_id), "systemctl failed", "try again once `systemctl --user` answers"
-            ) from None
+            # It answered `scopes`, so this may pass.
+            raise LeftUnknownError(str(terminal_id), "systemctl failed", lasting=False) from None
         return unit, [] if cgroup is None else scopes_module.processes(cgroup)
+
+    def _scopes_of(self, terminal_id: uuid.UUID) -> Scopes:
+        """The user manager, to ask about the scope of a Terminal; see `Keeper.check_left`.
+
+        Raises LeftUnknownError where it does not answer: lasting where `systemctl --user`
+        fails, as it cannot connect to a user manager; passing where it did not answer within
+        the timeout of `scopes`, e.g. under load.
+        """
+        if self.scopes:
+            return self.scopes
+        if self._scopes_unanswered:
+            why = f"the systemd user manager did not answer within {scopes_module.TIMEOUT:g} s"
+            raise LeftUnknownError(str(terminal_id), why, lasting=False)
+        why = "the systemd user manager does not answer here"
+        raise LeftUnknownError(str(terminal_id), why, lasting=True)
+
+    def check_left(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
+        """Raises LeftUnknownError where `left` cannot tell here; see `Keeper.check_left`."""
+        if scoped:
+            self._scopes_of(terminal_id)
 
     def left(self, terminal_id: uuid.UUID, *, scoped: bool) -> list[str]:
         """What still runs of a Terminal whose session is gone; see `Keeper.left`.
@@ -966,10 +988,6 @@ class TmuxKeeper:
         else:
             found = processes.with_variable(TERMINAL_VARIABLE, str(terminal_id), spared=spared)
         return list(dict.fromkeys(process.name for process in found))
-
-    def tells_left(self, *, scoped: bool) -> bool:
-        """Whether `left` can tell what is left here; see `Keeper.tells_left`."""
-        return not scoped or self.scopes is not None
 
     def kill_left(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
         """SIGKILL for what `left` finds: its scope, else each process naming it; see `left`.

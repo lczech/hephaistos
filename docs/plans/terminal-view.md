@@ -81,6 +81,7 @@ This step only keeps them possible: a Terminal View is addressed by the ID of it
 - The Daemon finds a close by the CLI at its next pass, which a GUI gaining focus asks for, or when the live connection, which looks at the database each second while a GUI is connected, finds the Terminals changed.
 - One Terminal that cannot be observed, e.g. its scope unknown as systemd does not answer, its session not adopted, its directory unreadable, keeps its row as it was, and the others go on; a failure of the Clones leaves the Terminals observed ([robustness](../ideas/robustness.md)).
 - A CLI that cannot reach the systemd user manager, e.g. in some `sudo` or container shells, cannot close a Terminal that ran in a scope, and says so.
+  A manager that did not answer in time, e.g. under load, may answer later: told apart by our own timeout, not cached as lasting, and the refusal says to try again, 503 from the Server; the Core states the fact, and only the CLI says where to close it instead.
 
 ### The Terminals View
 

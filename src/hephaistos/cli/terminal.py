@@ -4,7 +4,8 @@ import logging
 import os
 import shlex
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, NoReturn
@@ -122,10 +123,29 @@ def _become(command: list[str]) -> NoReturn:
     os.execvp(command[0], command)  # noqa: S606 - tmux, as the settings name it
 
 
+@contextmanager
+def _said_where() -> Generator[None]:
+    """Says where to do what the Core refused as no systemd user manager answers this command.
+
+    It refuses so to close, kill or restore a Terminal that ran in a scope, e.g. in some sudo or
+    container shells; the Daemon, as the GUI reaches it, and a login shell reach the manager.
+    """
+    try:
+        yield
+    except actions.ScopeUnreachableError as refused:
+        if not refused.lasting:  # it says to try again
+            raise
+        raise HephaistosError(
+            f"{refused}, as in some sudo or container shells; {refused.done} it from the GUI,"
+            " or from a login shell"
+        ) from None
+
+
 def _attached(paths: Paths, name: str) -> NoReturn:
     """Becomes plain `tmux attach-session` to the Terminal, restored first if it was lost."""
     _attachable()
-    _, command = actions.attach(paths, name, tty=tty.terminal_name(), size=tty.terminal_size())
+    with _said_where():
+        _, command = actions.attach(paths, name, tty=tty.terminal_name(), size=tty.terminal_size())
     _become(command)
 
 
@@ -325,16 +345,17 @@ def _closed(name: str, *, force: bool) -> None:
     """
     paths = Paths.from_environment()
     wait = actions.SETTLE if force else config.settings().terminals.kill_after_seconds
-    try:
-        closed = actions.close(
-            paths, name, force=force, only_at_prompt=not force and tty.attachable(), wait=wait
-        )
-    except ProgramRunningError as running:
-        refused = running.terminal_id
-        inside = refused is not None and os.environ.get(TERMINAL_VARIABLE) == str(refused)
-        if not inside and not typer.confirm(f"{running}. Close it?", default=False):
-            raise typer.Abort from None
-        closed = actions.close(paths, name if refused is None else refused, wait=wait)
+    with _said_where():
+        try:
+            closed = actions.close(
+                paths, name, force=force, only_at_prompt=not force and tty.attachable(), wait=wait
+            )
+        except ProgramRunningError as running:
+            refused = running.terminal_id
+            inside = refused is not None and os.environ.get(TERMINAL_VARIABLE) == str(refused)
+            if not inside and not typer.confirm(f"{running}. Close it?", default=False):
+                raise typer.Abort from None
+            closed = actions.close(paths, name if refused is None else refused, wait=wait)
     was = closed.was
     if was.session_gone and closed.closing is None:
         done = "Removed"

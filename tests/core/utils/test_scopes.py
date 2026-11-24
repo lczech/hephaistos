@@ -1,3 +1,4 @@
+import contextlib
 import logging
 import os
 import subprocess
@@ -72,7 +73,8 @@ def test_a_failure_is_logged_once_in_a_row(
             answering(body)
             monkeypatch.setattr(scopes, "TIMEOUT", timeout)
             for _ in range(3):
-                scopes.detect()
+                with contextlib.suppress(scopes.UnansweredError):  # where it did not answer
+                    scopes.detect()
         answering("exit 1")
         scopes.detect()
     assert [(record.levelno, record.getMessage()) for record in caplog.records] == [
@@ -81,6 +83,18 @@ def test_a_failure_is_logged_once_in_a_row(
         (logging.INFO, "systemd scopes again: the user manager answers"),
         (logging.INFO, "no systemd scopes: exit code 1"),
     ]
+
+
+def test_unanswered_in_time_is_not_none(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """A user manager that does not answer in time, e.g. under heavy load, may answer later; one
+    that systemctl cannot reach, as it fails, is none."""
+    for name, body in (("systemctl", "exec sleep 10"), ("systemd-run", "echo systemd 255")):
+        (tmp_path / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tmp_path / name).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(scopes, "TIMEOUT", 0.3)
+    with pytest.raises(scopes.UnansweredError):
+        scopes.detect()
 
 
 def test_none_without_systemd_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

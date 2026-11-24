@@ -332,6 +332,27 @@ def test_restore_refuses_one_ended_whose_screen_went(
     assert "its last screen is gone" in answer.json()["error"]
 
 
+def test_a_daemon_without_the_systemd_user_manager_refuses_one_in_a_scope(
+    client: TestClient, paths: Paths, keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    """E.g. a Daemon run by hand in a shell without one, as here, where a Terminal of this boot
+    ran in a scope: what is left of it cannot be told, so it is refused as a fault of this
+    Machine, before anything is done, saying the fact, as where to do it instead depends."""
+    terminal = created(client, tmp_path, name="api")
+    tmux(keeper, "kill-server")
+    observer.observe(paths, keeper)
+    with write_session(paths) as session:
+        session.conn.execute("UPDATE state_terminals SET scoped = 1")
+    path = f"/api/terminals/{terminal['id']}"
+    for action in ("close", "kill", "restore"):
+        answer = client.post(f"{path}/{action}")
+        assert answer.status_code == 503, answer.text
+        assert answer.json()["error"] == (
+            "terminal api ran in a systemd scope, and the systemd user manager does not answer here"
+        )
+    assert client.get(path).json()["status"] == "lost"
+
+
 # The stream.
 
 

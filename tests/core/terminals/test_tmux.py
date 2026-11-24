@@ -35,6 +35,7 @@ from hephaistos.core.terminals.tmux import (
     socket_name,
 )
 from hephaistos.core.utils import processes
+from hephaistos.core.utils import scopes as scopes_module
 from hephaistos.core.utils.scopes import Scopes
 from support import eventually
 
@@ -1002,29 +1003,37 @@ def test_kill_with_force_in_a_scope(systemd_keeper: TmuxKeeper, tmp_path: Path) 
 
 def test_what_is_left_in_a_scope_systemd_cannot_be_asked_about(tmp_path: Path) -> None:
     """Is unknown, never none: a process in the scope may have removed `HEPHAISTOS_TERMINAL`.
-    Only one that never ran in a scope is found by that variable."""
+    Only one that never ran in a scope is found by that variable. The error states the fact, and
+    whether it lasts: no user manager reached lasts; one that did not answer in time, or failed
+    once it answered, may pass."""
     failing = Scopes("systemd-run", {}, systemctl="false")
+
+    def unanswered() -> Scopes:
+        raise scopes_module.UnansweredError("show-environment")
+
     terminal = uuid.uuid4()
-    for scopes, why in [
-        (
-            None,
-            (
-                "the systemd user manager does not answer here; close it where"
-                " `systemctl --user` answers, e.g. from the GUI"
-            ),
-        ),
-        (failing, "systemctl failed; try again once `systemctl --user` answers"),
+    late = f"the systemd user manager did not answer within {scopes_module.TIMEOUT:g} s"
+    for detect, why, lasting in [
+        (lambda: None, "the systemd user manager does not answer here", True),
+        (unanswered, late, False),
+        (lambda: failing, "systemctl failed", False),
     ]:
         keeper = TmuxKeeper(
             binary="tmux",
             socket="unused",
             config_file=tmp_path / "unused",
             history=0,
-            detect_scopes=lambda scopes=scopes: scopes,
+            detect_scopes=detect,
         )
         message = f"cannot tell what is left of terminal {terminal}, as {why}"
-        with pytest.raises(LeftUnknownError, match=f"^{re.escape(message)}$"):
-            keeper.left(terminal, scoped=True)
-        with pytest.raises(LeftUnknownError, match=f"^{re.escape(message)}$"):
-            keeper.kill_left(terminal, scoped=True)
+        for asked in (keeper.left, keeper.kill_left):
+            with pytest.raises(LeftUnknownError, match=f"^{re.escape(message)}$") as unknown:
+                asked(terminal, scoped=True)
+            assert unknown.value.lasting is lasting
         assert keeper.left(terminal, scoped=False) == []
+        keeper.check_left(terminal, scoped=False)
+        if why == "systemctl failed":  # known only once asked about the scope
+            keeper.check_left(terminal, scoped=True)
+        else:
+            with pytest.raises(LeftUnknownError, match=f"^{re.escape(message)}$"):
+                keeper.check_left(terminal, scoped=True)

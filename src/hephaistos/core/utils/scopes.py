@@ -33,7 +33,10 @@ _failed: str | None = None
 
 
 class UnansweredError(Exception):
-    """systemctl failed, e.g. did not answer: what it would show is unknown, which is logged."""
+    """systemctl failed, e.g. did not answer in time, which may pass: what it would show is unknown.
+
+    What failed is logged.
+    """
 
 
 @dataclass(frozen=True)
@@ -201,8 +204,10 @@ def parse_environment(text: str) -> dict[str, str]:
 def detect() -> Scopes | None:
     """The systemd user manager, if it answers here and systemd-run exists; else None.
 
-    None e.g. on clusters, in containers or in an SSH session without a user manager. A failure
-    is logged once for each kind in a row, not each time it is asked, and its end once.
+    None where systemctl fails, e.g. on clusters, in containers or in an SSH session without a
+    user manager, which it cannot connect to: that lasts. Raises UnansweredError where it did
+    not answer within TIMEOUT, e.g. under heavy load, which may pass. A failure is logged once
+    for each kind in a row, not each time it is asked, and its end once.
     """
     systemctl, systemd_run = shutil.which("systemctl"), shutil.which("systemd-run")
     if systemctl is None or systemd_run is None:
@@ -224,7 +229,7 @@ def detect() -> Scopes | None:
             "no systemd scopes: systemctl did not answer within %g s",
             TIMEOUT,
         )
-        return None
+        raise UnansweredError("show-environment") from None
     except (OSError, subprocess.SubprocessError) as error:
         _failing("error", logging.INFO, "no systemd scopes: systemctl failed: %s", error)
         return None

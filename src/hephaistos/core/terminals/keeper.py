@@ -35,19 +35,21 @@ class NoSuchSessionError(KeeperError):
 class LeftUnknownError(KeeperError):
     """What is left of a Terminal cannot be told (`Keeper.left`), e.g. as systemd does not answer.
 
-    It says why, and what to do; the Keeper knows the Terminal by its ID, which `named` replaces
-    by its name, for users.
+    It says why, the fact alone, as what to do depends on where it is asked; `lasting` where that
+    stays so here, e.g. as no systemd user manager answers, else it may pass, e.g. as systemd did
+    not answer in time. The Keeper knows the Terminal by its ID, which `named` replaces by its
+    name, for users.
     """
 
-    def __init__(self, terminal: str, why: str, remedy: str) -> None:
-        """Creates the error for the Terminal `terminal`, as shown: `why`, and `remedy`."""
-        super().__init__(f"cannot tell what is left of terminal {terminal}, as {why}; {remedy}")
+    def __init__(self, terminal: str, why: str, *, lasting: bool) -> None:
+        """Creates the error for the Terminal `terminal`, as shown, saying `why`."""
+        super().__init__(f"cannot tell what is left of terminal {terminal}, as {why}")
         self.why = why
-        self.remedy = remedy
+        self.lasting = lasting
 
     def named(self, name: str) -> "LeftUnknownError":
         """The same error, naming the Terminal by `name`."""
-        return LeftUnknownError(escaped(name), self.why, self.remedy)
+        return LeftUnknownError(escaped(name), self.why, lasting=self.lasting)
 
 
 class ProgramRunningError(HephaistosError):
@@ -300,11 +302,13 @@ class Keeper(Protocol):
         """
         ...
 
-    def tells_left(self, *, scoped: bool) -> bool:
-        """Whether `left` can tell here what is left of a Terminal, as far as known without asking.
+    def check_left(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
+        """Raises LeftUnknownError where `left` cannot tell here what is left of a Terminal.
 
-        Not of one that ran in a scope where the systemd user manager does not answer, e.g. in
-        some sudo or container shells.
+        That is known before asking about the Terminal: of one that ran in a scope, where the
+        systemd user manager does not answer, e.g. in some sudo or container shells, or did not
+        answer in time (`LeftUnknownError.lasting`). The manager is asked unless this Keeper
+        asked it already.
         """
         ...
 

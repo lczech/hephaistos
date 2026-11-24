@@ -141,7 +141,11 @@ def systemd_keeper(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> Iterator[Tm
         monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS")
     else:
         monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", USER_BUS)
-    if scopes.detect() is None:
+    try:
+        manager = scopes.detect()
+    except scopes.UnansweredError:  # e.g. under heavy load
+        manager = None
+    if manager is None:
         pytest.skip("needs the systemd user manager")
     found = TmuxKeeper.from_settings(paths)
     yield found

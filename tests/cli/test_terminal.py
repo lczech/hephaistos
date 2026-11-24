@@ -27,6 +27,7 @@ from hephaistos.core.state import terminals
 from hephaistos.core.terminals import actions
 from hephaistos.core.terminals.keeper import TERMINAL_VARIABLE, Session
 from hephaistos.core.terminals.tmux import SIZED, TmuxKeeper, installation
+from hephaistos.core.utils import scopes
 from hephaistos.core.utils.paths import Paths
 from support import clone, create, eventually, git, kill_nothing, slow_scopes
 
@@ -232,7 +233,7 @@ def test_close_a_lost_one(keeper: TmuxKeeper, tmp_path: Path, command: str) -> N
 
 
 def test_close_says_where_systemd_does_not_answer(
-    paths: Paths, keeper: TmuxKeeper, tmp_path: Path
+    paths: Paths, keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """For one that ran in a scope, as in some sudo or container shells, which this test is."""
     ok("create", "-n", "api", "-d", str(tmp_path), "--detached")
@@ -243,6 +244,31 @@ def test_close_says_where_systemd_does_not_answer(
     assert failed("close", "api") == (
         "terminal api ran in a systemd scope, and the systemd user manager does not answer here,"
         " as in some sudo or container shells; close it from the GUI, or from a login shell"
+    )
+    becomes = Exec(monkeypatch)
+    assert failed("attach", "api").endswith("; restore it from the GUI, or from a login shell")
+    assert becomes.commands == []
+
+
+def test_close_says_to_try_again_where_systemd_is_late(
+    paths: Paths, keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """E.g. under heavy load: that may pass, wherever it runs."""
+    ok("create", "-n", "api", "-d", str(tmp_path), "--detached")
+    subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
+    ok("list")
+    with write_session(paths) as session:
+        session.conn.execute("UPDATE state_terminals SET scoped = 1")
+    late = tmp_path / "bin"
+    late.mkdir()
+    for name, body in (("systemctl", "exec sleep 10"), ("systemd-run", "echo systemd 255")):
+        (late / name).write_text(f"#!/bin/sh\n{body}\n")
+        (late / name).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{late}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(scopes, "TIMEOUT", 0.3)
+    assert failed("close", "api") == (
+        "terminal api ran in a systemd scope, and the systemd user manager did not answer within"
+        " 0.3 s; try again"
     )
 
 
@@ -288,7 +314,7 @@ def test_one_not_observed_is_a_warning(tmp_path: Path, monkeypatch: pytest.Monke
     """The others are observed; it shows as last observed."""
     ok("create", "-n", "api", "-d", str(tmp_path))
     observe = observer.observe
-    problem = "cannot tell what is left of terminal stub, as systemctl failed; try again once"
+    problem = "cannot tell what is left of terminal stub, as systemctl failed"
 
     def partly(paths: Paths) -> Result:
         return dataclasses.replace(observe(paths), problems=(problem,))

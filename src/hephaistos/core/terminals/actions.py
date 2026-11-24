@@ -320,18 +320,21 @@ class StillRunningError(HephaistosError):
 class ScopeUnreachableError(KeeperError):
     """What is left of a Terminal in a scope cannot be told, as the systemd user manager is silent.
 
-    E.g. in some sudo or container shells. So what needs that is refused before anything is done
-    to the Terminal: closing it, e.g., would end its session, then not know what is left.
+    So what needs that is refused before anything is done to the Terminal: closing it, e.g.,
+    would end its session, then not know what is left. It states the fact (`LeftUnknownError`):
+    `lasting` where no user manager answers here, e.g. in some sudo or container shells, where
+    the CLI says where to do `done` instead; else it did not answer in time, which may pass.
     """
 
-    def __init__(self, terminal: TerminalState, done: str) -> None:
-        """Creates the error, naming the Terminal, and what is refused, e.g. `close`."""
+    def __init__(self, terminal: TerminalState, done: str, unknown: LeftUnknownError) -> None:
+        """Creates the error, naming the Terminal, what is refused, e.g. `close`, and why."""
         runs = "runs" if terminal.status is TerminalStatus.OPEN else "ran"
+        again = "" if unknown.lasting else "; try again"
         super().__init__(
-            f"terminal {escaped(terminal.name)} {runs} in a systemd scope, and the systemd user"
-            " manager does not answer here, as in some sudo or container shells;"
-            f" {done} it from the GUI, or from a login shell"
+            f"terminal {escaped(terminal.name)} {runs} in a systemd scope, and {unknown.why}{again}"
         )
+        self.done = done
+        self.lasting = unknown.lasting
 
 
 def _check_reachable(keeper: Keeper, terminal: TerminalState, done: str) -> None:
@@ -339,9 +342,12 @@ def _check_reachable(keeper: Keeper, terminal: TerminalState, done: str) -> None
 
     Not for one of an earlier boot, of which nothing is left.
     """
-    same_boot = terminal.boot_id == observer.boot_id()
-    if same_boot and not keeper.tells_left(scoped=terminal.scoped):
-        raise ScopeUnreachableError(terminal, done)
+    if terminal.boot_id != observer.boot_id():
+        return
+    try:
+        keeper.check_left(terminal.id, scoped=terminal.scoped)
+    except LeftUnknownError as unknown:
+        raise ScopeUnreachableError(terminal, done, unknown) from None
 
 
 def restore(
@@ -508,10 +514,11 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
     its server ended, `force` kills first; otherwise it is closing, as since its session went.
     Of one of an earlier boot, nothing is left, so nothing is looked for, e.g. in its scope.
     One that closed meanwhile counts as closed. One whose remains cannot be told here, as it ran
-    in a scope of the systemd user manager that does not answer here, is refused at once with
-    ScopeUnreachableError, before anything ends. With `only_at_prompt`, one open
-    that is not at its prompt, as the Keeper finds it right before ending it, is refused with
-    ProgramRunningError, which names what runs, and the Terminal: a command Terminal always is.
+    in a scope of the systemd user manager, which does not answer here or did not in time, is
+    refused at once with ScopeUnreachableError, before anything ends. With `only_at_prompt`, one
+    open that is not at its prompt, as the Keeper finds it right before ending it, is refused
+    with ProgramRunningError, which names what runs, and the Terminal: a command Terminal always
+    is.
     """
     keeper = keeper or TmuxKeeper.from_settings(paths)
     _observed(paths, keeper)
