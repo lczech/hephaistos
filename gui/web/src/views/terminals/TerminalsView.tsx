@@ -27,7 +27,9 @@ type Terminal = Schemas["TerminalJson"];
 const NONE: Terminal[] = [];
 const CHOICES = { status: STATUSES };
 
-/** What an action that failed says: `Could not rename api: …`. */
+/** What an action that failed says, in the words of the Core, which names the Terminal where
+ * the failure is about it: `Could not restore a terminal: make is still running in terminal api;
+ * …`, as the GUI says of one not restored as it opens. */
 function failedText(what: string, error: unknown): string {
   return `Could not ${what}: ${error instanceof Error ? error.message : String(error)}`;
 }
@@ -76,7 +78,7 @@ export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
    * the Server says runs. What ignores SIGHUP keeps it closing, as the Core says, and its row
    * offers Kill once the Core names what is still running. */
   function close(terminal: Terminal, force: boolean, onRunning?: (running: string) => void) {
-    const what = `${force ? "kill" : "close"} ${terminal.name}`;
+    const what = `${force ? "kill" : "close"} a terminal`;
     actions.close.mutate(
       { id: terminal.id, force, onlyAtPrompt: onRunning !== undefined },
       {
@@ -138,7 +140,7 @@ export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
               id: "restore",
               label: "Restore",
               icon: RotateCcwSquare,
-              onAction: () => actions.restore.mutate(terminal.id, told(`restore ${terminal.name}`)),
+              onAction: () => actions.restore.mutate(terminal.id, told("restore a terminal")),
             },
           ]
         : [];

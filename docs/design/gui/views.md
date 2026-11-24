@@ -59,7 +59,7 @@ The menu of a row renames it, in a dialog that stays with why a name is refused;
 What ignores SIGHUP keeps it closing, as the Core says ([terminals](../core/terminals.md#observing)), with no timer of the GUI: "closing…" for `terminals.kill_after_seconds`, without actions, then the programs the Core names ("python3 is still running"), the row marked as a warning, and its menu offers only Kill; it goes once nothing of it is left, as live hints tell.
 Of one whose session went otherwise, with its tmux server, lost or ended, or by itself, ended, e.g. a shell that exited leaving a job started with `nohup`, the programs left of it show at once, as the Core names them so: "lost; python3 is still running", "ended; make is still running", "ended with status 2; sleep is still running".
 Such a row is in the tone of open ones, not dimmed, nor a warning, which only a close asked of hephaistos earns, past its grace; its menu offers Kill instead of Close, which kills them, then removes it, but a lost one stays lost, offering Restore.
-An action that fails says so in the bar, naming it and the Terminal, until the next one is done.
+An action that fails says so in the bar until the next one is done, naming the action, and the Terminal once, in the words of the Core, which names it where the failure is about it, as the notice of one not restored as the GUI opens does: "Could not restore a terminal: make is still running in terminal api; kill it first, or open a new terminal", "Could not close a terminal: tmux did not answer within 10 s".
 A row opens its Terminal View, so it has no chevron, which in lists opens what is below a row.
 
 ## Terminal

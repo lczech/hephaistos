@@ -383,14 +383,26 @@ describe("the Terminals View", () => {
     expect(field).toHaveValue(" web ");
   });
 
-  it("says which action failed, on which Terminal", async () => {
+  it("says which action failed, in the words of the Core", async () => {
     const refusing = { [`POST /api/terminals/${AT_PROMPT.id}/close`]: "tmux is gone" };
     serveTerminals([AT_PROMPT], refusing);
     renderWithQueries(<Terminals />);
     await userEvent.click(
       within(await menuOf("api")).getByRole("menuitem", { name: "Close terminal" }),
     );
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not close api: tmux is gone");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not close a terminal: tmux is gone",
+    );
+  });
+
+  it("names the Terminal once, as the Core names it where a failure is about it", async () => {
+    const left = "make is still running in terminal old; kill it first, or open a new terminal";
+    serveTerminals([LOST], { [`POST /api/terminals/${LOST.id}/restore`]: left });
+    renderWithQueries(<Terminals />);
+    await userEvent.click(within(await menuOf("old")).getByRole("menuitem", { name: "Restore" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      `Could not restore a terminal: ${left}`,
+    );
   });
 
   it("asks nothing and offers no kill after a close that failed", async () => {
@@ -400,7 +412,9 @@ describe("the Terminals View", () => {
     await userEvent.click(
       within(await menuOf("web")).getByRole("menuitem", { name: "Close terminal" }),
     );
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not close web: tmux is gone");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not close a terminal: tmux is gone",
+    );
     expect(await closes(requests)).toEqual([true]);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     const menu = await menuOf("web");
