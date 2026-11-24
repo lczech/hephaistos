@@ -967,6 +967,10 @@ class TmuxKeeper:
             found = processes.with_variable(TERMINAL_VARIABLE, str(terminal_id), spared=spared)
         return list(dict.fromkeys(process.name for process in found))
 
+    def tells_left(self, *, scoped: bool) -> bool:
+        """Whether `left` can tell what is left here; see `Keeper.tells_left`."""
+        return not scoped or self.scopes is not None
+
     def kill_left(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
         """SIGKILL for what `left` finds: its scope, else each process naming it; see `left`.
 

@@ -231,6 +231,21 @@ def test_close_a_lost_one(keeper: TmuxKeeper, tmp_path: Path, command: str) -> N
     assert ok(command, "api") == ["Removed lost terminal api"]
 
 
+def test_close_says_where_systemd_does_not_answer(
+    paths: Paths, keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    """For one that ran in a scope, as in some sudo or container shells, which this test is."""
+    ok("create", "-n", "api", "-d", str(tmp_path), "--detached")
+    subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
+    ok("list")
+    with write_session(paths) as session:
+        session.conn.execute("UPDATE state_terminals SET scoped = 1")
+    assert failed("close", "api") == (
+        "terminal api ran in a systemd scope, and the systemd user manager does not answer here,"
+        " as in some sudo or container shells; close it from the GUI, or from a login shell"
+    )
+
+
 def test_list_says_why_one_was_lost(paths: Paths, keeper: TmuxKeeper, tmp_path: Path) -> None:
     """As it says how one ended."""
     ok("create", "-n", "api", "-d", str(tmp_path))

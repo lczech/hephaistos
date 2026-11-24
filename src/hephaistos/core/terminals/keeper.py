@@ -300,6 +300,14 @@ class Keeper(Protocol):
         """
         ...
 
+    def tells_left(self, *, scoped: bool) -> bool:
+        """Whether `left` can tell here what is left of a Terminal, as far as known without asking.
+
+        Not of one that ran in a scope where the systemd user manager does not answer, e.g. in
+        some sudo or container shells.
+        """
+        ...
+
     def kill_left(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:
         """SIGKILL for what `left` finds of a Terminal, which none can ignore; best effort.
 

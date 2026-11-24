@@ -337,16 +337,72 @@ def test_close_a_lost_one_of_a_scope_systemd_does_not_answer_about(
             (boot_id, created.id.bytes),
         )
     if boot == "this":
-        with pytest.raises(KeeperError) as refused:
-            actions.close(set_up, "api", keeper=keeper)
-        assert str(refused.value) == (
-            "cannot tell what is left of terminal api, as the systemd user manager does not answer"
-            " here; close it where `systemctl --user` answers, e.g. from the GUI"
-        )
+        for force, done in [(False, "close"), (True, "kill")]:
+            with pytest.raises(actions.ScopeUnreachableError) as refused:
+                actions.close(set_up, "api", keeper=keeper, force=force)
+            assert str(refused.value) == (
+                "terminal api ran in a systemd scope, and the systemd user manager does not"
+                f" answer here, as in some sudo or container shells; {done} it from the GUI, or"
+                " from a login shell"
+            )
+        with pytest.raises(actions.ScopeUnreachableError, match="; restore it from the GUI,"):
+            actions.restore(set_up, "api", keeper=keeper)
         assert stored(set_up)["api"].status is TerminalStatus.LOST
     else:
         assert actions.close(set_up, "api", keeper=keeper).closing is None
         assert stored(set_up) == {}
+
+
+@pytest.mark.parametrize("force", [False, True], ids=["close", "kill"])
+def test_one_in_a_scope_is_not_closed_where_systemd_does_not_answer(
+    set_up: Paths,
+    systemd_keeper: TmuxKeeper,
+    proj: Path,
+    force: bool,  # noqa: FBT001
+) -> None:
+    """E.g. from a CLI in a sudo or container shell: what is left of it could not be told once
+    its session ended, so it is refused before anything ends, saying so."""
+    command = ["sleep", "600"]
+    actions.create(set_up, proj, name="api", command=command, keeper=systemd_keeper)
+    assert observed_running(set_up, systemd_keeper, "api", "sleep").scoped
+    cli = without_systemd(systemd_keeper)
+    with pytest.raises(actions.ScopeUnreachableError) as refused:
+        actions.close(set_up, "api", force=force, keeper=cli)
+    assert str(refused.value) == (
+        "terminal api runs in a systemd scope, and the systemd user manager does not answer"
+        f" here, as in some sudo or container shells; {'kill' if force else 'close'} it from the"
+        " GUI, or from a login shell"
+    )
+    assert systemd_keeper.session("api").alive  # nothing ended
+    found = stored(set_up)["api"]
+    assert (found.status, found.closed_at) == (TerminalStatus.OPEN, None)
+
+
+def without_systemd(keeper: TmuxKeeper) -> TmuxKeeper:
+    """A Keeper on the socket of `keeper` where the systemd user manager does not answer."""
+    return TmuxKeeper(
+        binary=keeper.binary,
+        socket=keeper.socket,
+        config_file=keeper.config_file,
+        history=keeper.history,
+        detect_scopes=lambda: None,
+    )
+
+
+def test_one_closing_since_an_earlier_boot_asks_systemd_nothing(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path
+) -> None:
+    """Nothing of it is left after a reboot, so it closes, also where systemd does not answer."""
+    created = actions.create(set_up, proj, name="api")
+    lose_all(keeper, set_up)
+    with write_session(set_up) as written:
+        written.conn.execute(
+            "UPDATE state_terminals SET status = 'closing', closed_at = noticed_at,"
+            " noticed_at = NULL, lost_because = NULL, scoped = 1, boot_id = 'before' WHERE id = ?",
+            (created.id.bytes,),
+        )
+    assert not actions.observer.observe_closing(set_up, keeper)
+    assert stored(set_up) == {}
 
 
 def test_close_a_lost_one(set_up: Paths, keeper: TmuxKeeper, proj: Path) -> None:

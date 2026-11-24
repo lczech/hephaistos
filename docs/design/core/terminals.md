@@ -263,7 +263,8 @@ The look of the Daemon each second at those that close writes what it found of t
 Creating, attaching, renaming and closing a Terminal (`core/terminals/actions.py`) serve the CLI and the Server.
 Each observes first, so that it acts on what the Keeper holds now, then acts on the Keeper, then observes again: State comes from the one comparison.
 A Terminal whose session is gone, lost or ended, has none, so renaming or closing one changes its row alone; closing removes it, also one whose session went while being closed, as its server ended meanwhile.
-Nothing of one whose session went in an earlier boot is left, so closing it looks for nothing, also where systemd cannot be asked about its scope.
+Nothing of one of an earlier boot is left, so closing it looks for nothing, also where systemd cannot be asked about its scope, and neither do observations, also of one closing since.
+Where the systemd user manager does not answer, e.g. in some `sudo` or container shells, a Terminal of this boot that ran in a scope cannot be closed, killed or restored, as what is left of it could not be told after its session ended: each is refused before anything is done (`ScopeUnreachableError`, `Keeper.tells_left`), saying so: "terminal api runs in a systemd scope, and the systemd user manager does not answer here, as in some sudo or container shells; close it from the GUI, or from a login shell".
 Where processes of it are left, closing leaves it closing instead, as from when its session was found gone, so that its programs show as soon as `terminals.kill_after_seconds` passed since, mostly at once; killing it (`force`) kills them first, then removes it.
 Renaming a closing one changes its row alone too; attaching to it or restoring it is refused, as nothing of it is left to show.
 Closing an ended one with its session closes that, its last screen with it.

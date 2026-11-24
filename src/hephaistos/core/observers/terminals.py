@@ -91,8 +91,14 @@ def _kill_after() -> timedelta:
     return timedelta(seconds=config.settings().terminals.kill_after_seconds)
 
 
-def left_of(keeper: Keeper, terminal: TerminalState) -> list[str]:
-    """What is left of `terminal` (`Keeper.left`); where that cannot be told, the error names it."""
+def left_of(keeper: Keeper, terminal: TerminalState, boot: str | None = None) -> list[str]:
+    """What is left of `terminal` (`Keeper.left`); where that cannot be told, the error names it.
+
+    Nothing of one of an earlier boot than `boot`, this one by default: nothing is looked for
+    then, so that systemd is not asked, e.g. where it does not answer.
+    """
+    if terminal.boot_id != (boot or boot_id()):
+        return []
     try:
         return keeper.left(terminal.id, scoped=terminal.scoped)
     except LeftUnknownError as error:
@@ -116,7 +122,7 @@ def _left(
         if terminal.id in listed or not _looked_for(terminal, boot):
             continue
         try:
-            left[terminal.id] = left_of(keeper, terminal)
+            left[terminal.id] = left_of(keeper, terminal, boot)
         except LeftUnknownError as error:
             unknown[terminal.id] = error
     return left, unknown
@@ -185,7 +191,7 @@ def observe(
     return Result(changes, problems=tuple(problems))
 
 
-def observe_closing(paths: Paths, keeper: Keeper) -> bool:
+def observe_closing(paths: Paths, keeper: Keeper, *, boot_file: Path = BOOT_ID) -> bool:
     """Looks at what is left of the Terminals `looked_at`; returns whether any still is.
 
     Those that close, and those whose session is gone with programs left, e.g. lost.
@@ -195,18 +201,20 @@ def observe_closing(paths: Paths, keeper: Keeper) -> bool:
     One that another process wrote meanwhile is still looked at, until looked at again. Where
     what is left of some cannot be told, e.g. as systemd does not answer about their scope, it
     writes what it found of the others, then raises the LeftUnknownError of the first, so that
-    the caller looks again, also with a new Keeper.
+    the caller looks again, also with a new Keeper. Nothing of one of an earlier boot than that
+    of `boot_file` is left, so it closes.
     """
     with read_session(paths) as session:
         started = session.clock_value
         looked = [t for t in state.on_this_machine(session) if state.looked_at(t)]
     if not looked:
         return False
+    boot = boot_id(boot_file)
     left: dict[uuid.UUID, list[str]] = {}
     unknown: list[LeftUnknownError] = []
     for terminal in looked:
         try:
-            left[terminal.id] = left_of(keeper, terminal)
+            left[terminal.id] = left_of(keeper, terminal, boot)
         except LeftUnknownError as error:
             unknown.append(error)
     found = state.Closing(left, _kill_after())

@@ -1020,7 +1020,10 @@ class LeftKeeper:
 
 
 def observe_closing(paths: Paths, keeper: LeftKeeper) -> bool:
-    return observer.observe_closing(paths, cast("Keeper", keeper))
+    """Looks at those that close, in the boot of these tests."""
+    boot = paths.database.with_name("boot_id")
+    boot.write_text(f"{BOOT}\n")
+    return observer.observe_closing(paths, cast("Keeper", keeper), boot_file=boot)
 
 
 @contextmanager

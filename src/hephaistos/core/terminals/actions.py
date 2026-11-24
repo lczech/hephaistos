@@ -317,6 +317,33 @@ class StillRunningError(HephaistosError):
         )
 
 
+class ScopeUnreachableError(KeeperError):
+    """What is left of a Terminal in a scope cannot be told, as the systemd user manager is silent.
+
+    E.g. in some sudo or container shells. So what needs that is refused before anything is done
+    to the Terminal: closing it, e.g., would end its session, then not know what is left.
+    """
+
+    def __init__(self, terminal: TerminalState, done: str) -> None:
+        """Creates the error, naming the Terminal, and what is refused, e.g. `close`."""
+        runs = "runs" if terminal.status is TerminalStatus.OPEN else "ran"
+        super().__init__(
+            f"terminal {escaped(terminal.name)} {runs} in a systemd scope, and the systemd user"
+            " manager does not answer here, as in some sudo or container shells;"
+            f" {done} it from the GUI, or from a login shell"
+        )
+
+
+def _check_reachable(keeper: Keeper, terminal: TerminalState, done: str) -> None:
+    """Raises ScopeUnreachableError where what is left of `terminal` cannot be told here.
+
+    Not for one of an earlier boot, of which nothing is left.
+    """
+    same_boot = terminal.boot_id == observer.boot_id()
+    if same_boot and not keeper.tells_left(scoped=terminal.scoped):
+        raise ScopeUnreachableError(terminal, done)
+
+
 def restore(
     paths: Paths,
     terminal: str | uuid.UUID,
@@ -330,7 +357,8 @@ def restore(
     Refused for one ended whose session is gone too, e.g. after a reboot, as nothing of it is
     left to show. `environment` and `size` are those of the process about to show it, as for
     `create`; one open or ended stays as it is. One lost with processes left, in the same boot,
-    is refused with StillRunningError, naming them.
+    is refused with StillRunningError, naming them; one whose remains cannot be told here, with
+    ScopeUnreachableError.
     """
     keeper = keeper or TmuxKeeper.from_settings(paths)
     _observed(paths, keeper)
@@ -347,7 +375,8 @@ def restore(
     if found.status is TerminalStatus.CLOSING:
         raise HephaistosError(_closing_text(found))
     if found.status is TerminalStatus.LOST:
-        if found.boot_id == observer.boot_id() and (left := observer.left_of(keeper, found)):
+        _check_reachable(keeper, found, "restore")
+        if left := observer.left_of(keeper, found):
             raise StillRunningError(found.name, left)
         _restore(paths, keeper, found, environment, size)
         _observed(paths, keeper)
@@ -478,7 +507,9 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
     with its server, once nothing of it is left: what is, e.g. a program that ignored SIGHUP as
     its server ended, `force` kills first; otherwise it is closing, as since its session went.
     Of one of an earlier boot, nothing is left, so nothing is looked for, e.g. in its scope.
-    One that closed meanwhile counts as closed. With `only_at_prompt`, one open
+    One that closed meanwhile counts as closed. One whose remains cannot be told here, as it ran
+    in a scope of the systemd user manager that does not answer here, is refused at once with
+    ScopeUnreachableError, before anything ends. With `only_at_prompt`, one open
     that is not at its prompt, as the Keeper finds it right before ending it, is refused with
     ProgramRunningError, which names what runs, and the Terminal: a command Terminal always is.
     """
@@ -486,6 +517,7 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
     _observed(paths, keeper)
     with read_session(paths) as session:
         found = _looked_up(session, terminal)
+    _check_reachable(keeper, found, "kill" if force else "close")
     only_at_prompt = only_at_prompt and found.status is TerminalStatus.OPEN
     if only_at_prompt and found.command is not None:
         raise ProgramRunningError(found.name, found.program, found.id)
@@ -507,10 +539,7 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
         found = found_now  # gone meanwhile, with its server: it is forgotten as well
     # Nothing ends what is left of it, which ignored SIGHUP as its session went: no wait but
     # for what `force` kills. Nothing is left of one of an earlier boot, so nothing is looked for.
-    if found.boot_id != observer.boot_id():
-        left = []
-    else:
-        left = _settled(keeper, found, time.monotonic() + (wait if force else 0), kill=force)
+    left = _settled(keeper, found, time.monotonic() + (wait if force else 0), kill=force)
     if left:
         with write_session(paths) as session:
             state.close_gone(session, found)
