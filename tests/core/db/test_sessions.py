@@ -62,13 +62,13 @@ def test_failed_setup_leaves_nothing_set_up(paths: Paths, monkeypatch: pytest.Mo
     def fail(*_: object) -> None:
         raise RuntimeError("crash during setup")
 
-    monkeypatch.setattr(machines, "add", fail)
-    with pytest.raises(RuntimeError):
-        machines.set_up(paths)
-    assert not paths.database.exists()
-    assert list(paths.data_dir.iterdir()) == []
+    with monkeypatch.context() as fault:
+        fault.setattr(machines, "add", fail)
+        with pytest.raises(RuntimeError):
+            machines.set_up(paths)
+        assert not paths.database.exists()
+        assert list(paths.data_dir.iterdir()) == []
 
-    monkeypatch.undo()
     machines.set_up(paths)
     assert paths.database.exists()
 

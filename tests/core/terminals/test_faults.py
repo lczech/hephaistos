@@ -103,7 +103,6 @@ def test_the_server_ending_right_after_a_create(
 def test_the_database_busy_right_after_a_create(
     set_up: Paths, keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(sessions, "BUSY_TIMEOUT_MS", 200)
     locker = sqlite3.connect(set_up.database, autocommit=True)
     create = keeper.create
 
@@ -112,12 +111,13 @@ def test_the_database_busy_right_after_a_create(
         locker.execute("BEGIN IMMEDIATE")  # another process writing for long
         return created
 
-    monkeypatch.setattr(keeper, "create", create_then_lock)
-    with pytest.raises(DatabaseBusyError):
-        actions.create(set_up, tmp_path, name="api", command=["sleep", "60"], keeper=keeper)
+    with monkeypatch.context() as fault:
+        fault.setattr(sessions, "BUSY_TIMEOUT_MS", 200)
+        fault.setattr(keeper, "create", create_then_lock)
+        with pytest.raises(DatabaseBusyError):
+            actions.create(set_up, tmp_path, name="api", command=["sleep", "60"], keeper=keeper)
     locker.execute("ROLLBACK")
     locker.close()
-    monkeypatch.undo()
     observer.observe(set_up, keeper)  # the next observation finds it
     assert stored(set_up)["api"].status is TerminalStatus.OPEN
 

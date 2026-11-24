@@ -495,10 +495,16 @@ def test_close_only_at_its_prompt(set_up: Paths, keeper: TmuxKeeper, proj: Path)
 
 def children(pid: int) -> list[str]:
     """The programs of the children of a process."""
+    return [name for _, name in children_by_pid(pid)]
+
+
+def children_by_pid(pid: int) -> list[tuple[int, str]]:
+    """The children of a process, each by its ID and program."""
     found = subprocess.run(
-        ["ps", "-o", "comm=", "--ppid", str(pid)], capture_output=True, text=True, check=False
+        ["ps", "-o", "pid=,comm=", "--ppid", str(pid)], capture_output=True, text=True, check=False
     )
-    return found.stdout.split()
+    listed = (line.split(None, 1) for line in found.stdout.splitlines())
+    return [(int(child), name.strip()) for child, name in listed]
 
 
 def test_at_its_prompt_only_in_every_pane(set_up: Paths, keeper: TmuxKeeper, proj: Path) -> None:
@@ -533,7 +539,7 @@ def test_at_its_prompt_after_exec(set_up: Paths, keeper: TmuxKeeper, proj: Path)
 
 
 def test_at_its_prompt_where_the_shell_does_not_say(
-    set_up: Paths, keeper: TmuxKeeper, proj: Path
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
 ) -> None:
     """Known limits: a shell without job control keeps what it runs in its own process group, so
     in the foreground; a job in the background is not in the foreground either way."""
@@ -543,6 +549,9 @@ def test_at_its_prompt_where_the_shell_does_not_say(
     assert pid is not None
     tmux(keeper, "send-keys", "-t", "=api:", "sleep 61 &", "Enter")
     eventually(lambda: "sleep" in children(pid))
+    # The job is in a process group of its own, not in the foreground: as the server ends, it
+    # gets no SIGHUP, which sh does not pass on either, so it would outlive the test.
+    reaped.extend(child for child, name in children_by_pid(pid) if name == "sleep")
     actions.observer.observe(set_up, keeper)
     assert stored(set_up)["api"].at_prompt
     tmux(keeper, "send-keys", "-t", "=api:", "set +m; sleep 62", "Enter")
@@ -1340,15 +1349,15 @@ def test_a_kill_that_leaves_processes_fails(
     stubborn(set_up, keeper, proj, reaped)
     assert actions.close(set_up, "stub", keeper=keeper).closing is not None
 
-    monkeypatch.setattr(TmuxKeeper, "kill_left", kill_nothing)
-    with pytest.raises(
-        actions.NotKilledError,
-        match=r"^terminal stub is closing, and python3 is still running in it, which could not be"
-        " killed$",
-    ):
-        actions.close(set_up, "stub", keeper=keeper, force=True)
-    assert stored(set_up)["stub"].status is TerminalStatus.CLOSING
-    monkeypatch.undo()
+    with monkeypatch.context() as fault:
+        fault.setattr(TmuxKeeper, "kill_left", kill_nothing)
+        with pytest.raises(
+            actions.NotKilledError,
+            match=r"^terminal stub is closing, and python3 is still running in it, which could"
+            " not be killed$",
+        ):
+            actions.close(set_up, "stub", keeper=keeper, force=True)
+        assert stored(set_up)["stub"].status is TerminalStatus.CLOSING
     actions.close(set_up, "stub", keeper=keeper, force=True)
     assert stored(set_up) == {}
 
@@ -1586,18 +1595,18 @@ def test_a_scope_systemd_does_not_answer_about_keeps_its_terminal(
     def unanswered(_: object, unit: str) -> None:
         raise scopes.UnansweredError(unit)
 
-    monkeypatch.setattr(scopes.Scopes, "cgroup", unanswered)
-    before = stored(set_up)["stub"]
-    assert before.status is TerminalStatus.CLOSING
-    result = actions.observer.observe(set_up, keeper)
-    assert result.error is None
-    [problem] = result.problems
-    assert problem.startswith("cannot tell what is left of terminal stub, as")
-    failed = "cannot tell what is left of terminal stub, as systemctl failed"
-    with pytest.raises(KeeperError, match=f"^{failed}$"):
-        actions.observer.observe_closing(set_up, keeper)
-    assert stored(set_up)["stub"] == before
-    monkeypatch.undo()
+    with monkeypatch.context() as fault:
+        fault.setattr(scopes.Scopes, "cgroup", unanswered)
+        before = stored(set_up)["stub"]
+        assert before.status is TerminalStatus.CLOSING
+        result = actions.observer.observe(set_up, keeper)
+        assert result.error is None
+        [problem] = result.problems
+        assert problem.startswith("cannot tell what is left of terminal stub, as")
+        failed = "cannot tell what is left of terminal stub, as systemctl failed"
+        with pytest.raises(KeeperError, match=f"^{failed}$"):
+            actions.observer.observe_closing(set_up, keeper)
+        assert stored(set_up)["stub"] == before
 
     kill_after(0)
     assert actions.observer.observe_closing(set_up, keeper)

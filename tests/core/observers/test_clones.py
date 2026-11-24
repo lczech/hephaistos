@@ -294,10 +294,10 @@ def test_clone_moved_meanwhile_is_left_alone(
             clones.move(session, planned)
         return real(known)  # at the old path
 
-    monkeypatch.setattr(observer, "clone_observation", observe_while_the_clone_moves)
-    result = observer.observe(paths)
-    assert (result.events, result.observed, result.skipped) == ([], 0, 1)
-    monkeypatch.undo()
+    with monkeypatch.context() as fault:
+        fault.setattr(observer, "clone_observation", observe_while_the_clone_moves)
+        result = observer.observe(paths)
+        assert (result.events, result.observed, result.skipped) == ([], 0, 1)
     assert observer.observe(paths).events == []
     assert _state(paths, moved).present
 

@@ -147,13 +147,13 @@ def test_one_that_cannot_be_adopted_leaves_the_others_observed(
             raise KeeperError("tmux if-shell failed: no luck")
         return adopt(self, session, terminal_id)
 
-    monkeypatch.setattr(TmuxKeeper, "adopt", failing)
-    result = observe(set_up, keeper, boot)
-    assert result.changes is not None
-    assert result.error is None
-    assert result.problems == ("session mine not adopted: tmux if-shell failed: no luck",)
-    assert list(stored(set_up)) == ["yours"]
-    monkeypatch.undo()
+    with monkeypatch.context() as fault:
+        fault.setattr(TmuxKeeper, "adopt", failing)
+        result = observe(set_up, keeper, boot)
+        assert result.changes is not None
+        assert result.error is None
+        assert result.problems == ("session mine not adopted: tmux if-shell failed: no luck",)
+        assert list(stored(set_up)) == ["yours"]
     assert observe(set_up, keeper, boot).problems == ()
     assert list(stored(set_up)) == ["mine", "yours"]
 
