@@ -764,9 +764,13 @@ def test_ctrl_d_closes_an_ended_one(keeper: TmuxKeeper, outer: Outer, tmp_path: 
 
 
 def test_ctrl_d_reaches_a_running_program(keeper: TmuxKeeper, outer: Outer, tmp_path: Path) -> None:
-    """Only a dead pane takes it: a program gets it, e.g. as the end of its input."""
+    """Only a dead pane takes it: a program gets it, e.g. as the end of its input.
+
+    cat runs below sh, not in its place (`exec`): alone, cat at times dies of SIGHUP once it
+    wrote what it read, also in plain tmux; sh keeps the tty open, and exits as cat did.
+    """
     out = tmp_path / "typed"
-    ok("create", "-n", "cat", "-d", str(tmp_path), "--", "sh", "-c", f"exec cat > {out}")
+    ok("create", "-n", "cat", "-d", str(tmp_path), "--", "sh", "-c", f"cat > {out}")
     outer.run("terminal", "attach", "cat")
     eventually(lambda: "[cat]" in outer.screen().splitlines()[-1])  # the bar of tmux
     outer.tmux("send-keys", "-t", "=outer:", "-l", "hello")
@@ -809,7 +813,9 @@ def test_a_shell_that_exits_ends_the_attach(outer: Outer, tmp_path: Path, keys: 
 
 def test_close_names_what_is_still_running(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """`terminal close` waits up to `terminals.kill_after_seconds`, then names `terminal kill`."""
-    monkeypatch.setenv("HEPHAISTOS_TERMINALS_KILL_AFTER_SECONDS", "0.5")
+    # Activated here: CliRunner calls the app, not `main.run`, which would read the environment.
+    shown_soon = dataclasses.replace(config.DEFAULTS.terminals, kill_after_seconds=0.5)
+    config.activate(dataclasses.replace(config.DEFAULTS, terminals=shown_soon))
     stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
     ok("create", "-n", "api", "-d", str(tmp_path), "--", "python3", "-c", stubborn)
 
