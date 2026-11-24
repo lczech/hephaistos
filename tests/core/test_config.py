@@ -1,4 +1,5 @@
 import dataclasses
+import re
 import tomllib
 from importlib.resources import files
 from pathlib import Path
@@ -150,6 +151,7 @@ def test_files_for() -> None:
         ('[gui.code]\ntheme_dark = ""\n', 'gui.code.theme_dark must be text, not ""'),
         ("time_format = \n", "cannot read"),
         ("[gui.terminal]\nsize = 5\n", "gui.terminal.size must be 0 or at least 6, not 5"),
+        ("[gui.terminal]\nsize = 73\n", "gui.terminal.size must be at most 72, not 73"),
         ("[gui.terminal]\nfont_weight = 0\n", "font_weight must be at least 1, not 0"),
         ("[gui.terminal]\nfont_weight_bold = 1001\n", "must be at most 1000, not 1001"),
         ('[gui.terminal]\nfont_weight = "bold"\n', 'must be an integer, not "bold"'),
@@ -255,6 +257,57 @@ def test_terminal_look(tmp_path: Path) -> None:
     assert len(DEFAULTS.gui.terminal.palette_light.split()) == config.PALETTE_COLOURS
     assert DEFAULTS.gui.terminal.palette_dark == "auto"
     assert config.setting_type("gui.terminal.cursor") == "text"
+
+
+PALETTE = " ".join(f"#{n:02x}{n:02x}{n:02x}" for n in range(16))
+PALETTE_LIGHT = "HEPHAISTOS_GUI_TERMINAL_PALETTE_LIGHT"
+PALETTE_DARK = "HEPHAISTOS_GUI_TERMINAL_PALETTE_DARK"
+
+
+def test_palette_variable(tmp_path: Path) -> None:
+    look = load(tmp_path, "laptop", {PALETTE_LIGHT: PALETTE}).settings.gui.terminal
+    assert look.palette_light == PALETTE
+
+
+@pytest.mark.parametrize(
+    ("variable", "value", "message"),
+    [
+        (
+            PALETTE_LIGHT,
+            "#000000",
+            'must be 16 colours #rrggbb separated by spaces, not "#000000"',
+        ),
+        (PALETTE_LIGHT, f"{PALETTE} #ffffff", "must be 16 colours"),  # 17
+        (PALETTE_LIGHT, PALETTE.replace(" ", "\t", 1), "must be 16 colours"),
+        (PALETTE_LIGHT, f"{PALETTE} ", "must be 16 colours"),
+        (
+            PALETTE_DARK,
+            "AUTO",
+            'must be auto or 16 colours #rrggbb separated by spaces, not "AUTO"',
+        ),
+    ],
+)
+def test_invalid_palette_variables(tmp_path: Path, variable: str, value: str, message: str) -> None:
+    with pytest.raises(ConfigError, match=f"^{variable}: {re.escape(message)}"):
+        load(tmp_path, "laptop", {variable: value})
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("font_weight", 1),
+        ("font_weight", 1000),
+        ("font_weight_bold", 1),
+        ("font_weight_bold", 1000),
+        ("minimum_contrast", 21),
+        ("size", 0),
+        ("size", 6),
+        ("size", 72),
+    ],
+)
+def test_terminal_look_limits(tmp_path: Path, name: str, value: int) -> None:
+    (tmp_path / "config.toml").write_text(f"[gui.terminal]\n{name} = {value}\n")
+    assert getattr(load(tmp_path, "laptop", {}).settings.gui.terminal, name) == value
 
 
 def test_zero_turns_off(tmp_path: Path) -> None:

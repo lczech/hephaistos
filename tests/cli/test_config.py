@@ -22,6 +22,13 @@ def directory(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> Path:
     return paths.config_dir
 
 
+# That of GNOME Terminal, the default of gui.terminal.palette_light.
+GNOME_PALETTE = (
+    "#171421 #c01c28 #26a269 #a2734c #12488b #a347ba #2aa1b3 #d0cfcc "
+    "#5e5c64 #f66151 #33da7a #e9ad0c #2a7bde #c061cb #33c7de #ffffff"
+)
+
+
 def test_show(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (directory / "config.toml").write_text('time_format = "short"\n[git]\ntimeout = 60\n')
     (directory / f"config.{HOST}.toml").write_text("[scan]\ndepth = 5\n")
@@ -59,11 +66,26 @@ def test_show(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ("gui.code.font", 'ui-monospace, "DejaVu Sans Mono", monospace', "default"),
         ("gui.code.theme_light", "github-light", "default"),
         ("gui.code.theme_dark", "github-dark", "default"),
-        *(
-            (key, config.setting_text(config.value_of(config.DEFAULTS, key)), "default")
-            for key in config.KEYS
-            if key.startswith("gui.terminal.")
-        ),
+        ("gui.terminal.size", "0", "default"),
+        ("gui.terminal.font", "auto", "default"),
+        ("gui.terminal.font_weight", "400", "default"),
+        ("gui.terminal.font_weight_bold", "700", "default"),
+        ("gui.terminal.line_height", "1.0", "default"),
+        ("gui.terminal.letter_spacing", "0", "default"),
+        ("gui.terminal.cursor", "block", "default"),
+        ("gui.terminal.cursor_blink", "true", "default"),
+        ("gui.terminal.palette_light", GNOME_PALETTE, "default"),
+        ("gui.terminal.palette_dark", "auto", "default"),
+        ("gui.terminal.foreground_light", "auto", "default"),
+        ("gui.terminal.foreground_dark", "auto", "default"),
+        ("gui.terminal.background_light", "auto", "default"),
+        ("gui.terminal.background_dark", "auto", "default"),
+        ("gui.terminal.cursor_colour_light", "auto", "default"),
+        ("gui.terminal.cursor_colour_dark", "auto", "default"),
+        ("gui.terminal.selection_light", "auto", "default"),
+        ("gui.terminal.selection_dark", "auto", "default"),
+        ("gui.terminal.bold_is_bright", "false", "default"),
+        ("gui.terminal.minimum_contrast", "1.0", "default"),
         ("gui.diff.max_bytes", "5000000", "default"),
         ("gui.diff.context", "3", "default"),
         ("gui.diff.large_lines", "2000", "default"),
@@ -71,7 +93,6 @@ def test_show(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ]
     keys = max(len(key) for key, _, _ in rows)
     width = max(len(value) for _, value, _ in rows)
-    keys = max(len(key) for key, _, _ in rows)
     assert result.stdout.splitlines()[: len(rows) + 2] == [
         *(f"{key:<{keys}}  {value:<{width}}  {source}" for key, value, source in rows),
         "",
