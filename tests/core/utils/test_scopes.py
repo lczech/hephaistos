@@ -55,22 +55,29 @@ def test_a_failure_is_logged_once_in_a_row(
     (tmp_path / "systemd-run").write_text("#!/bin/sh\necho systemd 255\n")
     (tmp_path / "systemd-run").chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setattr(scopes, "TIMEOUT", 0.3)
+    # Short only where systemctl never answers: the stand-ins that answer, and `_version`, keep
+    # the real timeout, as under load even they may take longer.
+    unanswered = 0.3
 
     def answering(body: str) -> None:
         systemctl.write_text(f"#!/bin/sh\n{body}\n")
         systemctl.chmod(0o755)
 
     with caplog.at_level(logging.INFO, logger="hephaistos.core.utils.scopes"):
-        for body in ("echo 'No medium found' >&2; exit 1", "exec sleep 10", "echo A=1"):
+        for body, timeout in (
+            ("echo 'No medium found' >&2; exit 1", scopes.TIMEOUT),
+            ("exec sleep 10", unanswered),
+            ("echo A=1", scopes.TIMEOUT),
+        ):
             answering(body)
+            monkeypatch.setattr(scopes, "TIMEOUT", timeout)
             for _ in range(3):
                 scopes.detect()
         answering("exit 1")
         scopes.detect()
     assert [(record.levelno, record.getMessage()) for record in caplog.records] == [
         (logging.INFO, "no systemd scopes: No medium found"),
-        (logging.WARNING, "no systemd scopes: systemctl did not answer within 0.3 s"),
+        (logging.WARNING, f"no systemd scopes: systemctl did not answer within {unanswered:g} s"),
         (logging.INFO, "systemd scopes again: the user manager answers"),
         (logging.INFO, "no systemd scopes: exit code 1"),
     ]

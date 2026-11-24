@@ -84,8 +84,8 @@ systemd 255 also keeps a scope of ours, empty, where its Terminal ends while the
 It finds them by one `systemctl show` of that pattern, which matches the units systemd holds, as how systemd lays out its cgroups is no API of it: a scope holds none where its `TasksCurrent`, which the pids controller counts, is 0, or where systemd counts none (`[not set]`), as the `cgroup.events` of its `ControlGroup` says (`populated 0`, [cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)).
 Stopping the Daemon, or an out-of-memory kill of one Terminal, ends no other.
 Elsewhere, e.g. on clusters, both start as plain processes.
-A user manager that does not answer within 5 s, e.g. under heavy load, is logged as a warning, and the Terminal starts without a scope of its own.
-Each way of failing is logged once for as long as it lasts, and its end once, as each new Keeper asks again, e.g. each second while a Terminal closes in a Daemon that systemd never answers, as over SSH.
+A user manager that does not answer within 5 s, e.g. under heavy load, is logged as a warning, and the Terminal starts without a scope of its own; so do those that start while it lasts, with no warning of their own.
+Each way of failing is logged once for as long as it lasts, and its end once, though each new Keeper asks again, e.g. each second while a Terminal closes in a Daemon that systemd never answers, as over SSH.
 
 ### Environment
 

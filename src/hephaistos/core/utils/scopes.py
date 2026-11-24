@@ -26,8 +26,9 @@ log = logging.getLogger(__name__)
 TIMEOUT = 5.0  # seconds for systemctl to answer; the user manager is local
 CGROUPS = Path("/sys/fs/cgroup")  # cgroup v2
 LITERAL_SINCE = 254  # the systemd that has `--expand-environment`
-#: How `detect` failed last, logged once for as long as it fails so, e.g. each second while a
-#: Daemon where the user manager never answers looks at a Terminal closing; None once it answers.
+#: How `detect` failed last, None once it answers: each way of failing is logged once for as long
+#: as it lasts, though each new Keeper asks again, e.g. each second while a Terminal closes in a
+#: Daemon where the user manager never answers.
 _failed: str | None = None
 
 
