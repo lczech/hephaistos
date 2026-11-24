@@ -1,6 +1,5 @@
 import type { Schemas } from "../../api/client";
 import { Ago } from "../../components/Ago";
-import { Chevron } from "../../components/list/List";
 import { listColumnHelper } from "../../components/list/table";
 import { TextIcon } from "../../components/TextIcon";
 import { shortPath } from "../../paths";
@@ -16,11 +15,14 @@ export function whereText(terminal: Terminal, home: string | undefined): string 
   return shortPath(terminal.current_directory ?? terminal.directory, home);
 }
 
-/** The Terminals list's columns; the status filter is the View's `status` parameter. */
+/**
+ * The Terminals list's columns; the status filter is the View's `status` parameter. Its square
+ * holds no chevron, as a row opens its Terminal View, not something below it; its tone shows there.
+ */
 export const columns = column.columns([
   column.display({
     id: "square",
-    cell: Chevron,
+    cell: () => "",
     enableResizing: false,
     meta: { width: "var(--square)" },
   }),

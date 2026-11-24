@@ -59,7 +59,7 @@ What ignores SIGHUP keeps it closing, as the Core says ([terminals](../core/term
 Of one whose session went otherwise, with its tmux server, lost or ended, or by itself, ended, e.g. a shell that exited leaving a job started with `nohup`, the programs left of it show at once, as the Core names them so: "lost; python3 is still running", "ended; make is still running", "ended with status 2; sleep is still running".
 Such a row is in the tone of open ones, not dimmed, nor a warning, which only a close asked of hephaistos earns, past its grace; its menu offers Kill instead of Close, which kills them, then removes it.
 An action that fails says so in the bar, naming it and the Terminal, until the next one is done.
-A row opens its Terminal View.
+A row opens its Terminal View, so it has no chevron, which in lists opens what is below a row.
 
 ## Terminal
 

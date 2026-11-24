@@ -124,10 +124,10 @@ interface Props<TData extends RowData> {
 /**
  * A list as a table: its columns' headers, which filter and resize; rows that open their
  * details below them, or the rows within them where they fold, or another View, each beside a
- * square, which a first column of `Chevron`s fills (plain rows open nothing); more
- * rows as the end comes into view. A row opens by its first cell's button, or by a click
- * anywhere else on it but on its cells' own buttons and links; one opening a View, also by
- * the middle button. Cells show their whole text when hovered. In columns, each as wide as set,
+ * square, which a first column of `Chevron`s fills for rows opening below them, not for those
+ * opening a View (plain rows open nothing); more rows as the end comes into view. A row opens
+ * by its first cell's button, or by a click anywhere else on it but on its cells' own buttons
+ * and links; one opening a View, also by the middle button. Cells show their whole text when hovered. In columns, each as wide as set,
  * those beyond the list's width scroll sideways, its details staying in view; in lines, each row
  * shows in the View's two lines (or one, keeping its height), below buttons for its filters and
  * its sort instead of headers. It scrolls itself, its header staying in view, filling what its

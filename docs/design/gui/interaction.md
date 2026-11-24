@@ -36,8 +36,8 @@ The last two are `Picker` (`components/Picker.tsx`), our own, as the browser's `
 A row of a list is one of four kinds:
 - with a chevron in its first column, it opens its details below it;
 - with a chevron, it folds the rows within it;
-- with another icon in its first column, it opens a View, as a link does, and is marked while that View is shown;
-- with nothing in its first column, it is plain and does nothing.
+- without a chevron, it opens a View, as a link does, e.g. a file of the Explorer or a Terminal, and is marked while that View is shown;
+- or it is plain and does nothing.
 
 Every row is filled grey under the pointer, so that a long row reads as one.
 Only rows that do something show the hand cursor.

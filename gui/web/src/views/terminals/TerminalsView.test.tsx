@@ -224,6 +224,16 @@ describe("the Terminals View", () => {
     expect(await screen.findAllByText("~/proj/src")).toHaveLength(4); // once the home directory came
   });
 
+  it("shows no chevron on its rows, which open a View, not something below them", async () => {
+    serveTerminals([AT_PROMPT, LOST]);
+    renderWithQueries(<Terminals />);
+    expect(await screen.findByText("lost, as the machine restarted")).toBeInTheDocument();
+    for (const row of listRows()) {
+      expect(row.querySelector("[data-column=square]")).toBeInTheDocument();
+      expect(row.querySelector("[data-column=square] svg")).toBeNull();
+    }
+  });
+
   it("filters by status, as its parameters say", async () => {
     serveTerminals([FAILED, AT_PROMPT, RUNNING, LOST]);
     renderWithQueries(<Terminals at={{ status: "lost" }} />);
