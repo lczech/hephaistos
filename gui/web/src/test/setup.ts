@@ -3,6 +3,7 @@ import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeEach, expect, vi } from "vitest";
 import { forgetKept } from "../kept";
 import { forgetToken } from "../token";
+import { forgetRestored } from "../views/terminal/restoring";
 import { beginFuzzing, endFuzzing, FUZZ_SEED, FUZZED_WAIT } from "./fuzz";
 import { FakeSocket } from "./live";
 import { noteUnanswered, takeUnanswered } from "./server";
@@ -100,6 +101,7 @@ afterEach(() => {
   forgetToken();
   localStorage.clear();
   forgetKept();
+  forgetRestored();
   vi.unstubAllGlobals();
   failUnanswered(earlier === undefined ? "in this test" : `in this test, or ${ended(earlier)}`);
 });

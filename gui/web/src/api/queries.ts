@@ -591,11 +591,12 @@ export function useObserve() {
   return useMutation({ mutationFn: observe });
 }
 
-/** The Terminals of this Machine, as last observed. */
-export function useTerminals() {
+/** The Terminals of this Machine, as last observed; asked for only while `enabled`. */
+export function useTerminals(enabled = true) {
   return useQuery({
     queryKey: KEYS.terminals,
     queryFn: async () => unwrap(await api.GET("/api/terminals")),
+    enabled,
   });
 }
 

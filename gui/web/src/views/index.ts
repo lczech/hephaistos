@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import type { Params } from "./address";
+import type { Address, Params } from "./address";
 import { ChangesView } from "./changes/ChangesView";
 import { ConfigView } from "./config/ConfigView";
 import { DbView } from "./db/DbView";
@@ -12,6 +12,7 @@ import type { KindName } from "./kinds";
 import { LogView } from "./log/LogView";
 import { RepositoriesView } from "./repositories/RepositoriesView";
 import { StatusView } from "./status/StatusView";
+import { useRestoreLost } from "./terminal/restoring";
 import { TerminalView } from "./terminal/TerminalView";
 import { TerminalsView } from "./terminals/TerminalsView";
 
@@ -55,4 +56,13 @@ export const VIEWS: Record<string, View> = {
 
 export function viewComponent(kind: string): View | undefined {
   return Object.hasOwn(VIEWS, kind) ? VIEWS[kind] : undefined;
+}
+
+/**
+ * What the Views of a Layout restored need of it as a whole, by kind, not only those shown, as a
+ * hidden Panel builds its View only once shown: `views`, the addresses of all its Views, once
+ * `layout/` restored it, else null. Their lost Terminals are restored (`terminal/restoring.ts`).
+ */
+export function useLayoutRestored(views: readonly Address[] | null): void {
+  useRestoreLost(views);
 }

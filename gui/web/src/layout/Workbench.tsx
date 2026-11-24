@@ -4,14 +4,14 @@ import { type DockviewApi, DockviewReact, type DockviewReadyEvent } from "dockvi
 import { useEffect, useRef, useState } from "react";
 import { letterOf } from "../../../desktop/src/letters";
 import { useSetting } from "../api/queries";
-import { asAddress, viewKey } from "../views/address";
+import { useLayoutRestored } from "../views";
+import { type Address, asAddress, viewKey } from "../views/address";
 import { ShownContext } from "../views/opening";
 import { evenOutByDoubleClick } from "./dividers";
 import { defaultLayout, keep, keyTarget, PANEL, THEME } from "./dock";
 import { GroupActions } from "./GroupActions";
 import { PanelView } from "./PanelView";
 import { Placeholder } from "./Placeholder";
-import { noteRestored } from "./restored";
 import { savedLayout, saveLayout } from "./saved";
 import { useDockRegistry } from "./ViewOpener";
 import { ViewTab } from "./ViewTab";
@@ -118,28 +118,34 @@ function keepShown(
   };
 }
 
-function restore(api: DockviewApi): void {
+/** Restores the saved Layout, else gives the default one; the Views of the one restored. */
+function restore(api: DockviewApi): Address[] {
   const saved = savedLayout();
   try {
     if (saved === null) defaultLayout(api);
     else {
       api.fromJSON(saved);
-      noteRestored(api);
+      return api.panels.flatMap((panel) => asAddress(panel.params) ?? []);
     }
   } catch {
     defaultLayout(api); // saved by a version that differs too much
   }
+  return [];
 }
 
 /**
  * The Groups and Panels: the saved Layout, or the default one; telling Views which are shown.
  * A Group but the last closes with its last Panel, unless `gui.keep_empty_groups` keeps it.
+ * What the Views of the Layout restored need of it as a whole, not only those shown, as a hidden
+ * Panel builds its View only once shown (`PanelView`), the Views are told of here, by kind.
  */
 export function Workbench() {
   const keepEmpty = useSetting("gui.keep_empty_groups") === true;
   const attached = useRef<{ dispose: () => void }[]>([]);
   const visits = useRef<Visits | null>(null);
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
+  const [restored, setRestored] = useState<readonly Address[] | null>(null);
+  useLayoutRestored(restored);
   const register = useDockRegistry();
   useEffect(
     () => () => {
@@ -158,7 +164,7 @@ export function Workbench() {
       keepShown(api, setShown),
       evenOutByDoubleClick(api),
     ];
-    restore(api);
+    setRestored(restore(api));
     visits.current = keepVisits(api); // from the Views restored
     attached.current.push(visits.current);
     register(api);

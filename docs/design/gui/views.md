@@ -86,10 +86,14 @@ While its right-click menu or a dialog has the focus, the View has not, so write
 The title a program sets (OSC 0 and 2) shows in the tooltip of its tab, below the name of the Terminal, which the tab keeps.
 Files dropped onto it, e.g. from the file manager, paste their paths, quoted where a shell needs it, from the `file://` URIs a drag carries, as the page has no paths of files otherwise; never a path with control characters, which pasted could end the paste and run what follows.
 Programs write only to the clipboard (OSC 52 `c`), not to the selection clipboard; the target of a link they mark shows while pointed at.
-An action that fails says so a while, as the page's notices do; a lost Terminal restores itself at most once a page.
+An action that fails says so a while, as the notices of the page do.
 In the Desktop, links open in the browser of the user, as other links of the page do; on Linux, a selection goes to the selection clipboard and a middle click pastes it, as xterm.js does there with Chromium.
 The menu's Paste reads the clipboard, which browsers ask the user for once, and the Desktop allows for the page of its Server; where it is refused, the menu says to use Ctrl+Shift+V.
-One lost restores itself at once if the saved Layout held its View as the page opened (`layout/restored.ts`), as opening the GUI restores the lost Terminals of its Layout and only those; opened otherwise, it offers Restore.
+Opening the GUI restores the lost Terminals of its saved Layout, and only those, once the Terminals are known, once a page, whether their Views were shown yet or not (`views/terminal/restoring.ts`, which `useLayoutRestored` in `views/index.ts` tells of the Views the Workbench restored); its View then shows it, as the Terminals say it is open again.
+The Core decides which are lost, as its restore observes first: the Terminals listed are as last observed, maybe a while ago, so the GUI asks to restore each of these listed open or lost, and the Core restores only those it finds lost, leaving those open as they are.
+One ended or closing stays so, so it is not asked for.
+The Terminals are asked for then only if the Layout holds a Terminal View.
+One lost otherwise, or again, offers Restore, and a Restore that failed as the GUI opened says so in a notice.
 
 ## Events
 

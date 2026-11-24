@@ -17,7 +17,6 @@ import { BarGroup, ViewBar, ViewPage } from "../../components/ViewBar";
 import { notify } from "../../notice";
 import { useColorScheme } from "../../theme";
 import type { ViewProps } from "../index";
-import { useRestoredWithLayout } from "../opening";
 import { closingText, killable } from "../terminals/status";
 import { type Asked, runningIn, TerminalDialog } from "../terminals/TerminalDialog";
 import { useTitle } from "../title";
@@ -63,9 +62,6 @@ function shownAgain(run: Run): Run {
     ? run
     : { attempt: run.attempt + 1, ended: null, gone: null, away: false };
 }
-
-/** The Terminals restored as the page opened, once each: one lost again offers Restore. */
-const AUTO_RESTORED = new Set<string>();
 
 /** A theme's value of a variable of `theme.css`, e.g. `--background`. */
 function themed(element: Element, name: string): string {
@@ -172,7 +168,6 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   const [codeFont, codeSize] = [useSetting("gui.code.font"), useSetting("gui.code.size")];
   const look = [useColorScheme(), codeFont, codeSize].join(" ");
   const [asked, setAsked] = useState<Asked | null>(null);
-  const restoredWithLayout = useRestoredWithLayout();
   const [menu, setMenu] = useState<{ x: number; y: number; groups: RowAction[][] } | null>(null);
   const anchor = useRef<HTMLSpanElement>(null);
   const hovered = useRef<string | null>(null); // the link under the mouse, for the menu
@@ -205,10 +200,7 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   function restore(terminalId: string) {
     actions.restore.mutate(terminalId, {
       onSuccess: () => setRun(shownAgain),
-      onError: (error) => {
-        setRun((was) => ({ ...was, gone: "lost" })); // Restore offered again
-        notify(`Could not restore it: ${error.message}`);
-      },
+      onError: (error) => notify(`Could not restore it: ${error.message}`), // offered still
     });
   }
 
@@ -224,14 +216,6 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   const closeEnded = useEffectEvent((terminalId: string) =>
     close(terminalId, { onClosed: closePanel }),
   );
-  // Lost: restored at once if the saved Layout held this View as the GUI opened, and only then.
-  const showGone = useEffectEvent((why: Gone) => {
-    setRun((was) => ({ ...was, gone: why }));
-    if (why === "lost" && id && restoredWithLayout && !AUTO_RESTORED.has(id)) {
-      AUTO_RESTORED.add(id);
-      restore(id);
-    }
-  });
 
   // The theme switched, or the font of code: as the page shows them, once it does, as the App
   // applies them in effects of its own, which run after those of its Views (`useTheme`, `useLook`).
@@ -331,7 +315,9 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
         shownEnded.current = true;
         setRun((was) => ({ ...was, ended: ending }));
       },
-      gone: showGone,
+      // Lost: restored by the GUI as it opened, if the saved Layout held it (`restoring.ts`),
+      // which the Terminals then tell; else it offers Restore.
+      gone: (why) => setRun((was) => ({ ...was, gone: why })),
       state: (next) => {
         streamState = next;
         setState(next);

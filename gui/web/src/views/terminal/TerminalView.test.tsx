@@ -9,7 +9,6 @@ import { info, json, renderWithQueries, secondsAgo, serve, setting } from "../..
 import { FakeStreamSocket } from "../../test/terminal";
 import { expectSettled, InPanel } from "../../test/view";
 import { forgetToken, takeTokenFromUrl } from "../../token";
-import { RestoredContext } from "../opening";
 import { droppedPaths, quoted, scrollbackFor, TerminalView } from "./TerminalView";
 
 type Answer = (request: Request) => Response | Promise<Response>;
@@ -364,24 +363,6 @@ describe("the Terminal View", () => {
     await waitFor(() => expect(xterm.written.at(-1)).toBe("$ "));
     await expectSettled();
     expect(FakeStreamSocket.opened).toHaveLength(2); // one stream, however often it is told
-  });
-
-  it("restores a lost Terminal at once if the saved Layout held its View", async () => {
-    const requests = serveTerminal();
-    renderWithQueries(
-      <RestoredContext value>
-        <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />
-      </RestoredContext>,
-    );
-    await connecting();
-    act(() => last().open());
-    act(() => {
-      last().json({ gone: "lost" });
-      last().drop(1000);
-    });
-    await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2)); // shown again
-    expect(requests.some((request) => request.url.endsWith(`/${ID}/restore`))).toBe(true);
-    expect(screen.queryByRole("button", { name: "Restore" })).toBeNull();
   });
 
   it("closes its Terminal from its bar, then shows it closing as the Core says, and Kill", async () => {

@@ -103,6 +103,7 @@ Only the Desktop passes them to the page; browsers close their tab.
 ## Building and keeping Views
 
 A Panel's View is built when its tab is first shown, so a restored tab never looked at costs nothing.
+What the Views of a restored Layout need of it as a whole, not only those shown, the Workbench leaves to the kinds, as it restores it: it gives the addresses of all its Views to `useLayoutRestored` (`views/index.ts`), which `layout/` knows no kind through ([views](views.md#terminal)).
 A Diff then asks for no files, and its tab keeps the title its Layout saved.
 From then on it stays drawn while hidden (dockview's `always` renderer, for all Panels).
 So it keeps its scroll positions, and showing it again lays nothing out anew, e.g. a Diff's lines.

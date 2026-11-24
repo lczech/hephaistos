@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KEYS } from "../api/queries";
 import { SearchField } from "../components/SearchField";
+import { noticeAtom } from "../notice";
 import { saveViews as save, saveGrid } from "../test/layout";
 import { daemon, info, json, renderWithQueries, serve, setting, status } from "../test/server";
 import { VIEWS, type ViewProps } from "../views";
@@ -380,6 +381,89 @@ describe("the Workbench", () => {
     await nextFrame();
     expect(tabs()).toEqual(["Status", "Diff: proj"]);
     expect(asked().filter((path) => /changes|diff/.test(path))).toEqual([]);
+  });
+
+  /** Saves a Layout of one Group holding a Terminal View of each of `ids`, the first shown. */
+  function saveTerminals(ids: string[]): void {
+    const panels = Object.fromEntries(
+      ids.map((id) => [
+        id,
+        { id, contentComponent: "view", title: id, params: { kind: "terminal", params: { id } } },
+      ]),
+    );
+    const leaf = { type: "leaf", data: { views: ids, activeView: ids[0], id: "1" }, size: 800 };
+    const grid = { root: { type: "branch", data: [leaf], size: 600 }, width: 800, height: 600 };
+    localStorage.setItem(
+      "hephaistos.layout",
+      JSON.stringify({ format: 2, dock: { grid: { ...grid, orientation: "HORIZONTAL" }, panels } }),
+    );
+  }
+
+  /** The Terminals asked to be restored, by ID. */
+  const restoresIn = (requests: Request[]) =>
+    requests.flatMap((request) => /\/api\/terminals\/(\w+)\/restore$/.exec(request.url)?.[1] ?? []);
+
+  it("restores the lost Terminals of the saved Layout, of tabs not shown too, once", async () => {
+    const terminalView = VIEWS.terminal;
+    VIEWS.terminal = Probe; // which needs no xterm.js
+    try {
+      const ids = ["t1", "t2", "t3", "t4", "t5"];
+      saveTerminals(ids);
+      // t4 is listed open, as last observed, but its tmux server went since; t5 ended; t6 is
+      // lost, but in no Panel.
+      const status = (id: string) => ({ t4: "open", t5: "ended" })[id] ?? "lost";
+      const listed = new Map(
+        [...ids, "t6"].map((id) => [id, { id, name: id, status: status(id) }]),
+      );
+      // The Core observes first: it finds t4 lost too, and restores those lost.
+      const restoring = (request: Request) => {
+        const id = new URL(request.url).pathname.split("/")[3] as string;
+        listed.set(id, { id, name: id, status: "open" });
+        return json(listed.get(id));
+      };
+      const requests = serve({
+        ...ROUTES,
+        "GET /api/terminals": () => json([...listed.values()]),
+        ...Object.fromEntries(
+          ["t1", "t2", "t3", "t4"].map((id) => [`POST /api/terminals/${id}/restore`, restoring]),
+        ),
+      });
+      const { client, unmount } = await renderWorkbench();
+      expect(tabs()).toEqual(ids);
+      const restored = () => restoresIn(requests);
+      await waitFor(() => expect(restored().sort()).toEqual(["t1", "t2", "t3", "t4"]));
+      // Lost again since: not restored again, as not as the GUI opened, nor by a Workbench
+      // built again.
+      for (const id of ids) listed.set(id, { id, name: id, status: "lost" });
+      await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
+      await nextFrame();
+      unmount();
+      await renderWorkbench();
+      expect(tabs()).toEqual(ids);
+      await nextFrame();
+      expect(restored()).toHaveLength(4);
+    } finally {
+      if (terminalView) VIEWS.terminal = terminalView;
+    }
+  });
+
+  it("says so when a Terminal of the saved Layout could not be restored as it opened", async () => {
+    const terminalView = VIEWS.terminal;
+    VIEWS.terminal = Probe;
+    try {
+      saveTerminals(["t1"]);
+      serve({
+        ...ROUTES,
+        "GET /api/terminals": () => json([{ id: "t1", name: "api", status: "lost" }]),
+        "POST /api/terminals/t1/restore": () => json({ error: "tmux is gone" }, 400),
+      });
+      await renderWorkbench();
+      await waitFor(() =>
+        expect(noticeAtom.get()).toBe("Could not restore terminal api: tmux is gone"),
+      );
+    } finally {
+      if (terminalView) VIEWS.terminal = terminalView;
+    }
   });
 
   it("starts anew from a Layout it cannot restore", async () => {

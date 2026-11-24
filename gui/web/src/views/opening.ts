@@ -28,14 +28,6 @@ export function useOpenView(): OpenView {
   return useContext(OpenViewContext);
 }
 
-/** Whether the View is the one the saved Layout held in its Panel as the page opened; given by
- * `layout/`. */
-export const RestoredContext = createContext(false);
-
-export function useRestoredWithLayout(): boolean {
-  return useContext(RestoredContext);
-}
-
 /** The Views shown, each Group's visible Panel's, by their keys (`viewKey`); given by `layout/`. */
 export const ShownContext = createContext<ReadonlySet<string>>(new Set());
 

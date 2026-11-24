@@ -4,10 +4,9 @@ import { Boundary } from "../components/Boundary";
 import { viewComponent } from "../views";
 import { type Address, asAddress, type Params } from "../views/address";
 import { KeyTargetContext, type NoteKeyTarget } from "../views/keys";
-import { type Opening, OpenViewContext, RestoredContext } from "../views/opening";
+import { type Opening, OpenViewContext } from "../views/opening";
 import { noteKeyTarget, noteTyped, openView, PREVIEW, shownCount } from "./dock";
 import styles from "./layout.module.css";
-import { restoredWithLayout } from "./restored";
 import { setTooltip } from "./tooltips";
 import { useSideButtons } from "./visits";
 
@@ -58,20 +57,18 @@ export function PanelView({ api, containerApi, params }: IDockviewPanelProps) {
       {address && View ? (
         <Boundary key={shownCount({ api })}>
           <OpenViewContext value={open}>
-            <RestoredContext value={restoredWithLayout(api.id, params)}>
-              <KeyTargetContext value={noteTarget}>
-                <View
-                  params={address.params}
-                  setParams={setParams}
-                  fragment={address.fragment ?? {}}
-                  setFragment={setFragment}
-                  endTyping={endTyping}
-                  setTitle={setTitle}
-                  setTooltip={setTabTooltip}
-                  close={() => api.close()}
-                />
-              </KeyTargetContext>
-            </RestoredContext>
+            <KeyTargetContext value={noteTarget}>
+              <View
+                params={address.params}
+                setParams={setParams}
+                fragment={address.fragment ?? {}}
+                setFragment={setFragment}
+                endTyping={endTyping}
+                setTitle={setTitle}
+                setTooltip={setTabTooltip}
+                close={() => api.close()}
+              />
+            </KeyTargetContext>
           </OpenViewContext>
         </Boundary>
       ) : (
