@@ -111,6 +111,53 @@ theme_light = "github-light"
 # And in dark mode, e.g. github-dark, dark-plus, one-dark-pro, solarized-dark.
 theme_dark = "github-dark"
 
+[gui.terminal]
+# How the Terminal View looks, as GNOME Terminal lets one set it.
+
+# The size of its text, in pixels. 0: as gui.code.size.
+size = 0
+# Its font: CSS font families, the first one found taking it. auto: as gui.code.font.
+font = "auto"
+# The weight of its text, from 1 to 1000, as in CSS: 400 is normal, 700 bold.
+font_weight = 400
+# And of bold text.
+font_weight_bold = 700
+# The height of a line, in sizes of the text, at least 1.
+line_height = 1.0
+# Pixels added between letters.
+letter_spacing = 0
+# The shape of the cursor: block, bar or underline.
+cursor = "block"
+# Whether the cursor blinks.
+cursor_blink = true
+# The 16 colours programs choose from, in light mode, #rrggbb apart by spaces: black, red,
+# green, yellow, blue, magenta, cyan and white, then each bright. These are those of GNOME
+# Terminal.
+palette_light = "#171421 #c01c28 #26a269 #a2734c #12488b #a347ba #2aa1b3 #d0cfcc #5e5c64 #f66151 #33da7a #e9ad0c #2a7bde #c061cb #33c7de #ffffff"
+# And in dark mode. auto: as palette_light.
+palette_dark = "auto"
+# The colour of text, #rrggbb, in light mode. auto: that of the GUI.
+foreground_light = "auto"
+# And in dark mode.
+foreground_dark = "auto"
+# The colour of the background, #rrggbb, in light mode. auto: that of the GUI.
+background_light = "auto"
+# And in dark mode.
+background_dark = "auto"
+# The colour of the cursor, #rrggbb, in light mode. auto: that of text.
+cursor_colour_light = "auto"
+# And in dark mode.
+cursor_colour_dark = "auto"
+# The colour of selected text, #rrggbb, in light mode, shown see-through. auto: a grey.
+selection_light = "auto"
+# And in dark mode.
+selection_dark = "auto"
+# Whether bold text in one of the first 8 colours of the palette shows in its bright one.
+bold_is_bright = false
+# The least contrast of text with its background, from 1 to 21, as WCAG counts it: colours
+# of text with less are made lighter or darker. 1: colours as they are; 4.5: WCAG AA.
+minimum_contrast = 1.0
+
 [gui.diff]
 # Bytes of a file's diff or version the Server sends; it refuses larger ones.
 max_bytes = 5_000_000

@@ -22,11 +22,12 @@ TOML, with one or two levels of sections, named by topic.
 `[gui]` holds what only the GUI uses; e.g. `[gui.diff]` holds the limits of its diffs, though the Server applies some of them.
 Every setting has a real value, never null.
 "Unset" behaviour gets a name (`time_format = "auto"`) or a natural number (0).
+So does a setting that takes the value of another unless set: `gui.terminal.font = "auto"` is `gui.code.font`, `gui.terminal.size = 0` is `gui.code.size`.
 A missing key leaves the setting to the layer below.
 
 ## Checking
 
-Settings are checked against typed sections (`Settings` in `config.py`), with limits.
+Settings are checked against typed sections (`Settings` in `config.py`), with limits: ranges for numbers, patterns for text, e.g. a colour `#rrggbb` (`Matches`).
 Unknown keys, wrong types and wrong values fail, naming the file or variable and the key.
 A broken config stops every command except `--help`, `--version`, `log`, `config` and `daemon`.
 Those run on the defaults, with a warning; `daemon run` does not start.

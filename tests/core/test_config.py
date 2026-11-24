@@ -102,6 +102,7 @@ def test_layers_override_key_by_key(tmp_path: Path) -> None:
         "gui.code.font": config.DEFAULT,
         "gui.code.theme_light": config.DEFAULT,
         "gui.code.theme_dark": config.DEFAULT,
+        **{key: config.DEFAULT for key in config.KEYS if key.startswith("gui.terminal.")},
         "gui.diff.max_bytes": config.DEFAULT,
         "gui.diff.context": config.DEFAULT,
         "gui.diff.large_lines": config.DEFAULT,
@@ -148,6 +149,34 @@ def test_files_for() -> None:
         ("[gui.code]\ntheme_dark = 3\n", "gui.code.theme_dark must be text, not 3"),
         ('[gui.code]\ntheme_dark = ""\n', 'gui.code.theme_dark must be text, not ""'),
         ("time_format = \n", "cannot read"),
+        ("[gui.terminal]\nsize = 5\n", "gui.terminal.size must be 0 or at least 6, not 5"),
+        ("[gui.terminal]\nfont_weight = 0\n", "font_weight must be at least 1, not 0"),
+        ("[gui.terminal]\nfont_weight_bold = 1001\n", "must be at most 1000, not 1001"),
+        ('[gui.terminal]\nfont_weight = "bold"\n', 'must be an integer, not "bold"'),
+        ("[gui.terminal]\nline_height = 0.9\n", "line_height must be at least 1, not 0.9"),
+        ("[gui.terminal]\nletter_spacing = -1\n", "letter_spacing must be at least 0, not -1"),
+        ("[gui.terminal]\nletter_spacing = 0.5\n", "letter_spacing must be an integer, not 0.5"),
+        ('[gui.terminal]\ncursor = "beam"\n', "cursor must be one of block, bar, underline"),
+        ("[gui.terminal]\nminimum_contrast = 0\n", "minimum_contrast must be at least 1, not 0"),
+        ("[gui.terminal]\nminimum_contrast = 22\n", "minimum_contrast must be at most 21"),
+        (
+            '[gui.terminal]\nforeground_dark = "#fff"\n',
+            'foreground_dark must be auto or a colour #rrggbb, not "#fff"',
+        ),
+        ('[gui.terminal]\nselection_light = "grey"\n', "selection_light must be auto or a"),
+        ('[gui.terminal]\nbackground_light = " #ffffff"\n', "background_light must be auto"),
+        (
+            '[gui.terminal]\npalette_light = "auto"\n',
+            'palette_light must be 16 colours #rrggbb apart by spaces, not "auto"',
+        ),
+        (
+            f'[gui.terminal]\npalette_dark = "{" ".join(["#000000"] * 15)}"\n',
+            "palette_dark must be auto or 16 colours #rrggbb apart by spaces",
+        ),
+        (
+            f'[gui.terminal]\npalette_dark = "{",".join(["#000000"] * 16)}"\n',
+            "palette_dark must be auto or 16 colours",
+        ),
     ],
 )
 def test_invalid_files(tmp_path: Path, text: str, message: str) -> None:
@@ -207,6 +236,25 @@ def test_boolean_in_file(tmp_path: Path) -> None:
     loaded = load(tmp_path, "laptop", {})
     assert loaded.settings.server.enabled is False
     assert config.setting_text(loaded.values["server.enabled"]) == "false"
+
+
+def test_terminal_look(tmp_path: Path) -> None:
+    palette = " ".join(f"#{n:02x}{n:02x}{n:02X}" for n in range(16))
+    (tmp_path / "config.toml").write_text(
+        f'[gui.terminal]\nsize = 15\nfont = "Iosevka"\npalette_dark = "{palette}"\n'
+        'background_dark = "#1E1E1E"\nline_height = 1\ncursor = "bar"\n'
+    )
+    env = {"HEPHAISTOS_GUI_TERMINAL_MINIMUM_CONTRAST": "4.5"}
+    look = load(tmp_path, "laptop", env).settings.gui.terminal
+    assert (look.size, look.font, look.palette_dark) == (15, "Iosevka", palette)
+    assert (look.background_dark, look.background_light) == ("#1E1E1E", "auto")
+    assert (look.line_height, look.cursor, look.minimum_contrast) == (1.0, "bar", 4.5)
+    # As the code and the GUI, until set; the palette of GNOME Terminal in both themes.
+    assert (DEFAULTS.gui.terminal.size, DEFAULTS.gui.terminal.font) == (0, "auto")
+    assert DEFAULTS.gui.terminal.palette_light.split()[:2] == ["#171421", "#c01c28"]
+    assert len(DEFAULTS.gui.terminal.palette_light.split()) == config.PALETTE_COLOURS
+    assert DEFAULTS.gui.terminal.palette_dark == "auto"
+    assert config.setting_type("gui.terminal.cursor") == "text"
 
 
 def test_zero_turns_off(tmp_path: Path) -> None:

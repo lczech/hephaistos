@@ -62,6 +62,14 @@ class Theme(StrEnum):
     DARK = "dark"
 
 
+class CursorShape(StrEnum):
+    """The shape of the cursor of a Terminal View, as xterm.js names it."""
+
+    BLOCK = "block"
+    BAR = "bar"
+    UNDERLINE = "underline"
+
+
 class ChassisSetting(StrEnum):
     """What kind of computer this is: systemd's chassis types, or `auto` to ask systemd."""
 
@@ -80,7 +88,7 @@ class ChassisSetting(StrEnum):
 
 @dataclass(frozen=True)
 class AtLeast:
-    """A setting's limit: at least this, or else 0 if `or_zero`, which turns something off."""
+    """A setting's limit: at least this, or else 0 if `or_zero`, for another behaviour, e.g. off."""
 
     value: float
     or_zero: bool = False
@@ -98,6 +106,23 @@ class Above:
     """A setting's limit: more than this."""
 
     value: float
+
+
+@dataclass(frozen=True)
+class Matches:
+    """A text setting's limit: all of it matches `pattern`, which `what` says in words."""
+
+    pattern: re.Pattern[str]
+    what: str
+
+
+_AUTO = "auto"  # of a text setting: the value of another, or one found, e.g. the look of the GUI
+_COLOUR = "#[0-9a-fA-F]{6}"  # as tmux takes it too, to give programs
+COLOUR = Matches(re.compile(f"{_AUTO}|{_COLOUR}"), f"{_AUTO} or a colour #rrggbb")
+PALETTE_COLOURS = 16  # those of a terminal: 8, then each bright
+_PALETTE = rf"{_COLOUR}(?: +{_COLOUR}){{{PALETTE_COLOURS - 1}}}"
+PALETTE = Matches(re.compile(_PALETTE), f"{PALETTE_COLOURS} colours #rrggbb apart by spaces")
+PALETTE_OR_AUTO = Matches(re.compile(f"{_AUTO}|{_PALETTE}"), f"{_AUTO} or {PALETTE.what}")
 
 
 @dataclass(frozen=True)
@@ -208,6 +233,32 @@ class Code:
 
 
 @dataclass(frozen=True)
+class TerminalLook:
+    """The section [gui.terminal]: how the Terminal View looks, as xterm.js takes it."""
+
+    size: Annotated[int, AtLeast(6, or_zero=True), AtMost(72)]
+    font: str
+    font_weight: Annotated[int, AtLeast(1), AtMost(1000)]  # as CSS and xterm.js take them
+    font_weight_bold: Annotated[int, AtLeast(1), AtMost(1000)]
+    line_height: Annotated[float, AtLeast(1)]  # xterm.js refuses less
+    letter_spacing: Annotated[int, AtLeast(0)]  # xterm.js rounds it to pixels
+    cursor: CursorShape
+    cursor_blink: bool
+    palette_light: Annotated[str, PALETTE]
+    palette_dark: Annotated[str, PALETTE_OR_AUTO]
+    foreground_light: Annotated[str, COLOUR]
+    foreground_dark: Annotated[str, COLOUR]
+    background_light: Annotated[str, COLOUR]
+    background_dark: Annotated[str, COLOUR]
+    cursor_colour_light: Annotated[str, COLOUR]
+    cursor_colour_dark: Annotated[str, COLOUR]
+    selection_light: Annotated[str, COLOUR]
+    selection_dark: Annotated[str, COLOUR]
+    bold_is_bright: bool
+    minimum_contrast: Annotated[float, AtLeast(1), AtMost(21)]  # as xterm.js clamps it
+
+
+@dataclass(frozen=True)
 class Gui:
     """The section [gui]."""
 
@@ -215,6 +266,7 @@ class Gui:
     keep_empty_groups: bool
     text: Text
     code: Code
+    terminal: TerminalLook
     diff: Diff
 
 
@@ -334,6 +386,7 @@ def _checked(leaf: _Leaf, value: object, where: str) -> object:
     if kind is str:
         if not isinstance(value, str) or not value:
             raise ConfigError(f"{where} must be text, not {_value_text(value)}")
+        _check_matches(leaf, value, where)
         return value
     number = isinstance(value, int | float) and not isinstance(value, bool)
     if kind is float and number:
@@ -343,6 +396,13 @@ def _checked(leaf: _Leaf, value: object, where: str) -> object:
         raise ConfigError(f"{where} must be {expected}, not {_value_text(value)}")
     _check_limits(leaf, value, where)
     return value
+
+
+def _check_matches(leaf: _Leaf, value: str, where: str) -> None:
+    """Raises ConfigError if a text does not match the patterns of the setting."""
+    for limit in leaf.limits:
+        if isinstance(limit, Matches) and not limit.pattern.fullmatch(value):
+            raise ConfigError(f"{where} must be {limit.what}, not {_value_text(value)}")
 
 
 def _check_limits(leaf: _Leaf, value: float, where: str) -> None:

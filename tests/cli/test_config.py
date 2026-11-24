@@ -59,6 +59,11 @@ def test_show(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ("gui.code.font", 'ui-monospace, "DejaVu Sans Mono", monospace', "default"),
         ("gui.code.theme_light", "github-light", "default"),
         ("gui.code.theme_dark", "github-dark", "default"),
+        *(
+            (key, config.setting_text(config.value_of(config.DEFAULTS, key)), "default")
+            for key in config.KEYS
+            if key.startswith("gui.terminal.")
+        ),
         ("gui.diff.max_bytes", "5000000", "default"),
         ("gui.diff.context", "3", "default"),
         ("gui.diff.large_lines", "2000", "default"),
