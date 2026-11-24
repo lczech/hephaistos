@@ -1,21 +1,24 @@
 import subprocess
 import sys
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 from hephaistos.core.db import raw
-from hephaistos.core.db.sessions import read_session
+from hephaistos.core.db.sessions import read_session, write_session
 from hephaistos.core.db.tables import Table
 from hephaistos.core.observers import terminals as observer
 from hephaistos.core.registry import machines
 from hephaistos.core.state import terminals
-from hephaistos.core.state.terminals import TerminalStatus
+from hephaistos.core.state.terminals import LostBecause, TerminalStatus
 from hephaistos.core.terminals.keeper import KeeperError, Session
 from hephaistos.core.terminals.tmux import ID_OPTION, TmuxKeeper
+from hephaistos.core.utils import scopes
 from hephaistos.core.utils.paths import Paths
+from hephaistos.core.utils.scopes import Scopes
 from hephaistos.daemon.watcher import worker
 from support import eventually
 
@@ -148,6 +151,66 @@ def test_one_that_cannot_be_adopted_leaves_the_others_observed(
     monkeypatch.undo()
     assert observe(set_up, keeper, boot).problems == ()
     assert list(stored(set_up)) == ["mine", "yours"]
+
+
+def keeper_asking(keeper: TmuxKeeper, detect: Callable[[], Scopes | None]) -> TmuxKeeper:
+    """A Keeper on the socket of `keeper`, which finds the systemd user manager by `detect`."""
+    return TmuxKeeper(
+        binary=keeper.binary,
+        socket=keeper.socket,
+        config_file=keeper.config_file,
+        history=keeper.history,
+        detect_scopes=detect,
+    )
+
+
+@pytest.mark.parametrize("how", ["closed by hand", "with its server"])
+def test_an_open_one_in_a_scope_stays_open_until_systemd_answers(  # noqa: PLR0913, PLR0917 - fixtures
+    set_up: Paths,
+    keeper: TmuxKeeper,
+    boot: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reaped: list[int],
+    how: str,
+) -> None:
+    """Its session ended, but what is left of it is unknown while systemd does not answer about
+    its scope, so its row stays as it was, open, never ended for want of an answer, saying why;
+    once systemd answers, it ended, or is lost, with what is left of it."""
+    keeper.create(uuid.uuid4(), "api", tmp_path, None, {})
+    observe(set_up, keeper, boot)
+    with write_session(set_up) as session:
+        session.conn.execute("UPDATE state_terminals SET scoped = 1")
+    before = stored(set_up)["api"]
+    # What is left in its scope; not a child of this process, which asks, and never counts.
+    started = "sleep 600 >/dev/null 2>&1 & echo $!"
+    left = int(subprocess.run(["sh", "-c", started], capture_output=True, check=True).stdout)
+    reaped.append(left)
+    if how == "closed by hand":
+        tmux(keeper, "kill-session", "-t", "=api")
+    else:
+        tmux(keeper, "kill-server")
+    result = observe(set_up, keeper_asking(keeper, lambda: None), boot)
+    assert (result.changes is not None, result.error) == (True, None)
+    unknown = "cannot tell what is left of terminal api, as the systemd user manager does not"
+    assert result.problems == (f"{unknown} answer here",)
+    assert stored(set_up)["api"] == before
+    # The manager answers: the scope holds the process left.
+    cgroups = tmp_path / "cgroups"
+    (cgroups / "scope").mkdir(parents=True)
+    (cgroups / "scope" / "cgroup.procs").write_text(f"{left}\n")
+    monkeypatch.setattr(scopes, "CGROUPS", cgroups)
+    systemctl = tmp_path / "systemctl"
+    systemctl.write_text("#!/bin/sh\necho /scope\n")  # the ControlGroup of any unit
+    systemctl.chmod(0o755)
+    manager = Scopes("systemd-run", {}, str(systemctl))
+    assert observe(set_up, keeper_asking(keeper, lambda: manager), boot).problems == ()
+    found = stored(set_up)["api"]
+    if how == "closed by hand":
+        assert (found.status, found.lost_because) == (TerminalStatus.ENDED, LostBecause.CLOSED)
+    else:
+        assert (found.status, found.lost_because) == (TerminalStatus.LOST, LostBecause.SERVER)
+    assert found.still_running == ("sleep",)
 
 
 def test_lost_when_the_server_dies(
