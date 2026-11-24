@@ -124,6 +124,7 @@ def test_the_audit_hook_refuses_what_reaches_the_real_files(
     (data / "kept").write_text("kept")
     (data / machine_key() / DATABASE_NAME).write_text("")
     (base / "outside").write_text("outside")
+    (data / "out").symlink_to(base / "outside")
     result = pytester.runpytest_subprocess("-p", "no:cacheprovider", TESTS / "audited.py")
     assert result.ret == pytest.ExitCode.OK, result.stdout.str()
     assert result.parseoutcomes()["passed"] > 1

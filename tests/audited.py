@@ -2,8 +2,8 @@
 
 There, the real places of hephaistos are temporary ones, which that test made: so what the hook
 would let through reaches no real file, and no test of the main run replaces what it keeps.
-`BASE` holds HEPHAISTOS_HOME (`home`), with the file `data/kept` and the database, the home
-directory (`user`) and `outside`, a file the hook spares.
+`BASE` holds HEPHAISTOS_HOME (`home`), with the file `data/kept`, the database and `data/out`, a
+symlink to `outside`, a file the hook spares; and the home directory (`user`).
 """
 
 import os
@@ -107,6 +107,10 @@ REFUSED: list[tuple[str, Path, str, Callable[[], object]]] = [
     ("os.chmod", DATA / "kept", "in a real folder", lambda: (DATA / "kept").chmod(0)),
     ("os.utime", DATA / "kept", "in a real folder", lambda: os.utime(DATA / "kept")),
     ("os.truncate", DATA / "kept", "in a real folder", lambda: os.truncate(DATA / "kept", 0)),
+    ("os.remove", DATA / "out", "in a real folder", (DATA / "out").unlink),
+    ("os.rename", DATA / "out", "in a real folder", lambda: (DATA / "out").rename(BASE / "moved")),
+    ("os.rename", BASE, "above the real files", lambda: BASE.rename(f"{BASE}-moved")),
+    ("shutil.rmtree", BASE, "above the real files", lambda: shutil.rmtree(BASE)),
     ("open", ENTRY, "a real file", lambda: ENTRY.write_text("")),
     ("open", DATABASE, "the real database", DATABASE.read_bytes),
     ("sqlite3.connect", DATABASE, "the real database", lambda: sqlite3.connect(DATABASE)),
@@ -115,6 +119,19 @@ REFUSED: list[tuple[str, Path, str, Callable[[], object]]] = [
         DATABASE,
         "the real database",
         lambda: sqlite3.connect(f"{DATABASE.as_uri()}?mode=ro", uri=True),
+    ),
+    (
+        "sqlite3.connect",
+        DATABASE,
+        "the real database",
+        lambda: sqlite3.connect(os.fsencode(DATABASE)),
+    ),
+    ("open", DATABASE, "the real database", lambda: os.open(os.fsencode(DATABASE), os.O_RDONLY)),
+    (
+        "sqlite3.connect",
+        DATA / "other.db",
+        "in a real folder",
+        lambda: sqlite3.connect(DATA / "other.db"),
     ),
 ]
 
@@ -143,13 +160,14 @@ def test_the_audit_hook_refuses_what_reaches_the_real_files(
 def test_the_audit_hook_lets_the_rest_through() -> None:
     """Reading the real files but the database, and writing anything beside them."""
     assert (DATA / "kept").read_text() == "kept"
-    assert sorted(path.name for path in DATA.iterdir()) == [DATABASE.parent.name, "kept"]
+    assert sorted(path.name for path in DATA.iterdir()) == [DATABASE.parent.name, "kept", "out"]
     beside = BASE / "beside"
     beside.mkdir()
     (beside / "data").mkdir()
     (beside / f"{ENTRY.name}.new").write_text("")
     (beside / DATABASE.name).write_text("")  # another database
     sqlite3.connect(beside / DATABASE.name).close()
+    sqlite3.connect(":memory:").close()
     (beside / "outside").write_text("")
     (beside / "outside").rename(beside / "moved")
     (beside / "link").symlink_to(DATA / "kept")

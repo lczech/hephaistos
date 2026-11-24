@@ -11,6 +11,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
+from typing import NamedTuple
 
 import pytest
 
@@ -138,35 +139,49 @@ class RealFilesError(Exception):
 
 #: Flags of `open` that write, or create.
 WRITES = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+
+
+class Named(NamedTuple):
+    """Where a path is in the arguments of an audit event, and its `dir_fd`, if any; `entry`
+    where the event changes the entry of that path in its folder, not only what it leads to."""
+
+    at: int
+    dir_fd: int | None
+    entry: bool = False
+
+
 #: The audit events that change a path, from https://docs.python.org/3/library/audit_events.html,
-#: with where in their arguments each such path is, and its `dir_fd`, if any. `open` writes only
-#: by its flags; `os.rename` is also that of `os.replace`, `os.remove` that of `os.unlink`.
-#: Those that copy or move (`shutil.copyfile`, `shutil.move`) open, rename or remove, each an
-#: event below; `os.mkfifo` and `os.mknod` raise none.
-CHANGES: Mapping[str, tuple[tuple[int, int | None], ...]] = MappingProxyType(
+#: with where in their arguments each such path is. `open` writes only by its flags;
+#: `os.rename` is also that of `os.replace`, `os.remove` that of `os.unlink`. Those that copy or
+#: move (`shutil.copyfile`, `shutil.move`) open, rename or remove, each an event below;
+#: `os.mkfifo` and `os.mknod` raise none.
+CHANGES: Mapping[str, tuple[Named, ...]] = MappingProxyType(
     {
-        "os.mkdir": ((0, 2),),
-        "os.remove": ((0, 1),),
-        "os.rmdir": ((0, 1),),
-        "os.rename": ((0, 2), (1, 3)),
-        "os.link": ((0, 2), (1, 3)),  # a link to a real file would let it be written elsewhere
-        "os.symlink": ((1, 2),),  # one to a real path is resolved where written through
-        "os.chmod": ((0, 2),),
-        "os.chown": ((0, 3),),
-        "os.utime": ((0, 3),),
-        "os.truncate": ((0, None),),
-        "os.chflags": ((0, None),),
-        "os.setxattr": ((0, None),),
-        "os.removexattr": ((0, None),),
-        "shutil.rmtree": ((0, 1),),
+        "os.mkdir": (Named(0, 2),),
+        "os.remove": (Named(0, 1, entry=True),),
+        "os.rmdir": (Named(0, 1, entry=True),),
+        "os.rename": (Named(0, 2, entry=True), Named(1, 3, entry=True)),
+        # A link to a real file would let it be written elsewhere.
+        "os.link": (Named(0, 2), Named(1, 3, entry=True)),
+        # One to a real path is resolved where written through.
+        "os.symlink": (Named(1, 2, entry=True),),
+        "os.chmod": (Named(0, 2),),
+        "os.chown": (Named(0, 3),),
+        "os.utime": (Named(0, 3),),
+        "os.truncate": (Named(0, None),),
+        "os.chflags": (Named(0, None),),
+        "os.setxattr": (Named(0, None),),
+        "os.removexattr": (Named(0, None),),
+        "shutil.rmtree": (Named(0, 1, entry=True),),
     }
 )
 
 WATCHED = frozenset({"open", "sqlite3.connect", *CHANGES})
 
 
-def _where(path: object, dir_fd: object = None) -> str | None:
-    """The real path `path` names, relative to `dir_fd` if given; None where unknown.
+def _where(path: object, dir_fd: object = None, *, entry: bool = False) -> str | None:
+    """The real path `path` names, relative to `dir_fd` if given; None where unknown. As an
+    `entry`, that of the entry itself in its real folder: a symlink, not what it leads to.
 
     A file descriptor names what was opened before, so checked then. A `dir_fd` is resolved
     where `/proc` shows it, on Linux: e.g. `shutil.rmtree` removes in a folder by one, after its
@@ -181,27 +196,64 @@ def _where(path: object, dir_fd: object = None) -> str | None:
         except OSError:
             return None
     try:
+        if entry and name.name not in ("", ".", ".."):
+            return str(Path(os.path.realpath(name.parent)) / name.name)
         return os.path.realpath(name)
     except OSError:  # relative, in a current directory that is gone
         return None
 
 
+#: What `sqlite3.connect` opens in no file.
+IN_MEMORY = frozenset({"", ":memory:"})
+
+
 def _database(name: object) -> str | None:
-    """The path that `sqlite3.connect` opens: also that of a `file:` URI."""
+    """The path that `sqlite3.connect` opens, also as bytes, or as a `file:` URI; None for a
+    database in memory."""
+    if isinstance(name, bytes):
+        name = os.fsdecode(name)
     if isinstance(name, str) and name.startswith("file:"):
-        return _where(urllib.parse.unquote(urllib.parse.urlsplit(name).path))
-    return _where(name)
+        name = urllib.parse.unquote(urllib.parse.urlsplit(name).path)
+    return None if name in IN_MEMORY else _where(name)
 
 
-def _written(path: str | None, places: Places) -> str | None:
-    """What `path` is of `places`, which no test writes, e.g. `a real file`; None if neither."""
+def _written(path: str | None, places: Places, *, entry: bool = False) -> str | None:
+    """What `path` is of `places`, which no test writes, e.g. `a real file`; None if neither.
+    As an `entry`, also a folder above them, which moving or removing would take along."""
     if path is None:
         return None
     if path in places.files or path in places.databases:
         return "a real file"
     if any(path == folder or _inside(path, folder) for folder in places.folders):
         return "in a real folder"
+    if entry and any(
+        _inside(place, path) for place in (*places.folders, *places.files, *places.databases)
+    ):
+        return "above the real files"
     return None
+
+
+def _opened(path: object, flags: object, places: Places, writes: int) -> tuple[str, str] | None:
+    """What `open` reaches of `places`: by `writes`, flags that write, else the database."""
+    if isinstance(flags, int) and flags & writes:
+        found = _where(path)
+        return None if (what := _written(found, places)) is None else (str(found), what)
+    # A cheap test first, as most events are opens to read.
+    if (
+        isinstance(path, str | bytes)
+        and os.fsdecode(path).endswith(DATABASE_NAME)
+        and (found := _where(path)) in places.databases
+    ):
+        return str(found), "the real database"
+    return None
+
+
+def _connected(name: object, places: Places) -> tuple[str, str] | None:
+    """What `sqlite3.connect` reaches of `places`: any database in a real folder."""
+    found = _database(name)
+    if found in places.databases:
+        return str(found), "the real database"
+    return None if (what := _written(found, places)) is None else (str(found), what)
 
 
 def _refusal(
@@ -209,7 +261,7 @@ def _refusal(
     args: tuple[object, ...],
     places: Places,
     *,
-    changes: Mapping[str, tuple[tuple[int, int | None], ...]] = CHANGES,
+    changes: Mapping[str, tuple[Named, ...]] = CHANGES,
     writes: int = WRITES,
 ) -> tuple[str, str] | None:
     """The path that the audit event `event` of WATCHED reaches of `places`, and what it is
@@ -218,25 +270,16 @@ def _refusal(
     By the rules as this module defines them, which a test that rebinds their names leaves so.
     """
     if event == "open":
-        path, _, flags = args
-        if isinstance(flags, int) and flags & writes:
-            found = _where(path)
-            return None if (what := _written(found, places)) is None else (str(found), what)
-        # A cheap test first, as most events are opens to read.
-        if (
-            isinstance(path, str)
-            and path.endswith(DATABASE_NAME)
-            and (found := _where(path)) in places.databases
-        ):
-            return str(found), "the real database"
-        return None
+        return _opened(args[0], args[2], places, writes)
     if event == "sqlite3.connect":
-        found = _database(args[0])
-        return (str(found), "the real database") if found in places.databases else None
-    for at, dir_fd in changes[event]:
-        found = _where(args[at], None if dir_fd is None else args[dir_fd])
-        if (what := _written(found, places)) is not None:
-            return str(found), what
+        return _connected(args[0], places)
+    for named in changes[event]:
+        dir_fd = None if named.dir_fd is None else args[named.dir_fd]
+        # The entry first, then where it leads: removing a symlink to a real file is refused too.
+        for as_entry in (True, False) if named.entry else (False,):
+            found = _where(args[named.at], dir_fd, entry=as_entry)
+            if (what := _written(found, places, entry=as_entry)) is not None:
+                return str(found), what
     return None
 
 
@@ -244,8 +287,9 @@ def _guard(places: Places) -> Callable[[], list[str]]:
     """Adds the audit hook that keeps the tests from `places`; returns what takes the refusals
     it recorded since last asked.
 
-    The hook refuses, raising RealFilesError, what changes the real files of hephaistos, and any
-    open of the real database (`_refusal`). It holds `places`, its rules and what it refused, so
+    The hook refuses, raising RealFilesError, what changes the real files of hephaistos or a
+    folder above them, any open of the real database, and any SQLite database in a real folder
+    (`_refusal`). It holds `places`, its rules and what it refused, so
     that no test changes them by a name of this module. An audit hook (`sys.addaudithook`), which
     no test can remove, called in every thread for every event: so it returns at once for those
     it does not watch. Not in subprocesses, which the checks of conftest.py look at by their
