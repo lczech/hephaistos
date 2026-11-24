@@ -211,7 +211,7 @@ Decided with the user after step 9, each step by an agent, reviewed by another:
 
 Decided with the user on 2026-11-24, after trying the Desktop (paste, Ctrl+R and the look work; dropping from Nautilus gives no paths):
 - [ ] 16 The Terminal View, as tried: no chevron in the Terminals View; the focus in the terminal once its tab opens or is clicked, by the event of dockview for the active Panel; the right-click menu where clicked; the bar only while it has a button.
-- [ ] 17 The Core: restoring refused while processes are left; the deadline of the first screen by the history; one Terminal that cannot be observed keeps its row, the others go on (its scope, its adoption, its directory, the Clones failing); the message of a CLI without the systemd user manager; `cursor_blink` false; `config show` in the order key, source, value; `HEPHAISTOS_*` variables of ours not shown as unknown; possessives in `config.py`.
+- [x] 17 The Core: restoring refused while processes are left; the deadline of the first screen by the history; one Terminal that cannot be observed keeps its row, the others go on (its scope, its adoption, its directory, the Clones failing); the message of a CLI without the systemd user manager; `cursor_blink` false; `config show` in the order key, source, value; `HEPHAISTOS_*` variables of ours not shown as unknown; possessives in `config.py`.
   Also whether an ending is known, in the API from the Core (`ending_known`), not worked out again by the GUI (decided with the user: the GUI shows, the Core decides).
 - [ ] 18 The live connection wakes the check of closing Terminals when it finds the Terminals changed.
 - [ ] 19 The stream: the heartbeat and silence of the live connection, shared, and a deadline to connect.
