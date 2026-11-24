@@ -30,3 +30,7 @@ Each is checked against the source again before its change, as the files may hav
 - Click and pydantic: a re-prompt loop in `cli/tty.py` is `typer.prompt(type=click.IntRange(1, n))`; the merge of `$defs` in `daemon/server/app.py` is `TypeAdapter.json_schemas`; options parsed in the body of `cli/files.py` and `cli/log.py` take `typer.Option(parser=…)`; the pager in `cli/tty.py` is partly `click.echo_via_pager`.
 - dockview `adjacentGroupInDirection` against our geometry in `layout/beside.ts`; the centre point may differ in uneven layouts, so check its tests first.
 - Small ones: `Date.now()` for elapsed time in `gui/desktop/src/connecting.ts` (a monotonic clock is the rule); the own store of `layout/tooltips.ts` against `createAtom` of `@tanstack/react-store`, as `notice.ts` uses; `listText` in `text.ts` against `Intl.ListFormat`, unless it must match the CLI.
+
+## Coverage
+
+Agreed 2026-11-25 as an idea for later: coverage.py with branches, reported in CI without a minimum to pass, to show the code no test runs.
