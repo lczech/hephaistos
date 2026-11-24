@@ -432,7 +432,8 @@ def terminal_restore(
 ) -> TerminalJson:
     """Starts a lost Terminal again, as attaching from the CLI does; one open or ended stays.
 
-    At the size of the View about to show it. Refused for one ended whose screen went.
+    At the size of the View about to show it. Refused for one ended whose screen went, and for
+    one lost while processes of it are left, e.g. one that ignored SIGHUP.
     """
     try:
         restored = terminal_actions.restore(paths, terminal_id, size=_size(body))

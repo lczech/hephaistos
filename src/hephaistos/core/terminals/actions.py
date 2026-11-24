@@ -302,6 +302,21 @@ def attach(  # noqa: PLR0913 - all but the first two keyword-only
     return found, _attach_command(keeper, found, tty)
 
 
+class StillRunningError(HephaistosError):
+    """A lost Terminal is not restored while processes of it are left, e.g. one that ignored SIGHUP.
+
+    With systemd, its new shell would end at once, as a second scope of the same name is refused;
+    without, what is left of it would count as of the new one.
+    """
+
+    def __init__(self, name: str, left: Sequence[str]) -> None:
+        """Creates the error, naming the Terminal, and the programs left of it."""
+        super().__init__(
+            f"{state.still_running_text(left)} in terminal {escaped(name)};"
+            " kill it first, or open a new terminal"
+        )
+
+
 def restore(
     paths: Paths,
     terminal: str | uuid.UUID,
@@ -314,7 +329,8 @@ def restore(
 
     Refused for one ended whose session is gone too, e.g. after a reboot, as nothing of it is
     left to show. `environment` and `size` are those of the process about to show it, as for
-    `create`; one open or ended stays as it is.
+    `create`; one open or ended stays as it is. One lost with processes left, in the same boot,
+    is refused with StillRunningError, naming them.
     """
     keeper = keeper or TmuxKeeper.from_settings(paths)
     _observed(paths, keeper)
@@ -331,6 +347,8 @@ def restore(
     if found.status is TerminalStatus.CLOSING:
         raise HephaistosError(_closing_text(found))
     if found.status is TerminalStatus.LOST:
+        if found.boot_id == observer.boot_id() and (left := observer.left_of(keeper, found)):
+            raise StillRunningError(found.name, left)
         _restore(paths, keeper, found, environment, size)
         _observed(paths, keeper)
         with read_session(paths) as session:

@@ -76,7 +76,7 @@ Bold text keeps its colour unless `gui.terminal.bold_is_bright` says so, as in G
 It gives tmux the colours of its text and background, for programs that ask, and again when they change.
 It connects again as the live connection does, after 1, 2, 4 … 30 s, and at once when the page is shown or gains focus, e.g. after a suspend, or the network comes back (`focusManager` and `onlineManager` of TanStack Query); output comes whether it has focus or not.
 It connects at once too as the user types or clicks in it while it waits; the keys typed meanwhile are lost.
-It says why a Restore or close failed.
+It says why a Restore or close failed, in the words of the Core: "Could not restore it: make is still running in terminal api; kill it first, or open a new terminal".
 While it connects, it says so; an ended one says how, and Ctrl+D closes it and its Panel, as `terminal attach` exits then; a lost one offers Restore, then shows it; a closed one, or one ended with its last screen gone, says so, its Panel staying.
 It follows the Terminals the GUI knows (`useTerminals`): once they say its Terminal is open again while it shows nothing, e.g. restored as the GUI opened, or from the Terminals View, the CLI or another GUI, it shows it again by a new stream, as after its own Restore, and by one only, however it learns of it.
 Open again means open in another session than the one that went, as a restore starts a new one: one that started at another time (`started_at`) than the Terminals said as its stream went, or first after; as its stream goes, they may still say open in the session that went, not having followed yet, or never say otherwise, if restored before they did.

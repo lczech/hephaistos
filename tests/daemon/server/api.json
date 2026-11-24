@@ -6078,7 +6078,7 @@
       },
       "/api/terminals/{terminal_id}/restore": {
         "post": {
-          "description": "Starts a lost Terminal again, as attaching from the CLI does; one open or ended stays.\n\nAt the size of the View about to show it. Refused for one ended whose screen went.",
+          "description": "Starts a lost Terminal again, as attaching from the CLI does; one open or ended stays.\n\nAt the size of the View about to show it. Refused for one ended whose screen went, and for\none lost while processes of it are left, e.g. one that ignored SIGHUP.",
           "operationId": "terminal_restore_api_terminals__terminal_id__restore_post",
           "parameters": [
             {

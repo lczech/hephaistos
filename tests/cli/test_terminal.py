@@ -367,6 +367,28 @@ def test_attach_becomes_tmux(
     ]  # fmt: skip
 
 
+def test_attach_refuses_a_lost_one_with_a_program_left(
+    keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: list[int]
+) -> None:
+    """Its new shell would end at once with systemd, as its old scope runs on."""
+    stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
+    ok("create", "-n", "api", "-d", str(tmp_path), "--detached", "--", "python3", "-c", stubborn)
+
+    def running() -> int | None:
+        found = keeper.session("api")
+        return found.pid if found.program == "python3" else None
+
+    pid = eventually(running)
+    assert pid is not None
+    reaped.append(pid)
+    subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
+    becomes = Exec(monkeypatch)
+    assert failed("attach", "api") == (
+        "python3 is still running in terminal api; kill it first, or open a new terminal"
+    )
+    assert becomes.commands == []
+
+
 def test_create_attaches_unless_detached(
     keeper: TmuxKeeper, proj: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

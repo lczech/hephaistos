@@ -186,6 +186,7 @@ def test_a_command_longer_than_the_kernel_takes_is_refused(
     ("error", "status"),
     [
         (HephaistosError("refused"), 400),
+        (terminal_actions.StillRunningError("api", ["make"]), 400),
         (NameTakenError("taken"), 400),
         (NoSuchSessionError("missing"), 400),
         (KeeperError("failed"), 503),

@@ -1289,6 +1289,36 @@ def test_what_a_lost_one_left_shows_and_is_killed_with_it(
     assert not alive(found.pid)
 
 
+@pytest.mark.parametrize("scoped", [False, True], ids=["by its variable", "by its scope"])
+def test_restoring_a_lost_one_with_a_program_left_is_refused(
+    set_up: Paths,
+    request: pytest.FixtureRequest,
+    proj: Path,
+    reaped: list[int],
+    scoped: bool,  # noqa: FBT001
+) -> None:
+    """While a program that ignored SIGHUP as its server ended runs on: with systemd, a second
+    scope of the same name is refused, so the new shell would end at once; the row stays lost."""
+    keeper: TmuxKeeper = request.getfixturevalue("systemd_keeper" if scoped else "keeper")
+    found = stubborn(set_up, keeper, proj, reaped)
+    assert found.scoped is scoped
+    lose_all(keeper, set_up)
+    lost = stored(set_up)["stub"]
+    refused = "^python3 is still running in terminal stub; kill it first, or open a new terminal$"
+    with pytest.raises(actions.StillRunningError, match=refused):
+        actions.restore(set_up, "stub", keeper=keeper)
+    with pytest.raises(actions.StillRunningError, match=refused):
+        actions.attach(set_up, "stub", keeper=keeper)
+    assert stored(set_up)["stub"] == lost
+    assert keeper.sessions() == []
+    assert found.pid is not None
+    os.kill(found.pid, signal.SIGKILL)
+    pid = found.pid
+    eventually(lambda: not alive(pid))
+    restored = actions.restore(set_up, "stub", keeper=keeper, environment={"SHELL": "/bin/sh"})
+    assert restored.status is TerminalStatus.OPEN
+
+
 def test_closing_a_lost_one_with_a_program_left_keeps_it_closing(
     set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: list[int]
 ) -> None:

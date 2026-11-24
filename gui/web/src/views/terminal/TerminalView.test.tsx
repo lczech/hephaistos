@@ -36,6 +36,10 @@ const xterm = vi.hoisted(() => ({
   disposed: false,
 }));
 
+/** What the Core says as it refuses a Restore. */
+const STILL_RUNNING =
+  "make is still running in terminal api; kill it first, or open a new terminal";
+
 /** Options that refuse an undefined value, or a theme holding one: xterm.js would take it as the
  * value of the option. */
 function refusingUndefined(): Record<string, unknown> {
@@ -173,7 +177,7 @@ function serveTerminal({
     [`POST /api/terminals/${ID}/close`]: () => new Response(null, { status: 204 }),
     [`POST /api/terminals/${ID}/kill`]: () => new Response(null, { status: 204 }),
     [`POST /api/terminals/${ID}/restore`]: () =>
-      refusing ? json({ error: "tmux is gone" }, 400) : json(terminal),
+      refusing ? json({ error: STILL_RUNNING }, 400) : json(terminal),
     ...answers,
   });
 }
@@ -398,7 +402,7 @@ describe("the Terminal View", () => {
     act(() => {
       screen.getByRole("button", { name: "Restore" }).click();
     });
-    await waitFor(() => expect(noticeAtom.get()).toBe("Could not restore it: tmux is gone"));
+    await waitFor(() => expect(noticeAtom.get()).toBe(`Could not restore it: ${STILL_RUNNING}`));
     expect(await screen.findByRole("button", { name: "Restore" })).toBeInTheDocument(); // again
     expect(FakeStreamSocket.opened).toHaveLength(1);
   });
