@@ -88,6 +88,7 @@ Its bar closes its Terminal, as a row of the Terminals View does, asking where t
 It shows only while it holds a button, so that no empty row stands above the terminal otherwise: Kill while programs of its Terminal are left (`still_running`), else Close while its Terminal is open.
 One closing has no screen, which went with its session: the View says what the Core says, "closing…", then "python3 is still running", its bar offering Kill then, and once nothing of it is left, its Panel closes.
 One lost, or ended with its last screen gone, with programs of it left, says what is left too ("This terminal is lost: …; python3 is still running."), and one that closed by itself that it ended ("This terminal ended, its session closed; make is still running."), its bar offering Kill.
+The focus goes into it as its Panel opens, or becomes active or shown, e.g. as its tab is clicked ([layout](layout.md#building-and-keeping-views)), so that keys typed then go to the program.
 Every key goes to the program, Ctrl+W, Ctrl+F and Alt+← and Alt+→ included, but Ctrl+Shift+W, which closes the Panel, Ctrl+Shift+C, which copies the selection, and Ctrl+Shift+V, which pastes, as the browser itself pastes.
 In the Desktop, the keys its window keeps do not reach it either, while Ctrl+R, F5 and Ctrl+Q do ([keys](interaction.md#keys)).
 A double click selects a word, a triple click a line, and Shift selects also where a program takes the mouse, e.g. htop, as xterm.js does.

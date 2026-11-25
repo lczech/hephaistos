@@ -33,6 +33,9 @@ export interface ViewProps {
   setTitle: (title: string) => void; // if not just the kind's name
   setTooltip?: (text: string | undefined) => void; // below the title in its tab's tooltip
   close?: () => void; // closes what holds it, e.g. once the stream of its Terminal says it closed
+  // How to focus it, e.g. where it takes keys, once what holds it becomes active or shown;
+  // `undefined` once that is gone. Unless given, the focus stays where it is.
+  focusWith?: (focus: (() => void) | undefined) => void;
 }
 
 type View = ComponentType<ViewProps>;

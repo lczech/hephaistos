@@ -113,6 +113,9 @@ Views are drawn over their Groups, not in them, so where an element sits says no
 Each is drawn in an overlay of dockview (`.dv-render-overlay`), whose `transform`, `will-change` and `contain` make it the containing block of what is fixed in it: an element of a View is placed within the View, not fixed to the page, so what lies at a point of the page, e.g. a menu where clicked, is drawn over the page, as React Aria draws its popovers ([interaction](interaction.md#controls)).
 Those of tabs not shown yet lie below the others, past the window, until dockview places them: the box of the Groups clips them (`overflow: clip`, `App.module.css`), and cannot be scrolled, so that `scrollIntoView` or focus in a View never moves the tabs and bars out of sight.
 Shortcuts act on dockview's active Panel or Group, reaching into a View through its Panel's context.
+As a Panel opens, or becomes active or shown, e.g. as its tab is clicked, the focus goes into its View, where the View says (`focusWith` of its props), e.g. into xterm.js; a View that says nothing keeps the focus where it is.
+dockview moves no focus there: it still hides the View for a frame as it says the Panel became active, and a click on a tab focuses the tab after that, so `layout/focusing.ts` tries once a frame, a few frames at most, until the focus is in the View, and stops once the Panel is no longer active.
+It leaves the focus in a dialog or a menu, and on a tab that keys made active, where dockview keeps it, as tabs of WAI-ARIA do.
 The mouse's side buttons act on the Group our tab, View or placeholder belongs to.
 A lint rule (`gui/lint/dock-elements.grit`) rejects reading dockview's elements.
 

@@ -226,7 +226,13 @@ function focused(terminal: Terminal): boolean {
  * Panel, e.g. by Ctrl+D in an ended one, which the stream of the Core takes as attached from the
  * CLI.
  */
-export function TerminalView({ params, setTitle, setTooltip, close: closePanel }: ViewProps) {
+export function TerminalView({
+  params,
+  setTitle,
+  setTooltip,
+  close: closePanel,
+  focusWith,
+}: ViewProps) {
   const id = typeof params.id === "string" ? params.id : undefined;
   const listed = useTerminals().data;
   const terminal = listed?.find((each) => each.id === id);
@@ -248,6 +254,11 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
   );
   const hovered = useRef<string | null>(null); // the link under the mouse, for the menu
   const showTitle = useEffectEvent((title: string) => setTooltip?.(title || undefined));
+  // The focus goes into xterm.js as its Panel becomes active or shown (`useFocusing` of
+  // `layout/`, a workaround kept), so that keys typed then go to its program.
+  const focusBy = useEffectEvent((terminal: Terminal | undefined) =>
+    focusWith?.(terminal && (() => terminal.focus())),
+  );
 
   /** Closes its Terminal, or with `force` kills it, or what is left of it; its stream then says
    * what became of it. With `onRunning`, only at its prompt: if the Core finds a program in it,
@@ -427,7 +438,9 @@ export function TerminalView({ params, setTitle, setTooltip, close: closePanel }
     shown.current = { terminal, restyle };
     const resizing = new ResizeObserver(refit);
     resizing.observe(element);
+    focusBy(terminal);
     return () => {
+      focusBy(undefined);
       titled.dispose();
       showTitle("");
       shown.current = null;
