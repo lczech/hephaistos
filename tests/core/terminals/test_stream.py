@@ -7,6 +7,7 @@ import fcntl
 import os
 import pty
 import re
+import shlex
 import signal
 import struct
 import subprocess
@@ -888,10 +889,21 @@ def test_another_pane_ending_leaves_the_stream_on(keeper: TmuxKeeper, tmp_path: 
     session = new(keeper, tmp_path, ["sleep", "600"])
     shown_pane = tmux(keeper, "display-message", "-p", "-t", session.key, "#{pane_pid}")
 
+    # The process of the pane execs a shell, then the program, and reads as of no test while it
+    # does (its environment is empty): so the program says it started, after its last exec.
+    started = tmp_path / "started"
+    command = program(tmp_path / "split.py", """
+        import pathlib, sys, time
+        pathlib.Path(sys.argv[1]).touch()
+        time.sleep(600)
+    """)  # fmt: skip
+    split = ["split-window", "-t", session.key, "-P", "-F", "#{pane_pid}"]
+
     async def scenario() -> tuple[list[Event], list[Event]]:
         async with keeper.stream(session, SIZE) as stream:
-            split = ["split-window", "-t", session.key, "-P", "-F", "#{pane_pid}", "sleep 600"]
-            signal_own(int(tmux(keeper, *split)), signal.SIGTERM)
+            pid = int(tmux(keeper, *split, shlex.join([*command, str(started)])))
+            eventually(started.exists)
+            signal_own(pid, signal.SIGTERM)
             others = await for_a_while(stream, 2.5)  # tmux checks once a second
             signal_own(int(shown_pane), signal.SIGTERM)
             return others, await collect(stream, lambda found: isinstance(found[-1], Ended))
