@@ -220,7 +220,11 @@ def test_errors_of_the_keeper_are_faults_of_this_machine_but_taken_or_missing(
 def test_close_or_kill_a_terminal(client: TestClient, tmp_path: Path, how: str) -> None:
     terminal = created(client, tmp_path, command=["sleep", "600"])
     path = f"/api/terminals/{terminal['id']}"
-    assert client.post(f"{path}/{how}").status_code == 204
+    answer = client.post(f"{path}/{how}")
+    if how == "close":
+        assert (answer.status_code, answer.json()) == (200, {"became": "closed"})
+    else:
+        assert answer.status_code == 204
     assert client.get(path).status_code == 404
     assert client.post(f"{path}/{how}").status_code == 404
 
@@ -234,7 +238,7 @@ def test_kill_a_lost_terminal_keeps_it_lost(
     path = f"/api/terminals/{terminal['id']}"
     assert client.post(f"{path}/kill").status_code == 204
     assert client.get(path).json()["status"] == "lost"  # to be restored
-    assert client.post(f"{path}/close").status_code == 204
+    assert client.post(f"{path}/close").json() == {"became": "closed"}
     assert client.get(path).status_code == 404
 
 
@@ -258,7 +262,8 @@ def test_a_terminal_whose_program_ignores_sighup_is_closing(
         found = eventually(pid)
         assert found is not None
         reaped.append(found)
-        assert client.post(f"/api/terminals/{terminal['id']}/close").status_code == 204
+        answer = client.post(f"/api/terminals/{terminal['id']}/close")
+        assert (answer.status_code, answer.json()) == (200, {"became": "closing"})
         closing = client.get(f"/api/terminals/{terminal['id']}").json()
         assert (closing["status"], closing["still_running"]) == ("closing", [])
         assert closing["closed_at"] is not None
@@ -304,14 +309,18 @@ def test_close_only_at_its_prompt(
         409,
         {"error": "sleep is running in api", "checkout": None},
     )
-    assert client.post(f"{path}/close", json={"only_at_prompt": False}).status_code == 204
+    assert client.post(f"{path}/close", json={"only_at_prompt": False}).json() == {
+        "became": "closed"
+    }
     assert client.get(path).status_code == 404
 
 
 def test_close_only_at_its_prompt_closes_a_shell_there(client: TestClient, tmp_path: Path) -> None:
     shell = created(client, tmp_path)
     path = f"/api/terminals/{shell['id']}"
-    assert client.post(f"{path}/close", json={"only_at_prompt": True}).status_code == 204
+    assert client.post(f"{path}/close", json={"only_at_prompt": True}).json() == {
+        "became": "closed"
+    }
     assert client.get(path).status_code == 404
 
 
@@ -565,7 +574,7 @@ def test_a_stream_says_when_the_program_ends_and_when_the_terminal_closes(
         socket.send_bytes(b"\r")
         ended = json.loads(until(socket, "ended")[-1])
         assert ended["ended"]["status"] == 3
-        assert client.post(f"/api/terminals/{terminal['id']}/close").status_code == 204
+        assert client.post(f"/api/terminals/{terminal['id']}/close").json() == {"became": "closed"}
         assert json.loads(until(socket, "gone")[-1]) == {"gone": "closed"}
 
 
@@ -579,6 +588,97 @@ def test_a_stream_closes_an_ended_terminal_on_ctrl_d_then_says_it_is_closed(
         socket.send_bytes(b"\x04")
         assert json.loads(until(socket, "gone")[-1]) == {"gone": "closed"}
     assert client.get(f"/api/terminals/{terminal['id']}").status_code == 404
+
+
+def test_a_close_over_the_stream_closes_a_shell_at_its_prompt(
+    client: TestClient, paths: Paths, tmp_path: Path
+) -> None:
+    terminal = created(client, tmp_path)
+    with connect(client, terminal["id"]) as socket:
+        opened(socket, paths)
+        until(socket, "screen")
+        socket.send_json({"close": {"only_at_prompt": True}})
+        assert json.loads(until(socket, "gone")[-1]) == {"gone": "closed"}
+        with pytest.raises(WebSocketDisconnect) as closed:
+            received(socket)
+        assert closed.value.code == 1000
+    assert client.get(f"/api/terminals/{terminal['id']}").status_code == 404
+
+
+def test_a_close_over_the_stream_refused_shows_the_terminal_again(
+    client: TestClient, paths: Paths, keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    """As a program runs: the stream starts again, in the size and colours the client gave last;
+    then a close without `only_at_prompt` closes it."""
+    terminal = created(client, tmp_path, name="api")
+    with connect(client, terminal["id"]) as socket:
+        opened(socket, paths)
+        until(socket, "screen")
+        socket.send_json({"colours": {"foreground": "#102030", "background": "#405060"}})
+        socket.send_json({"resize": {"columns": 90, "rows": 20}})
+        socket.send_bytes(b"sleep 600\r")
+        eventually(lambda: keeper.listing().sessions[0].running == "sleep")
+        socket.send_json({"close": {"only_at_prompt": True}})
+        messages = until(socket, "screen")
+        assert json.loads(messages[-2]) == {
+            "refused": {"message": "sleep is running in api", "running": True}
+        }
+        screen = json.loads(messages[-1])["screen"]
+        assert (screen["columns"], screen["rows"]) == (90, 20)
+        assert keeper.session("api").attached == 1
+        if keeper.version is not None and keeper.version < tmux_stream.REPORTS:
+            styled = ["show-options", "-p", "-t", "=api:", "window-style"]
+            assert eventually(lambda: "#102030" in tmux(keeper, *styled) or None)
+        socket.send_json({"close": {"only_at_prompt": False}})
+        assert json.loads(until(socket, "gone")[-1]) == {"gone": "closed"}
+    assert client.get(f"/api/terminals/{terminal['id']}").status_code == 404
+
+
+def test_a_close_over_the_stream_only_detaches_while_another_client_shows_it(
+    client: TestClient, paths: Paths, keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    """Another GUI, by a stream of its own, or `terminal attach`: the Terminal stays for it, also
+    with a program running; the last to close closes it."""
+    terminal = created(client, tmp_path, name="api", command=["sleep", "600"])
+    with connect(client, terminal["id"]) as first, connect(client, terminal["id"]) as second:
+        opened(first, paths)
+        until(first, "screen")
+        opened(second, paths)
+        until(second, "screen")
+        first.send_json({"close": {"only_at_prompt": True}})
+        assert json.loads(until(first, "detached")[-1]) == {"detached": True}
+        with pytest.raises(WebSocketDisconnect) as closed:
+            received(first)
+        assert closed.value.code == 1000
+        assert keeper.session("api").attached == 1
+        second.send_json({"close": {"only_at_prompt": True}})
+        refused = json.loads(until(second, "refused")[-1])
+        assert refused == {"refused": {"message": "sleep is running in api", "running": True}}
+        second.send_json({"close": {"only_at_prompt": False}})
+        assert json.loads(until(second, "gone")[-1]) == {"gone": "closed"}
+    assert client.get(f"/api/terminals/{terminal['id']}").status_code == 404
+
+
+def test_a_close_only_while_detached_leaves_one_a_client_shows(
+    client: TestClient, paths: Paths, keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    """As a Terminal View that is not connected closes its Panel: left to the client that shows
+    it, before what runs counts; closed as asked once none does."""
+    terminal = created(client, tmp_path, name="api", command=["sleep", "600"])
+    path = f"/api/terminals/{terminal['id']}"
+    asked = {"only_at_prompt": True, "only_detached": True}
+    with connect(client, terminal["id"]) as socket:
+        opened(socket, paths)
+        until(socket, "screen")
+        answer = client.post(f"{path}/close", json=asked)
+        assert (answer.status_code, answer.json()) == (200, {"became": "attached"})
+        assert keeper.session("api").attached == 1
+    eventually(lambda: keeper.session("api").attached == 0 or None)
+    answer = client.post(f"{path}/close", json=asked)
+    assert (answer.status_code, answer.json()["error"]) == (409, "sleep is running in api")
+    answer = client.post(f"{path}/close", json={"only_detached": True})
+    assert (answer.status_code, answer.json()) == (200, {"became": "closed"})
+    assert client.get(path).status_code == 404
 
 
 def test_a_stream_ends_once_its_shell_exits(
@@ -1083,6 +1183,8 @@ def test_a_close_reason_is_cut_between_characters() -> None:
         '{"resize": {"columns": 80}}',
         '{"colours": {"foreground": "#d0d0d0 ", "background": "#000000"}}',
         '{"colours": {"foreground": "red", "background": "#000000"}}',
+        '{"close": {"only_at_prompt": 1}}',
+        '{"close": {}}',
         '{"unknown": 1}',
         "{}",
         "[1]",
@@ -1096,7 +1198,7 @@ def test_a_message_of_the_client_that_is_wrong_is_passed_over(
     flow = streams.Flow(stream)
     flow.sent(10)
     with caplog.at_level(logging.INFO):
-        streams._take(text, stream, flow)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        assert streams._read(text) is None  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     assert (flow.pending, stream.given) == (10, [])
     assert caplog.messages[0].startswith("passed over a message")
 
@@ -1110,6 +1212,9 @@ def test_a_message_of_the_client_acts_by_its_first_key_and_ignores_others() -> N
         '{"resize": {"columns": 2, "rows": 1000, "extra": 1}}',
         '{"colours": {"foreground": "#D0d0d0", "background": "#000000"}}',
     ):
-        streams._take(text, stream, flow)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        read = streams._read(text)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        assert read is not None
+        assert "close" not in read
+        streams._take(read, stream, flow)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     assert flow.pending == 7
     assert stream.given == [("resize", 2, 1000), ("colours", "#D0d0d0", "#000000")]

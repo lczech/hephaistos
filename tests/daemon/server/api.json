@@ -746,6 +746,20 @@
           "title": "CloneRef",
           "type": "object"
         },
+        "CloseJson": {
+          "description": "How to close the Terminal: with `only_at_prompt`, only while its shell is at its prompt.",
+          "properties": {
+            "only_at_prompt": {
+              "title": "Only At Prompt",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "only_at_prompt"
+          ],
+          "title": "CloseJson",
+          "type": "object"
+        },
         "CodeJson": {
           "description": "Where the code of hephaistos is.",
           "properties": {
@@ -2533,6 +2547,25 @@
           ],
           "type": "string"
         },
+        "RefusalJson": {
+          "description": "Why a close was refused, e.g. \"vim is running in api\", and whether as a program runs.",
+          "properties": {
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "running": {
+              "title": "Running",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "running"
+          ],
+          "title": "RefusalJson",
+          "type": "object"
+        },
         "RepositoryJson": {
           "description": "A Repository with its main remotes and Clones.",
           "properties": {
@@ -2951,6 +2984,19 @@
           "title": "StreamAckJson",
           "type": "object"
         },
+        "StreamCloseJson": {
+          "description": "From the client: close the Terminal, as its Panel closes; this client detaches first.",
+          "properties": {
+            "close": {
+              "$ref": "#/components/schemas/CloseJson"
+            }
+          },
+          "required": [
+            "close"
+          ],
+          "title": "StreamCloseJson",
+          "type": "object"
+        },
         "StreamColoursJson": {
           "description": "From the client: its colours, at the start and once its theme changes.",
           "properties": {
@@ -2962,6 +3008,21 @@
             "colours"
           ],
           "title": "StreamColoursJson",
+          "type": "object"
+        },
+        "StreamDetachedJson": {
+          "description": "A close asked only detached the client, as another shows the Terminal; the connection closes.\n\nThe Terminal stays for that client, and closes as the last client goes.",
+          "properties": {
+            "detached": {
+              "const": true,
+              "title": "Detached",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "detached"
+          ],
+          "title": "StreamDetachedJson",
           "type": "object"
         },
         "StreamDroppedJson": {
@@ -3039,6 +3100,19 @@
             "rows"
           ],
           "title": "StreamOpenJson",
+          "type": "object"
+        },
+        "StreamRefusedJson": {
+          "description": "A close asked was refused, e.g. as a program runs; the Terminal shows again.\n\nA Screen follows, as for a new connection, unless the Terminal went meanwhile.",
+          "properties": {
+            "refused": {
+              "$ref": "#/components/schemas/RefusalJson"
+            }
+          },
+          "required": [
+            "refused"
+          ],
+          "title": "StreamRefusedJson",
           "type": "object"
         },
         "StreamResizeJson": {
@@ -3216,14 +3290,37 @@
           "type": "object"
         },
         "TerminalCloseJson": {
-          "description": "How to close a Terminal: `only_at_prompt`, refused with 409 if a program runs in it.",
+          "description": "How to close a Terminal: `only_at_prompt`, refused with 409 if a program runs in it.\n\nWith `only_detached`, one that a client shows is left as it is, for that client.",
           "properties": {
             "only_at_prompt": {
               "title": "Only At Prompt",
               "type": "boolean"
+            },
+            "only_detached": {
+              "title": "Only Detached",
+              "type": "boolean"
             }
           },
           "title": "TerminalCloseJson",
+          "type": "object"
+        },
+        "TerminalClosedJson": {
+          "description": "What became of a Terminal asked to close.\n\n`closed`, nothing of it left; `closing`, while processes of it are left; or, asked\n`only_detached`, `attached`: left as it is, as a client shows it.",
+          "properties": {
+            "became": {
+              "enum": [
+                "closed",
+                "closing",
+                "attached"
+              ],
+              "title": "Became",
+              "type": "string"
+            }
+          },
+          "required": [
+            "became"
+          ],
+          "title": "TerminalClosedJson",
           "type": "object"
         },
         "TerminalCreateJson": {
@@ -6035,7 +6132,7 @@
       },
       "/api/terminals/{terminal_id}/close": {
         "post": {
-          "description": "Closes a Terminal, as `terminal close` does: its processes get SIGHUP.\n\nWith `only_at_prompt`, one open whose shell is not at its prompt as it is about to close,\ne.g. running vim, or a command Terminal, is refused with 409, naming the program. One whose\nprocesses ignore SIGHUP is closing, until none is left, which the Daemon looks for each second.",
+          "description": "Closes a Terminal, as `terminal close` does: its processes get SIGHUP.\n\nWith `only_at_prompt`, one open whose shell is not at its prompt as it is about to close,\ne.g. running vim, or a command Terminal, is refused with 409, naming the program. With\n`only_detached`, one that a client shows, e.g. `terminal attach` or a Terminal View, as\nlisted right before it closes, is left as it is (`attached`), before what runs counts: for a\nTerminal View that is not connected, which leaves it to that client. One whose processes\nignore SIGHUP is `closing`, until none is left, which the Daemon looks for each second.",
           "operationId": "terminal_close_api_terminals__terminal_id__close_post",
           "parameters": [
             {
@@ -6067,7 +6164,14 @@
             }
           },
           "responses": {
-            "204": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/TerminalClosedJson"
+                  }
+                }
+              },
               "description": "Successful Response"
             },
             "default": {

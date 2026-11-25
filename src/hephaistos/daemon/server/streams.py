@@ -2,11 +2,17 @@
 
 Between its terminal emulator and the Keeper.
 The client sends the token and its size first, as a live connection sends the token; then keys
-as binary messages, and sizes, acknowledgements and colours as JSON. The Server sends output as
-binary messages; a Screen as JSON with its size, history limit and length, then its bytes in
-binary messages of at most `SCREEN_PART`; and new sizes, output dropped, the end of the
-program, and why nothing shows, as JSON; and, while it sends nothing else, a heartbeat, as a
-live connection does, so that the client finds a connection that stalls.
+as binary messages, and sizes, acknowledgements, colours and a close as JSON. The Server sends
+output as binary messages; a Screen as JSON with its size, history limit and length, then its
+bytes in binary messages of at most `SCREEN_PART`; and new sizes, output dropped, the end of the
+program, why nothing shows, and what became of a close, as JSON; and, while it sends nothing
+else, a heartbeat, as a live connection does, so that the client finds a connection that stalls.
+
+A close goes over the stream, so that the Server detaches its own client first: the Core then
+closes the Terminal only where no other client shows it, e.g. `terminal attach`, and with
+`only_at_prompt` only at its prompt, as it finds it right before ending its session. Refused,
+the Server shows the Terminal again on the same connection, with the size and colours the
+client gave last.
 
 Flow control, as the guide of xterm.js has it: the Server takes events from the stream only
 while the client has acknowledged enough of the bytes sent. Meanwhile the stream holds what
@@ -26,18 +32,20 @@ from typing import Annotated, Any, Literal, TypedDict
 import anyio
 from fastapi import WebSocket, WebSocketDisconnect
 from pydantic import Discriminator, Field, Tag, TypeAdapter, ValidationError
-from starlette.types import Message as AsgiMessage
 
 from hephaistos.core.db.sessions import read_session
 from hephaistos.core.observers import terminals as observer
 from hephaistos.core.state import terminals
-from hephaistos.core.state.terminals import LostBecause, TerminalStatus
+from hephaistos.core.state.terminals import LostBecause, NoSuchTerminalError, TerminalStatus
+from hephaistos.core.terminals import actions
 from hephaistos.core.terminals.keeper import (
+    AttachedElsewhereError,
     Dropped,
     Ended,
     Event,
     NoSuchSessionError,
     Output,
+    ProgramRunningError,
     Resized,
     Screen,
     Session,
@@ -139,6 +147,18 @@ class StreamColoursJson(TypedDict):
     colours: ColoursJson
 
 
+class CloseJson(TypedDict):
+    """How to close the Terminal: with `only_at_prompt`, only while its shell is at its prompt."""
+
+    only_at_prompt: Annotated[bool, Field(strict=True)]
+
+
+class StreamCloseJson(TypedDict):
+    """From the client: close the Terminal, as its Panel closes; this client detaches first."""
+
+    close: CloseJson
+
+
 class ScreenJson(SizeJson):
     """The size of a Screen, and the lines its Terminal keeps above it at most, its own limit."""
 
@@ -196,12 +216,39 @@ class StreamGoneJson(TypedDict):
     gone: Gone
 
 
+class StreamDetachedJson(TypedDict):
+    """A close asked only detached the client, as another shows the Terminal; the connection closes.
+
+    The Terminal stays for that client, and closes as the last client goes.
+    """
+
+    detached: Literal[True]
+
+
+class RefusalJson(TypedDict):
+    """Why a close was refused, e.g. "vim is running in api", and whether as a program runs."""
+
+    message: str
+    running: bool
+
+
+class StreamRefusedJson(TypedDict):
+    """A close asked was refused, e.g. as a program runs; the Terminal shows again.
+
+    A Screen follows, as for a new connection, unless the Terminal went meanwhile.
+    """
+
+    refused: RefusalJson
+
+
 type Message = (
     StreamScreenJson
     | StreamResizedJson
     | StreamDroppedJson
     | StreamEndedJson
     | StreamGoneJson
+    | StreamDetachedJson
+    | StreamRefusedJson
     | HeartbeatJson
 )
 
@@ -211,17 +258,20 @@ MESSAGES = (
     StreamResizeJson,
     StreamAckJson,
     StreamColoursJson,
+    StreamCloseJson,
     StreamScreenJson,
     StreamResizedJson,
     StreamDroppedJson,
     StreamEndedJson,
     StreamGoneJson,
+    StreamDetachedJson,
+    StreamRefusedJson,
     HeartbeatJson,
 )
 
 #: The keys that tell the messages of the client after the first apart, the first found winning;
 #: other keys beside mean nothing.
-_KINDS = ("ack", "resize", "colours")
+_KINDS = ("ack", "resize", "colours", "close")
 
 
 def _kind(message: object) -> str | None:
@@ -231,12 +281,14 @@ def _kind(message: object) -> str | None:
     return next((kind for kind in _KINDS if kind in message), None)
 
 
-type Received = StreamAckJson | StreamResizeJson | StreamColoursJson
+type Taken = StreamAckJson | StreamResizeJson | StreamColoursJson  # what a stream takes
+type Received = Taken | StreamCloseJson
 _RECEIVED: TypeAdapter[Received] = TypeAdapter(
     Annotated[
         Annotated[StreamAckJson, Tag("ack")]
         | Annotated[StreamResizeJson, Tag("resize")]
-        | Annotated[StreamColoursJson, Tag("colours")],
+        | Annotated[StreamColoursJson, Tag("colours")]
+        | Annotated[StreamCloseJson, Tag("close")],
         Discriminator(_kind),
     ]
 )
@@ -308,6 +360,18 @@ class Sender:
                         self._sent = time.monotonic()
 
 
+class Given:
+    """What a client gave last that a stream starts with: its size, and its colours, if any.
+
+    So that a stream started again on the same connection, as a close was refused, has them.
+    """
+
+    def __init__(self, size: tuple[int, int]) -> None:
+        """The size of its first message, and no colours yet."""
+        self.size = size
+        self.colours: StreamColoursJson | None = None
+
+
 class Streams:
     """The streams of Terminals, each admitted as a live connection is."""
 
@@ -366,36 +430,83 @@ class Streams:
         token: str,
     ) -> None:
         keeper = TmuxKeeper.from_settings(self._paths)
+        given = Given(size)
         found = await asyncio.to_thread(_find, self._paths, keeper, terminal_id)
-        if isinstance(found, Session):
-            stream = keeper.stream(found, size)
-            shown, left = await self._pump(websocket, sender, stream, token)
+        while isinstance(found, Session):
+            stream = keeper.stream(found, given.size)
+            shown, left, asked = await self._pump(websocket, sender, stream, token, given)
+            if asked is not None:
+                answer = await asyncio.to_thread(self._close, keeper, terminal_id, asked)
+                if isinstance(answer, str):
+                    found = answer
+                    break
+                with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+                    await sender.text(answer)
+                if "detached" in answer:
+                    with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+                        await websocket.close()
+                    return
+                found = await asyncio.to_thread(_find, self._paths, keeper, terminal_id)
+                continue  # refused: shown again, if still there
             if left:
                 return
             found = await asyncio.to_thread(_find, self._paths, keeper, terminal_id)
             if isinstance(found, Session) and not shown:  # there, but it cannot be shown
                 raise HephaistosError("tmux could not show the terminal; see the log")
-        with contextlib.suppress(WebSocketDisconnect, RuntimeError):  # the client left first
             if isinstance(found, Session):
-                await websocket.close(AGAIN, "the stream ended; connect again")
-            else:
-                await sender.text(StreamGoneJson(gone=found))
-                await websocket.close()
+                with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+                    await websocket.close(AGAIN, "the stream ended; connect again")
+                return
+        with contextlib.suppress(WebSocketDisconnect, RuntimeError):  # the client left first
+            await sender.text(StreamGoneJson(gone=found))
+            await websocket.close()
+
+    def _close(
+        self, keeper: TmuxKeeper, terminal_id: uuid.UUID, asked: CloseJson
+    ) -> StreamDetachedJson | StreamRefusedJson | Gone:
+        """Closes a Terminal as its client asked, once that detached: what became of it.
+
+        Why it shows nothing now, as for a stream of it (`closed`, or `closing` while processes
+        of it are left); else detached, as another client shows it, or refused, saying why.
+        """
+        try:
+            closed = actions.close(
+                self._paths,
+                terminal_id,
+                only_at_prompt=asked["only_at_prompt"],
+                only_detached=True,
+                keeper=keeper,
+            )
+        except AttachedElsewhereError:
+            return StreamDetachedJson(detached=True)
+        except NoSuchTerminalError:
+            return "closed"  # closed meanwhile: as asked
+        except ProgramRunningError as error:
+            return StreamRefusedJson(refused=RefusalJson(message=str(error), running=True))
+        except HephaistosError as error:  # e.g. the systemd user manager not answering
+            log.info("terminal stream of %s: close refused: %s", terminal_id, error)
+            return StreamRefusedJson(refused=RefusalJson(message=str(error), running=False))
+        return "closed" if closed.closing is None else "closing"
 
     async def _pump(
-        self, websocket: WebSocket, sender: Sender, stream: TmuxStream, token: str
-    ) -> tuple[bool, bool]:
+        self, websocket: WebSocket, sender: Sender, stream: TmuxStream, token: str, given: Given
+    ) -> tuple[bool, bool, CloseJson | None]:
         """Starts a stream, then passes on events and what the client sends, until either ends.
 
-        Whether it started, and whether the client left, or was closed, rather than the events
-        ended, or the session was gone as it started. It receives and checks the token from the
+        Whether it started; whether the client left, or was closed, or asked to close the
+        Terminal, rather than the events ended, or the session was gone as it started; and the
+        close it asked for, once the stream is closed. It receives and checks the token from the
         start, so that a client that leaves while the stream starts, or a renewed token, ends
-        that too; what the client sends meanwhile waits for it (`Inbox`). A failure to start
-        other than the session gone, e.g. tmux not answering, raises KeeperError.
+        that too; what the client sends meanwhile waits for it (`Inbox`), after the colours it
+        gave before, to a stream before. A failure to start other than the session gone, e.g.
+        tmux not answering, raises KeeperError.
         """
         inbox = Inbox()
+        if given.colours is not None:
+            await inbox.put(given.colours)
         shown = False
         left = True
+        asked: CloseJson | None = None
         failure: HephaistosError | None = None
         # From before it starts, so that `stop` waits for its client, also once cancelled.
         self._open = {each for each in self._open if not each.detached}
@@ -424,14 +535,18 @@ class Streams:
                     left = left and not events
                 group.cancel_scope.cancel()
 
+            async def receive() -> None:
+                nonlocal asked
+                asked = await _receive(websocket, inbox, given)
+
             group.start_soon(partial(until_done, events=True), show())
-            group.start_soon(partial(until_done, events=False), _receive(websocket, inbox))
+            group.start_soon(partial(until_done, events=False), receive())
             group.start_soon(partial(until_done, events=False), self._while_token(websocket, token))
         await stream.close()  # what its context began, cancelled with the others
         self._open.discard(stream)  # closed: not when cancelled, so `stop` waits for it
-        if failure is not None:
+        if failure is not None and asked is None:
             raise failure
-        return shown, left
+        return shown, left, asked
 
     async def _while_token(self, websocket: WebSocket, token: str) -> None:
         """Returns once the token was renewed, after closing the connection, as live ones are.
@@ -551,16 +666,19 @@ async def _send_events(sender: Sender, stream: Stream, flow: Flow) -> None:
                 await sender.text(StreamEndedJson(ended=ended))
 
 
+type Item = bytes | Taken  # keys, or a message read
+
+
 class Inbox:
     """What a client sends, held while its stream starts, then passed to it in order."""
 
     def __init__(self) -> None:
         """Nothing held, and no stream yet."""
-        self._held: list[AsgiMessage] = []
+        self._held: list[Item] = []
         self._to: tuple[Stream, Flow] | None = None
         self._started = asyncio.Event()
 
-    async def put(self, message: AsgiMessage) -> None:
+    async def put(self, message: Item) -> None:
         """Passes a message to the stream once started; till then, holds up to `EARLY`.
 
         Past them, it waits for the stream: so does what receives them.
@@ -581,34 +699,51 @@ class Inbox:
         self._started.set()
 
 
-async def _receive(websocket: WebSocket, inbox: Inbox) -> None:
-    """Passes what the client sends to the stream, through `inbox`, until it leaves."""
+async def _receive(websocket: WebSocket, inbox: Inbox, given: Given) -> CloseJson | None:
+    """Passes what the client sends to the stream, through `inbox`, until it leaves.
+
+    Or until it asks to close the Terminal: returns that close. It notes in `given` what a stream
+    starts with.
+    """
     while True:
         message = await websocket.receive()
         if message["type"] == "websocket.disconnect":
-            return
-        await inbox.put(message)
+            return None
+        if (data := message.get("bytes")) is not None:
+            await inbox.put(data)
+        elif (text := message.get("text")) is not None and (read := _read(text)) is not None:
+            if "close" in read:
+                return read["close"]
+            if "resize" in read:
+                given.size = (read["resize"]["columns"], read["resize"]["rows"])
+            elif "colours" in read:
+                given.colours = read
+            await inbox.put(read)
 
 
-async def _pass(message: AsgiMessage, stream: Stream, flow: Flow) -> None:
+async def _pass(message: Item, stream: Stream, flow: Flow) -> None:
     """Acts on a message of the client: keys, or JSON."""
-    if (data := message.get("bytes")) is not None:
-        await stream.keys(data)  # waits while tmux is behind, so the client does too
-    elif (text := message.get("text")) is not None:
-        _take(text, stream, flow)
+    if isinstance(message, bytes):
+        await stream.keys(message)  # waits while tmux is behind, so the client does too
+    else:
+        _take(message, stream, flow)
 
 
-def _take(text: str, stream: Stream, flow: Flow) -> None:
-    """Acts on a JSON message of the client; one it cannot read is logged and passed over."""
+def _read(text: str) -> Received | None:
+    """A JSON message of the client; one it cannot read is logged, and None."""
     try:
-        message = _RECEIVED.validate_json(text)
+        return _RECEIVED.validate_json(text)
     except ValidationError as error:
         log.info(
             "passed over a message of a terminal stream: %s: %r",
             _problems(error),
             text[: logs.QUOTED],
         )
-        return
+        return None
+
+
+def _take(message: Taken, stream: Stream, flow: Flow) -> None:
+    """Acts on a JSON message of the client."""
     if "ack" in message:
         flow.acknowledged(message["ack"])
     elif "resize" in message:

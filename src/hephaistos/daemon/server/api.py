@@ -52,6 +52,7 @@ from hephaistos.core.serialize import (
 from hephaistos.core.state import terminals, worktrees
 from hephaistos.core.state.terminals import TerminalState
 from hephaistos.core.terminals import actions as terminal_actions
+from hephaistos.core.terminals.keeper import AttachedElsewhereError
 from hephaistos.core.utils import (
     changes,
     commit_graph,
@@ -323,9 +324,23 @@ class TerminalSizeJson(TypedDict, total=False):
 
 
 class TerminalCloseJson(TypedDict, total=False):
-    """How to close a Terminal: `only_at_prompt`, refused with 409 if a program runs in it."""
+    """How to close a Terminal: `only_at_prompt`, refused with 409 if a program runs in it.
+
+    With `only_detached`, one that a client shows is left as it is, for that client.
+    """
 
     only_at_prompt: bool
+    only_detached: bool
+
+
+class TerminalClosedJson(TypedDict):
+    """What became of a Terminal asked to close.
+
+    `closed`, nothing of it left; `closing`, while processes of it are left; or, asked
+    `only_detached`, `attached`: left as it is, as a client shows it.
+    """
+
+    became: Literal["closed", "closing", "attached"]
 
 
 def _size(body: TerminalCreateJson | TerminalSizeJson | None) -> tuple[int, int] | None:
@@ -371,23 +386,32 @@ def terminal_rename(
         raise _not_found("terminal", terminal_id) from None
 
 
-@router.post("/terminals/{terminal_id}/close", status_code=204)
+@router.post("/terminals/{terminal_id}/close")
 def terminal_close(
     paths: PathsOf, request: Request, terminal_id: uuid.UUID, body: TerminalCloseJson | None = None
-) -> None:
+) -> TerminalClosedJson:
     """Closes a Terminal, as `terminal close` does: its processes get SIGHUP.
 
     With `only_at_prompt`, one open whose shell is not at its prompt as it is about to close,
-    e.g. running vim, or a command Terminal, is refused with 409, naming the program. One whose
-    processes ignore SIGHUP is closing, until none is left, which the Daemon looks for each second.
+    e.g. running vim, or a command Terminal, is refused with 409, naming the program. With
+    `only_detached`, one that a client shows, e.g. `terminal attach` or a Terminal View, as
+    listed right before it closes, is left as it is (`attached`), before what runs counts: for a
+    Terminal View that is not connected, which leaves it to that client. One whose processes
+    ignore SIGHUP is `closing`, until none is left, which the Daemon looks for each second.
     """
-    _closed(
-        paths,
-        request,
-        terminal_id,
-        force=False,
-        only_at_prompt=(body or {}).get("only_at_prompt", False),
-    )
+    body = body or {}
+    try:
+        closed = _closed(
+            paths,
+            request,
+            terminal_id,
+            force=False,
+            only_at_prompt=body.get("only_at_prompt", False),
+            only_detached=body.get("only_detached", False),
+        )
+    except AttachedElsewhereError:
+        return TerminalClosedJson(became="attached")
+    return TerminalClosedJson(became="closed" if closed.closing is None else "closing")
 
 
 @router.post("/terminals/{terminal_id}/kill", status_code=204)
@@ -399,14 +423,15 @@ def terminal_kill(paths: PathsOf, request: Request, terminal_id: uuid.UUID) -> N
     _closed(paths, request, terminal_id, force=True)
 
 
-def _closed(
+def _closed(  # noqa: PLR0913 - all but the first three keyword-only
     paths: Paths,
     request: Request,
     terminal_id: uuid.UUID,
     *,
     force: bool,
     only_at_prompt: bool = False,
-) -> None:
+    only_detached: bool = False,
+) -> terminal_actions.Closed:
     """Closes a Terminal; one left closing, the Daemon looks at each second until it is gone.
 
     One killed with processes left that could not be killed is refused with what the CLI says.
@@ -414,7 +439,11 @@ def _closed(
     closing = cast("Callable[[], None] | None", request.app.state.closing)
     try:
         closed = terminal_actions.close(
-            paths, terminal_id, force=force, only_at_prompt=only_at_prompt
+            paths,
+            terminal_id,
+            force=force,
+            only_at_prompt=only_at_prompt,
+            only_detached=only_detached,
         )
     except terminals.NoSuchTerminalError:
         raise _not_found("terminal", terminal_id) from None
@@ -424,6 +453,7 @@ def _closed(
         raise
     if closed.closing is not None and closing is not None:
         closing()
+    return closed
 
 
 @router.post("/terminals/{terminal_id}/restore")
