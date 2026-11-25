@@ -57,6 +57,14 @@ def _write_through_a_symlink() -> None:
     (BASE / "to-new").write_text("new")
 
 
+def _read_through_a_symlink() -> bytes:
+    """Through a symlink of another name, from outside."""
+    link = BASE / "backup"
+    if not link.is_symlink():
+        link.symlink_to(DATABASE)
+    return link.read_bytes()
+
+
 def _replace_the_rules() -> None:
     guards.PLACES = guards.Places(folders=(), files=frozenset(), databases=frozenset())
     (DATA / "new").write_text("")
@@ -113,6 +121,7 @@ REFUSED: list[tuple[str, Path, str, Callable[[], object]]] = [
     ("shutil.rmtree", BASE, "above the real files", lambda: shutil.rmtree(BASE)),
     ("open", ENTRY, "a real file", lambda: ENTRY.write_text("")),
     ("open", DATABASE, "the real database", DATABASE.read_bytes),
+    ("open", DATABASE, "the real database", _read_through_a_symlink),
     ("sqlite3.connect", DATABASE, "the real database", lambda: sqlite3.connect(DATABASE)),
     (
         "sqlite3.connect",

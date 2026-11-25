@@ -95,10 +95,23 @@ class Places:
     databases: frozenset[str]  # nor even opened, also to read
     sockets: frozenset[str] = frozenset()
     port: int = 0
+    #: The file of each of `databases` that exists, by device and inode (`_identity`).
+    database_files: frozenset[tuple[int, int]] = frozenset()
 
 
 def _real(path: Path) -> str:
     return os.path.realpath(path)
+
+
+def _identity(path: object) -> tuple[int, int] | None:
+    """The device and inode of the file that the path `path` leads to; None where none."""
+    if not isinstance(path, str | bytes | os.PathLike):
+        return None
+    try:
+        found = Path(os.fsdecode(path)).stat()
+    except (OSError, ValueError):  # e.g. gone, or a null byte in it
+        return None
+    return found.st_dev, found.st_ino
 
 
 def _inside(path: str, folder: str) -> bool:
@@ -134,6 +147,7 @@ def real_places() -> Places:
             Paths.from_environment({k: v for k, v in os.environ.items() if k != HOME_VARIABLE})
         )
     launcher = entry.Files.from_environment(os.environ)
+    databases = frozenset(_real(paths.database) for paths in found)
     folders = {
         _real(folder)
         for paths in found
@@ -143,12 +157,13 @@ def real_places() -> Places:
     return Places(
         folders=tuple(sorted(f for f in folders if not any(_inside(f, o) for o in folders))),
         files=frozenset({_real(launcher.entry), _real(launcher.icon)}),
-        databases=frozenset(_real(paths.database) for paths in found),
+        databases=databases,
         sockets=frozenset(
             str(_keeper(name).socket_path)
             for name in (DEFAULT_SOCKET, socket_name("auto"), TMUX_DEFAULT)
         ),
         port=DAEMON_PORT,
+        database_files=frozenset(filter(None, map(_identity, databases))),
     )
 
 
@@ -264,17 +279,21 @@ def _written(path: str | None, places: Places, *, entry: bool = False) -> str | 
 
 
 def _opened(path: object, flags: object, places: Places, writes: int) -> tuple[str, str] | None:
-    """What `open` reaches of `places`: by `writes`, flags that write, else the database."""
+    """What `open` reaches of `places`: by `writes`, flags that write, else the database.
+
+    The database by the file it leads to, also through a symlink of another name: by a stat,
+    cheaper than resolving the path, as most events are opens to read. One made after PLACES,
+    by its name alone.
+    """
     if isinstance(flags, int) and flags & writes:
         found = _where(path)
         return None if (what := _written(found, places)) is None else (str(found), what)
-    # A cheap test first, as most events are opens to read.
-    if (
-        isinstance(path, str | bytes)
-        and os.fsdecode(path).endswith(DATABASE_NAME)
-        and (found := _where(path)) in places.databases
+    if not isinstance(path, str | bytes):
+        return None
+    if _identity(path) in places.database_files or (
+        os.fsdecode(path).endswith(DATABASE_NAME) and _where(path) in places.databases
     ):
-        return str(found), "the real database of hephaistos"
+        return str(_where(path)), "the real database of hephaistos"
     return None
 
 
