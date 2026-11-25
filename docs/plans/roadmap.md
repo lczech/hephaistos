@@ -30,6 +30,10 @@ Git history, the ADRs and the design docs hold the details.
 - A line at the top edge of a list, above its header, at a device scale of 1.25 in Chromium and WebKit, outside the list's box; the header sticking a pixel further did not help (2026-11-12).
 - The Database View has no browser test; it has no styles of its own on its rows.
 - A sweep of the docs for what fills the context of agents (the user asked, 2026-11-24): keep what the code does not show to one who reads it (reasons, decisions, constraints, what spans files), and drop what repeats it; `AGENTS.md`, `docs/development.md` and the design docs first.
+  The largest that agents read on the terminal-view branch (2026-11-25): `design/core/terminals.md` 8300 words, `design/gui/views.md` 7500, its plan 6000, `design/daemon/server.md` 3700, `development.md` 3100.
+- Git timeouts kill only git, not what git started (found 2026-11-25): each git in its own process group, killed as one on a timeout, and the Watcher worker ending those groups as it stops; on macOS, launchd leaves those of a killed worker running.
+  Notes for the branches that meet it: `.agents/scratch/macos/from-terminal-view.md`, `.agents/scratch/file-view/from-terminal-view.md`.
+- A lighter chain of work for agents (the user asked, 2026-11-25): one review at the end of a group of steps, not after each step and each fix-up; the full test runs before a commit of such a group only; briefs that point to the parts of the docs a step needs, not to whole files.
 - Native ways, on a branch of its own from master, soon after the terminal-view branch merged (the user asked, 2026-11-24): the mechanisms of our own where a library has its own, in [development](../ideas/development.md#native-ways).
 - A List within another's details: the outer one's keys skip its rows, but its leaving Tab to the row focused alone (`untab`) would reach the inner one's buttons too; no View nests Lists yet.
 

@@ -33,6 +33,15 @@ The user wants these (2026-11-05):
   At least the last screen of an ended Terminal, which no longer changes, saved once as it ends: now a reboot loses it, and its row only says how it ended (2026-11-13).
 - `alert-bell` and `monitor-silence` as hints for attention, with [Agents](agents.md).
 - Shell integration (OSC 133) for the commands run inside shells.
+- Live status of Terminals from tmux itself (prototyped 2026-11-25, `.agents/scratch/terminal-view/live-status/REPORT.md` of the terminals worktree), for when many Terminals or a delay of seconds matter; until then a Terminals-only observation every few seconds while a GUI is connected.
+  A control client the Daemon runs, subscribed (`refresh-client -B`, tmux 3.2+) to one format looping over all sessions and panes, hears a program start or end within 1 s, at 0.2 % of a core for 30 sessions.
+  tmux lets a client exist only attached to a session, and one attached to a Terminal would count as a viewer of it (its size, last active), so it needs a session of its own, which the Keeper skips.
+  The same client would give more, as one step ("tmux events"), the extra session costing the same for all (2026-11-25):
+  - Terminals created or killed elsewhere, e.g. by the CLI, at once (`%sessions-changed`, about 10 ms).
+  - The title a program sets, live, also in the Terminals View.
+  - Bell, activity and silence per window (`window_bell_flag`, `window_activity_flag`, `window_silence_flag`), as hints for attention, also for Agents run in Terminals that tell nothing themselves.
+  - A program ending, with its exit status, within 1 s.
+  - Not the commands of the Keeper over the same pipe: they would queue behind a slow one, and wait while the client restarts; a `tmux` process for each keeps its own timeout.
 
 ## Elsewhere
 
