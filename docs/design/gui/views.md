@@ -97,7 +97,8 @@ Ctrl+click opens links in a new tab: plain URLs, and those programs mark (OSC 8)
 Programs may write to the clipboard (OSC 52), e.g. vim over SSH, but only while the View has focus, its xterm.js in the page that has it, and never read it: anything printed in a Terminal could read it otherwise; writes at other times are dropped.
 While its right-click menu or a dialog has the focus, the View has not, so writes are dropped then too.
 The title a program sets (OSC 0 and 2) shows in the tooltip of its tab, below the name of the Terminal, which the tab keeps.
-Files dropped onto it, e.g. from the file manager, paste their paths, quoted where a shell needs it, from the `file://` URIs a drag carries, as the page has no paths of files otherwise; never a path with control characters, which pasted could end the paste and run what follows.
+Files dropped onto it, e.g. from the file manager, paste their paths, quoted where a shell needs it, from the `file://` URIs a drag carries, else, in the Desktop, from the files themselves, e.g. from Nautilus, which gives Chromium no URIs ([Desktop](../desktop/desktop.md#the-window)); a browser has no paths of files otherwise.
+Never a path with control characters, which pasted could end the paste and run what follows; where no path is left, a notice says so.
 Programs write only to the clipboard (OSC 52 `c`), not to the selection clipboard; the target of a link they mark shows while pointed at.
 An action that fails says so a while, as the notices of the page do.
 In the Desktop, links open in the browser of the user, as other links of the page do; on Linux, a selection goes to the selection clipboard and a middle click pastes it, as xterm.js does there with Chromium.

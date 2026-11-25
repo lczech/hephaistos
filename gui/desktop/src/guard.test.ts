@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { join } from "node:path";
 import type { Session, WebContents } from "electron";
 import { describe, expect, it, vi } from "vitest";
 import { guard, limitPermissions, WEB_PREFERENCES } from "./guard.js";
@@ -85,11 +86,12 @@ describe("the guard of the window", () => {
 });
 
 describe("the page of the window", () => {
-  it("gets no Node, runs sandboxed, and loads no preload script", () => {
+  it("gets no Node, runs sandboxed, and loads our one preload script", () => {
     expect(WEB_PREFERENCES).toEqual({
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      preload: join(import.meta.dirname, "preload.cjs"), // built from preload.cts beside it
     });
   });
 

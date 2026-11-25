@@ -1,13 +1,20 @@
 // What the window lets its page do: no Node, no permissions but those a feature needs; and, wired to its WebContents, where
 // it may go, which keys it keeps, and loading again when a load of the Server fails.
 
+import { join } from "node:path";
 import type { Session, WebContents } from "electron";
 import { allowed, destination, type KeyAction, keyAction } from "./rules.js";
 
 const ABORTED = -3; // a load that a newer one replaced
 
-/** Electron's defaults, stated: the page gets no Node and runs in Chromium's sandbox. */
-export const WEB_PREFERENCES = { sandbox: true, contextIsolation: true, nodeIntegration: false };
+/** The page gets no Node and runs in the sandbox of Chromium, the defaults of Electron, stated;
+ * our preload script, beside this file once built (`preload.cts`), gives it what the Desktop adds. */
+export const WEB_PREFERENCES = {
+  sandbox: true,
+  contextIsolation: true,
+  nodeIntegration: false,
+  preload: join(import.meta.dirname, "preload.cjs"), // Electron wants an absolute path
+};
 
 /** Every permission a page asks for is refused, e.g. the camera or notifications, except what a
  * feature of the page of the Server needs (`allowed`). */

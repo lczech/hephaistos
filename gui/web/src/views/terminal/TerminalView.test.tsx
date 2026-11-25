@@ -1173,19 +1173,63 @@ describe("the Terminal View", () => {
     });
     expect(xterm.pasted.at(-1)).toBe("'/home/me/a b.txt' /tmp/x ");
   });
+
+  it("pastes the paths of files dropped without URIs in the Desktop, not in a browser", async () => {
+    serveTerminal();
+    const { container } = renderWithQueries(
+      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />,
+    );
+    await connecting();
+    const box = container.querySelector("[class*=terminal]") as HTMLElement;
+    const dropFiles = () => {
+      const data = { getData: () => "", types: ["Files"], files: [new File([], "a b.txt")] };
+      const drop = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(drop, "dataTransfer", { value: data });
+      act(() => {
+        box.dispatchEvent(drop);
+      });
+    };
+    window.hephaistosDesktop = { pathForFile: (file) => `/home/me/${file.name}` };
+    try {
+      dropFiles();
+    } finally {
+      delete window.hephaistosDesktop;
+    }
+    expect(xterm.pasted.at(-1)).toBe("'/home/me/a b.txt' ");
+    const pasted = xterm.pasted.length;
+    dropFiles();
+    expect(xterm.pasted).toHaveLength(pasted);
+    expect(noticeAtom.get()).toBe(
+      "The paths of files dropped are not known here, or hold control characters",
+    );
+  });
 });
 
 describe("files dropped", () => {
+  /** What a drop carries: its `text/uri-list`, and its files, by name. */
+  const carrying = (uriList: string, names: string[] = []) => ({
+    getData: (type: string) => (type === "text/uri-list" ? uriList : ""),
+    files: names.map((name) => new File([], name)) as unknown as FileList,
+  });
+  /** The Desktop, which knows the paths of files in /home/me, by their names. */
+  const inDesktop = { pathForFile: (file: File) => (file.name ? `/home/me/${file.name}` : "") };
+
   it("are not pasted where their names hold control characters", () => {
-    expect(droppedPaths("file:///tmp/a%1B%5B201~%15touch%20x%0Db\nfile:///tmp/ok")).toEqual([
-      "/tmp/ok",
-    ]);
+    const uris = carrying("file:///tmp/a%1B%5B201~%15touch%20x%0Db\nfile:///tmp/ok");
+    expect(droppedPaths(uris, undefined)).toEqual(["/tmp/ok"]);
+    expect(droppedPaths(carrying("", ["a\u001b[201~b", "ok"]), inDesktop)).toEqual(["/home/me/ok"]);
   });
 
   it("are their paths, from file:// URIs only, decoded", () => {
-    expect(droppedPaths("# a comment\nfile:///a/%C3%A4%20b\r\nhttps://example.org/c\n")).toEqual([
-      "/a/ä b",
-    ]);
+    const uris = carrying("# a comment\nfile:///a/%C3%A4%20b\r\nhttps://example.org/c\n", ["b"]);
+    expect(droppedPaths(uris, undefined)).toEqual(["/a/ä b"]);
+    expect(droppedPaths(uris, inDesktop)).toEqual(["/a/ä b"]);
+  });
+
+  it("are, without URIs, the paths of the files the Desktop knows; a browser knows none", () => {
+    const files = carrying("", ["a b.txt", ""]); // the second made by a page, on no disk
+    expect(droppedPaths(files, inDesktop)).toEqual(["/home/me/a b.txt"]);
+    expect(droppedPaths(files, undefined)).toEqual([]);
   });
 
   it("are quoted for a shell where they need it", () => {

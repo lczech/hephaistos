@@ -15,6 +15,7 @@ import controls from "../../components/controls.module.css";
 import { IconButton } from "../../components/IconButton";
 import { type RowAction, RowMenu } from "../../components/list/RowMenu";
 import { BarGroup, ViewBar, ViewPage } from "../../components/ViewBar";
+import type { HephaistosDesktop } from "../../desktop";
 import { type Look, useAppliedLook } from "../../look";
 import { notify } from "../../notice";
 import type { ViewProps } from "../index";
@@ -190,13 +191,23 @@ export function quoted(path: string): string {
   return /^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`;
 }
 
-/** The paths of the files dropped, from a file manager's `text/uri-list` (`file://` only). */
-export function droppedPaths(uriList: string): string[] {
-  return uriList
+/** The paths of the files dropped: from the `text/uri-list` of a file manager (`file://` only),
+ * else, in the Desktop, of the files themselves, e.g. from Nautilus, which gives Chromium no
+ * `text/uri-list`. */
+export function droppedPaths(
+  dropped: Pick<DataTransfer, "getData" | "files">,
+  desktop: HephaistosDesktop | undefined,
+): string[] {
+  const uris = dropped
+    .getData("text/uri-list")
     .split(/\r?\n/)
     .filter((line) => line.startsWith("file://"))
-    .map((line) => decodeURIComponent(new URL(line).pathname))
-    .filter((path) => !CONTROL.test(path));
+    .map((line) => decodeURIComponent(new URL(line).pathname));
+  const paths =
+    uris.length > 0 || desktop === undefined
+      ? uris
+      : Array.from(dropped.files, (file) => desktop.pathForFile(file));
+  return paths.filter((path) => path !== "" && !CONTROL.test(path)); // "": a file on no disk
 }
 
 /** Control characters, which a file's name may hold: pasted, they could end the paste and run
@@ -519,7 +530,7 @@ export function TerminalView({
           const types = event.dataTransfer.types;
           if (!types.includes("text/uri-list") && !types.includes("Files")) return;
           event.preventDefault();
-          const paths = droppedPaths(event.dataTransfer.getData("text/uri-list"));
+          const paths = droppedPaths(event.dataTransfer, window.hephaistosDesktop);
           if (paths.length > 0) shown.current?.terminal.paste(`${paths.map(quoted).join(" ")} `);
           else notify("The paths of files dropped are not known here, or hold control characters");
         }}

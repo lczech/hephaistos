@@ -222,7 +222,8 @@ Decided with the user on 2026-11-24, after trying the Desktop (paste, Ctrl+R and
   Also Kill on a lost Terminal keeping it lost, and the failures of the Terminals View naming a Terminal once.
   Found: tmux answers the command `if-shell` chose in a block of its own, after its own, with each version, so the stream expects two; one that closed by itself with programs left said `closed`, now `ended`, keeping its Panel; one closing, as hephaistos closed it, with programs left, is `closing`, keeping its Panel with what is left and Kill, until nothing is, when it is `closed`; the View asks its stream again once its Terminal changes in the Terminals, rather than working out from `started_at` that it is open again; the lookup before a stream, which observes, has a deadline for each step but none overall.
 - [ ] 21 Closing the Panel closes the Terminal, asking when a program runs, detaching while another client shows it; the bar without Close; after the file-view branch merges, on its question before closing, made general.
-- [ ] 22 The preload script of the Desktop, with `pathForFile` for dropped files.
+- [x] 22 The preload script of the Desktop, with `pathForFile` for dropped files.
+  Found: with Electron 44.7.2, a sandboxed preload has `webUtils` and requires nothing but `electron` (`require("fs")` fails), and a drop carrying only files, as from Nautilus, gives their paths through it, checked by a run under Xvfb (`.agents/scratch/terminal-view/step22/`); it runs as a plain script, so it is CommonJS (`preload.cts`), its one declaration shared by the GUI; the URIs of a drag still come first.
 - [ ] 23 One pane by keys: the split and window keys of our tmux bound to a message.
 
 Each with tests; to test across them:
