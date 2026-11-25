@@ -481,7 +481,9 @@ def test_close_only_at_its_prompt(set_up: Paths, keeper: TmuxKeeper, proj: Path)
     prompted(keeper, "api")
     tmux(keeper, "send-keys", "-t", "=api:", "sleep 60", "Enter")
     observed_running(set_up, keeper, "api", "sleep")
-    with pytest.raises(actions.ProgramRunningError, match=r"^sleep is running in api$") as refused:
+    with pytest.raises(
+        actions.ProgramRunningError, match=r"^'sleep' is running in api$"
+    ) as refused:
         actions.close(set_up, "api", only_at_prompt=True)
     assert refused.value.terminal_id == stored(set_up)["api"].id
     assert keeper.session("api").ending is None  # left running
@@ -520,7 +522,7 @@ def test_at_its_prompt_only_in_every_pane(set_up: Paths, keeper: TmuxKeeper, pro
     assert found is not None
     assert not found.at_prompt
     assert (found.program, found.program_pid) == ("sh", found.pid)  # of the first pane
-    with pytest.raises(actions.ProgramRunningError, match=r"^sleep is running in api$"):
+    with pytest.raises(actions.ProgramRunningError, match=r"^'sleep' is running in api$"):
         actions.close(set_up, "api", only_at_prompt=True)
     assert keeper.session("api").panes == 2  # left running
 
@@ -577,7 +579,7 @@ def test_close_only_at_its_prompt_where_the_os_does_not_say(
 def test_close_only_at_its_prompt_refuses_a_command(set_up: Paths, proj: Path) -> None:
     """Its program is no shell, so it never waits at a prompt: closing ends it."""
     actions.create(set_up, proj, name="job", command=["sleep", "60"])
-    with pytest.raises(actions.ProgramRunningError, match=r"^sleep is running in job$"):
+    with pytest.raises(actions.ProgramRunningError, match=r"^'sleep' is running in job$"):
         actions.close(set_up, "job", only_at_prompt=True)
     actions.close(set_up, "job")
     assert stored(set_up) == {}
@@ -1379,7 +1381,7 @@ def test_a_kill_that_leaves_processes_fails(
         fault.setattr(TmuxKeeper, "kill_leftovers", kill_nothing)
         with pytest.raises(
             actions.NotKilledError,
-            match=r"^terminal stub is closing, and python3 is still running in it, which could"
+            match=r"^terminal stub is closing, and 'python3' is still running in it, which could"
             " not be killed$",
         ):
             actions.close(set_up, "stub", keeper=keeper, force=True)
@@ -1435,7 +1437,7 @@ def test_what_a_lost_one_left_that_cannot_be_killed_keeps_it_lost(
         unkillable.setattr(TmuxKeeper, "kill_leftovers", kill_nothing)
         with pytest.raises(
             actions.NotKilledError,
-            match=r"^terminal stub is lost, and python3 is still running in it, which could not",
+            match=r"^terminal stub is lost, and 'python3' is still running in it, which could not",
         ):
             actions.close(set_up, "stub", keeper=keeper, force=True)
     lost = stored(set_up)["stub"]
@@ -1495,7 +1497,7 @@ def test_restoring_a_lost_one_with_a_program_left_is_refused(
     assert found.scoped is scoped
     lose_all(keeper, set_up)
     lost = stored(set_up)["stub"]
-    refused = "^python3 is still running in terminal stub; kill it first, or open a new terminal$"
+    refused = "^'python3' is still running in terminal stub; kill it first, or open a new terminal$"
     with pytest.raises(actions.StillRunningError, match=refused):
         actions.restore(set_up, "stub", keeper=keeper)
     with pytest.raises(actions.StillRunningError, match=refused):

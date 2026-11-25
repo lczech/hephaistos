@@ -36,7 +36,14 @@ from hephaistos.core.terminals.keeper import (
     ProgramRunningError,
     Session,
 )
-from hephaistos.core.terminals.tmux_stream import DEAD, ENDED_OPTION, TmuxStream, ending, tmux_time
+from hephaistos.core.terminals.tmux_stream import (
+    DEAD,
+    ENDED_OPTION,
+    TITLE,
+    TmuxStream,
+    ending,
+    tmux_time,
+)
 from hephaistos.core.utils import logs, processes
 from hephaistos.core.utils import scopes as scopes_module
 from hephaistos.core.utils.errors import HephaistosError
@@ -122,6 +129,7 @@ _FIELDS = (
     "#{?pane_start_command,1,0}",  # whether started with a command, e.g. by `split-window vim`
     f"#{{{CONFIG_OPTION}}}",
     "#{history_limit}",  # of the pane: `history-limit` as it was made; from tmux 3.7, as set since
+    TITLE,  # without control characters, which tmux drops from a title as a program sets it
 )
 _SEPARATOR = "\t\x1f\t"
 _END = "\x1e\n"
@@ -658,6 +666,7 @@ class TmuxKeeper:
             command,
             marker,
             history,
+            title,
         ) = fields
         if not name:  # e.g. one made by hand as `#`, which tmux 3.8 expands to nothing
             if (self.socket, key) not in _UNNAMED:
@@ -683,6 +692,7 @@ class TmuxKeeper:
                 active_at=tmux_time(active),
                 panes=1,
                 history=int(history),
+                title=title,
                 ending=ending(dead, kept, dead_status, dead_signal, dead_time),
                 alive=dead != "1",
             )
@@ -976,7 +986,9 @@ class TmuxKeeper:
             if only_detached and session.attached > 0:
                 raise AttachedElsewhereError(session.name)
             if only_at_prompt and session.ending is None and not session.in_foreground:
-                raise ProgramRunningError(session.name, session.running, session.terminal_id)
+                raise ProgramRunningError(
+                    session.name, session.running, session.terminal_id, title=session.title
+                )
         if force:
             self._kill_hard(session)
         result = self._client("kill-session", "-t", session.key)

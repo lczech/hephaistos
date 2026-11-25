@@ -276,7 +276,8 @@ def test_a_terminal_whose_program_ignores_sighup_is_closing(
             refused = client.post(f"/api/terminals/{terminal['id']}/kill")
         assert refused.status_code == 400
         assert refused.json()["error"] == (
-            "terminal api is closing, and python3 is still running in it, which could not be killed"
+            "terminal api is closing, and 'python3' is still running in it,"
+            " which could not be killed"
         )
         assert woken == [True, True]  # still closing
         assert client.post(f"/api/terminals/{terminal['id']}/kill").status_code == 204
@@ -307,7 +308,7 @@ def test_close_only_at_its_prompt(
     answer = client.post(f"{path}/close", json={"only_at_prompt": True})
     assert (answer.status_code, answer.json()) == (
         409,
-        {"error": "sleep is running in api", "checkout": None},
+        {"error": "'sleep' is running in api", "checkout": None},
     )
     assert client.post(f"{path}/close", json={"only_at_prompt": False}).json() == {
         "became": "closed"
@@ -621,7 +622,7 @@ def test_a_close_over_the_stream_refused_shows_the_terminal_again(
         socket.send_json({"close": {"only_at_prompt": True}})
         messages = until(socket, "screen")
         assert json.loads(messages[-2]) == {
-            "refused": {"message": "sleep is running in api", "running": True}
+            "refused": {"message": "'sleep' is running in api", "running": True}
         }
         screen = json.loads(messages[-1])["screen"]
         assert (screen["columns"], screen["rows"]) == (90, 20)
@@ -653,7 +654,7 @@ def test_a_close_over_the_stream_only_detaches_while_another_client_shows_it(
         assert keeper.session("api").attached == 1
         second.send_json({"close": {"only_at_prompt": True}})
         refused = json.loads(until(second, "refused")[-1])
-        assert refused == {"refused": {"message": "sleep is running in api", "running": True}}
+        assert refused == {"refused": {"message": "'sleep' is running in api", "running": True}}
         second.send_json({"close": {"only_at_prompt": False}})
         assert json.loads(until(second, "gone")[-1]) == {"gone": "closed"}
     assert client.get(f"/api/terminals/{terminal['id']}").status_code == 404
@@ -675,7 +676,7 @@ def test_a_close_only_while_detached_leaves_one_a_client_shows(
         assert keeper.session("api").attached == 1
     eventually(lambda: keeper.session("api").attached == 0 or None)
     answer = client.post(f"{path}/close", json=asked)
-    assert (answer.status_code, answer.json()["error"]) == (409, "sleep is running in api")
+    assert (answer.status_code, answer.json()["error"]) == (409, "'sleep' is running in api")
     answer = client.post(f"{path}/close", json={"only_detached": True})
     assert (answer.status_code, answer.json()) == (200, {"became": "closed"})
     assert client.get(path).status_code == 404

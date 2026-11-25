@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from hephaistos.core.utils.paths import short_path
-from hephaistos.core.utils.text import escaped, number_text, size_text
+from hephaistos.core.utils.text import escaped, number_text, program_text, size_text
 
 
 def test_counts_with_their_nouns() -> None:
@@ -42,6 +42,11 @@ def test_gives_sizes_in_the_unit_they_round_to() -> None:
 )
 def test_escaped(text: str, shown: str) -> None:
     assert escaped(text) == shown
+
+
+def test_names_programs_in_single_quotes_escaped() -> None:
+    assert program_text("vim") == "'vim'"
+    assert program_text("run\tme") == "'run\\tme'"
 
 
 def test_short_paths_are_escaped(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

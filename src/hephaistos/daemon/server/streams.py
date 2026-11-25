@@ -226,7 +226,7 @@ class StreamDetachedJson(TypedDict):
 
 
 class RefusalJson(TypedDict):
-    """Why a close was refused, e.g. "vim is running in api", and whether as a program runs."""
+    """Why a close was refused, e.g. "'vim' is running in api", and whether as a program runs."""
 
     message: str
     running: bool

@@ -32,7 +32,7 @@ from hephaistos.core.terminals.keeper import Session
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import Timestamp
 from hephaistos.core.utils.names import Names
-from hephaistos.core.utils.text import escaped, number_text, utf8
+from hephaistos.core.utils.text import escaped, number_text, program_text, utf8
 
 log = logging.getLogger(__name__)
 
@@ -262,8 +262,8 @@ def ending_brief(state: TerminalState) -> str:
 
 
 def still_running_text(programs: Sequence[str]) -> str:
-    """What still runs in a closing Terminal: `python3 is still running`, `a and b are …`."""
-    named = [escaped(program) for program in programs] or ["a program"]
+    """What still runs in a closing Terminal: `'python3' is still running`, `'a' and 'b' are …`."""
+    named = [program_text(program) for program in programs] or ["a program"]
     listed = named[0] if len(named) == 1 else f"{', '.join(named[:-1])} and {named[-1]}"
     return f"{listed} {'is' if len(named) == 1 else 'are'} still running"
 

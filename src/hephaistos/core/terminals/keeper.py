@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Protocol
 
 from hephaistos.core.utils.errors import HephaistosError
-from hephaistos.core.utils.text import escaped
+from hephaistos.core.utils.text import escaped, program_text
 
 #: The variable that tells the programs in a Terminal which Terminal they run in: its ID.
 TERMINAL_VARIABLE = "HEPHAISTOS_TERMINAL"
@@ -59,12 +59,18 @@ class ProgramRunningError(HephaistosError):
     Terminal refused.
     """
 
-    def __init__(self, name: str, program: str, terminal_id: uuid.UUID | None) -> None:
-        """Creates the error, naming the Terminal and its program; empty where none is known."""
+    def __init__(
+        self, name: str, program: str, terminal_id: uuid.UUID | None, *, title: str = ""
+    ) -> None:
+        """Creates the error, naming the Terminal, with its `title` where set, and its program.
+
+        `program` is empty where none is known. E.g. `'vim' is running in api (lucas@laptop:~/api)`.
+        """
+        terminal = f"{escaped(name)} ({escaped(title)})" if title else escaped(name)
         if program:
-            super().__init__(f"{escaped(program)} is running in {escaped(name)}")
+            super().__init__(f"{program_text(program)} is running in {terminal}")
         else:
-            super().__init__(f"cannot tell what runs in {escaped(name)}")
+            super().__init__(f"cannot tell what runs in {terminal}")
         self.terminal_id = terminal_id
 
 
@@ -112,6 +118,9 @@ class Session:
     # The lines it keeps above its screen, at most, as its own limit, which a first Screen
     # takes the time of; 0 where the Keeper does not say.
     history: int = 0
+    # The title its program set last, e.g. `lucas@laptop:~/api` as a shell sets it; empty where
+    # none did, or it is the host name, which tmux gives a pane as it makes it.
+    title: str = ""
     ending: Ending | None = None  # how its program ended; None while it runs
     alive: bool = True  # whether its program runs: its pane may be dead before `ending` says how
     # What runs in it, from the OS, only in a `Keeper.listing`. The process group in the

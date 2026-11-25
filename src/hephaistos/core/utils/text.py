@@ -28,6 +28,11 @@ def escaped(text: str) -> str:
     return "".join(shown)
 
 
+def program_text(program: str) -> str:
+    """A program as messages name it: in single quotes, escaped, `'vim'`."""
+    return f"'{escaped(program)}'"
+
+
 def is_utf8(text: str) -> bool:
     """Whether `text`, e.g. a path, holds no bytes that are not UTF-8."""
     return utf8(text) == text

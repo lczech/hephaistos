@@ -500,7 +500,12 @@ def test_kill_only_at_its_prompt_by_what_runs_right_then(
     eventually(lambda: keeper.listing().sessions[0].in_foreground)
     tmux(keeper, "send-keys", "-t", "=api:", "sleep 60", "Enter")
     eventually(lambda: keeper.listing().sessions[0].running == "sleep")
-    with pytest.raises(ProgramRunningError, match=r"^sleep is running in api$"):
+    with pytest.raises(ProgramRunningError, match=r"^'sleep' is running in api$"):
+        keeper.kill(keeper.session("api"), only_at_prompt=True)  # its title the host name yet
+    tmux(keeper, "select-pane", "-t", "=api:", "-T", "lucas@laptop:~/api")  # as a shell sets it
+    with pytest.raises(
+        ProgramRunningError, match=r"^'sleep' is running in api \(lucas@laptop:~/api\)$"
+    ):
         keeper.kill(keeper.session("api"), only_at_prompt=True)
     tmux(keeper, "send-keys", "-t", "=api:", "C-c", "")
     eventually(lambda: keeper.listing().sessions[0].in_foreground)

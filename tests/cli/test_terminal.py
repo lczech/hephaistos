@@ -171,7 +171,7 @@ def test_close_asks_in_a_terminal_while_a_program_runs(
     ok("create", "-n", "api", "-d", str(tmp_path), "--", "sleep", "600")
     monkeypatch.setattr(tty, "attachable", lambda: True)
     result = runner.invoke(app, ["terminal", "close", "api"], input=answer)
-    assert result.output.startswith("sleep is running in api. Close it? [y/N]: ")
+    assert result.output.startswith("'sleep' is running in api. Close it? [y/N]: ")
     assert result.output.endswith("Closed terminal api\n" if closed else "Aborted.\n")
     assert result.exit_code == (0 if closed else 1)
     assert len(ok("list")) == (1 if closed else 2)  # the header, and the Terminal if kept
@@ -188,7 +188,7 @@ def test_close_asks_nothing_inside_the_terminal_it_closes(
     monkeypatch.setenv(TERMINAL_VARIABLE, api)
     assert ok("close", "api") == ["Closed terminal api"]
     result = runner.invoke(app, ["terminal", "close", "web"], input="\n")  # another one asks
-    assert result.output.startswith("sleep is running in web. Close it? [y/N]: ")
+    assert result.output.startswith("'sleep' is running in web. Close it? [y/N]: ")
 
 
 def test_close_closes_the_terminal_it_asked_about(
@@ -199,7 +199,7 @@ def test_close_closes_the_terminal_it_asked_about(
     monkeypatch.setattr(tty, "attachable", lambda: True)
 
     def renamed_meanwhile(text: str, **_: object) -> bool:
-        assert text == "sleep is running in api. Close it?"
+        assert text == "'sleep' is running in api. Close it?"
         paths = Paths.from_environment()  # not by the CLI, which would attach in a terminal
         actions.rename(paths, "api", "old")
         actions.create(paths, tmp_path, name="api", command=["sleep", "600"])
@@ -441,7 +441,7 @@ def test_attach_refuses_a_lost_one_with_a_program_left(
     subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
     becomes = Exec(monkeypatch)
     assert failed("attach", "api") == (
-        "python3 is still running in terminal api; kill it first, or open a new terminal"
+        "'python3' is still running in terminal api; kill it first, or open a new terminal"
     )
     assert becomes.commands == []
 
@@ -907,16 +907,17 @@ def test_close_names_what_is_still_running(
     found = eventually(pid)
     assert found is not None
     reaped.append(found)
-    said = "Closed terminal api; python3 is still running in it;"
+    said = "Closed terminal api; 'python3' is still running in it;"
     assert ok("close", "api") == [f"{said} `hephaistos terminal kill api` kills it"]
-    assert ok("list")[1].split()[1:5] == ["closing", "(python3", "is", "still"]
+    assert ok("list")[1].split()[1:5] == ["closing", "('python3'", "is", "still"]
     shown = fields_of(ok("show", "api")[1:])
-    assert shown["status"] == "closing (python3 is still running)"
+    assert shown["status"] == "closing ('python3' is still running)"
     assert shown["next"] == "`hephaistos terminal kill api` kills what is still running in it"
     with monkeypatch.context() as unkillable:  # e.g. a process of root in its scope
         unkillable.setattr(TmuxKeeper, "kill_leftovers", kill_nothing)
         assert failed("kill", "api") == (
-            "terminal api is closing, and python3 is still running in it, which could not be killed"
+            "terminal api is closing, and 'python3' is still running in it,"
+            " which could not be killed"
         )
     assert ok("kill", "api") == ["Killed terminal api"]
     assert len(ok("list")) == 1
@@ -939,14 +940,14 @@ def test_a_lost_one_says_what_is_still_running(
     reaped.append(found)
     kill_server(keeper)
     shown = fields_of(ok("show", "api"))
-    assert shown["status"] == "lost (tmux server ended; python3 is still running)"
+    assert shown["status"] == "lost (tmux server ended; 'python3' is still running)"
     assert shown["next"] == (
         "`hephaistos terminal kill api` kills what is still running in it;"
         " then `hephaistos terminal attach api` restores it, as a new shell"
     )
-    said = "Closed lost terminal api; python3 is still running in it;"
+    said = "Closed lost terminal api; 'python3' is still running in it;"
     assert ok("close", "api") == [f"{said} `hephaistos terminal kill api` kills it"]
-    assert ok("list")[1].split()[1:3] == ["closing", "(python3"]
+    assert ok("list")[1].split()[1:3] == ["closing", "('python3'"]
     assert ok("kill", "api") == ["Killed terminal api"]
     assert len(ok("list")) == 1
 
@@ -991,7 +992,7 @@ def test_one_that_closed_by_itself_says_what_is_still_running(
     command = [keeper.binary, "-L", keeper.socket, "kill-session", "-t", "=api"]
     subprocess.run(command, check=True)
     shown = fields_of(ok("show", "api"))
-    assert shown["status"] == "ended (session closed; python3 is still running)"
+    assert shown["status"] == "ended (session closed; 'python3' is still running)"
     assert shown["next"] == (
         "`hephaistos terminal kill api` kills what is still running in it, and removes it"
     )

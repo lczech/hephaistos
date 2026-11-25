@@ -1165,6 +1165,6 @@ def test_renaming_one_gone_meanwhile_brings_it_not_back(set_up: Paths) -> None:
 
 
 def test_still_running_text() -> None:
-    assert terminals.still_running_text(["python3"]) == "python3 is still running"
-    assert terminals.still_running_text(["a", "b", "c"]) == "a, b and c are still running"
+    assert terminals.still_running_text(["python3"]) == "'python3' is still running"
+    assert terminals.still_running_text(["a", "b", "c"]) == "'a', 'b' and 'c' are still running"
     assert terminals.still_running_text([]) == "a program is still running"
