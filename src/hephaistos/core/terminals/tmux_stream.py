@@ -156,6 +156,12 @@ _IGNORED = frozenset(
 _UNKNOWN: set[bytes] = set()  # notifications logged already
 #: A colour as tmux takes it, to give programs, and as the Server takes it from a client.
 COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
+#: The title a program set last (OSC 0 or 2), which tmux keeps of each pane; empty for the name of
+#: the host, which tmux gives a pane as it makes it, before any program sets one.
+TITLE = "#{?#{==:#{pane_title},#{host}},,#{pane_title}}"
+#: What a title loses for the Screen to write it: control characters, C0 and C1, which would end
+#: its sequence or start another.
+_CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _LEAF = re.compile(rb"(\d+)x(\d+),\d+,\d+,(\d+)")  # a pane in a layout: size, offsets, number
 
 
@@ -467,8 +473,8 @@ class Capture:
     """The replies of a capture, from which `screen_of` makes a Screen.
 
     The state of a pane (`_STATE`), the rows of its history and screen, as they are (`-e -N`)
-    and joined where they wrapped (`-J`), the main screen saved under the alternate one, and
-    the input tmux holds of a sequence not yet complete.
+    and joined where they wrapped (`-J`), the main screen saved under the alternate one, the
+    input tmux holds of a sequence not yet complete, and the title a program set (`TITLE`).
     """
 
     state: dict[str, str]
@@ -478,14 +484,16 @@ class Capture:
     pending: bytes
     saved_joined: list[bytes] = dataclasses.field(default_factory=list[bytes])  # -J of `saved`
     padded: bool = False  # joined lines padded with spaces, as before tmux 3.3
+    title: str = ""
 
 
 def screen_of(capture: Capture) -> Screen:
     """The Screen from the replies of a capture, for a fresh terminal of the size of the pane.
 
-    The rows of the history and the screen, each with the spaces at its end, which carry their
-    background; those that wrapped written to the end, so the terminal wraps them as tmux did,
-    and again at another width; under the alternate screen, after the history, the main screen
+    The title, empty if none was set, as a terminal keeps the one it had; the rows of the history
+    and the screen, each with the spaces at its end, which carry their background; those that
+    wrapped written to the end, so the terminal wraps them as tmux did, and again at another
+    width; under the alternate screen, after the history, the main screen
     tmux saved; then the scroll region, the cursor and its shape, the modes, and the start of a
     sequence the program has not finished.
     """
@@ -496,7 +504,7 @@ def screen_of(capture: Capture) -> Screen:
     written, wraps = _rows_wrapped(rows, capture.joined, columns, cursor, padded=capture.padded)
     alternate = state["alternate_on"] == "1"
     # tmux marks cells of line drawing by SO and SI (`\x0e`, `\x0f`): so G1 draws lines.
-    data = bytearray(b"\x1b)0")
+    data = bytearray(b"\x1b]2;" + _CONTROLS.sub("", capture.title).encode() + b"\x07\x1b)0")
     if alternate:  # which saves the cursor, as the program left it there
         data += _lines(written[:history], wraps[:history]) + (b"\r\n" if history else b"")
         saved_y, saved_x = int(state["alternate_saved_y"]), int(state["alternate_saved_x"])
@@ -883,7 +891,7 @@ class TmuxStream:
 
         The state of the pane, the rows of its history and screen, as they are and joined where
         they wrapped, the main screen saved under the alternate one, and the input tmux holds of
-        a sequence not yet complete.
+        a sequence not yet complete, and its title.
         """
         target = self._target
         state = " ".join(f"#{{{name}}}" for name in _STATE) + " " + " ".join(_ENDING)
@@ -894,6 +902,7 @@ class TmuxStream:
             f"capture-pane -p -e -N -a -q -t {target}",
             f"capture-pane -p -e -J -a -q -t {target}",
             f"capture-pane -p -P -C -t {target}",
+            f"display-message -p -t {target} '{TITLE}'",
         ]
 
         def captured(replies: list[Reply]) -> list[Event]:
@@ -914,7 +923,7 @@ class TmuxStream:
             self._fail_first(f"cannot attach to terminal {self.session.name}")
 
     def _captured(self, replies: list[Reply], *, first: bool) -> list[Event]:
-        state_reply, rows, joined, saved, saved_joined, pending = replies
+        state_reply, rows, joined, saved, saved_joined, pending, title = replies
         fields = b"".join(state_reply.lines[:1]).decode(errors="replace").split(" ")
         state = dict(zip(_STATE, fields, strict=False))
         if len(fields) != len(_STATE) + len(_ENDING):
@@ -935,6 +944,7 @@ class TmuxStream:
                 unescape(b"".join(pending.lines)),
                 saved_joined=saved_joined.lines,
                 padded=self.version is not None and self.version < PADDED_BEFORE,
+                title=b"".join(title.lines[:1]).decode(errors="replace"),
             )
         )
         self.state.size = (found.columns, found.rows)

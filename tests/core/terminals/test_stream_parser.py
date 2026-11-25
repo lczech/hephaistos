@@ -222,6 +222,15 @@ def test_the_text_of_a_row_is_without_its_codes() -> None:
     assert plain(row) == "red qq link 日"
 
 
+def test_a_screen_writes_the_title_without_control_characters() -> None:
+    """Which would end its sequence, or start another, in the terminal emulator."""
+    state = dict.fromkeys(tmux_stream._STATE, "0")  # noqa: SLF001
+    state |= {"pane_width": "80", "pane_height": "1", "scroll_region_lower": "0", "wrap_flag": "1"}
+    title = "a\x07b\x1b]2;c\x9cd é"
+    screen = tmux_stream.screen_of(tmux_stream.Capture(state, [b""], [b""], [], b"", title=title))
+    assert screen.data.startswith(b"\x1b]2;ab]2;cd \xc3\xa9\x07")
+
+
 def known(pane: bytes) -> PaneState:
     """The state as after a first Screen showed `pane` at 80x24, in the window @0."""
     state = PaneState()

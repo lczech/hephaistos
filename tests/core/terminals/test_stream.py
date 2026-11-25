@@ -512,6 +512,19 @@ def test_any_output_shows_the_same_after_the_first_screen(
             tmux(keeper, "kill-session", "-t", pane)
 
 
+def first_screen(keeper: TmuxKeeper, session: Session) -> Screen:
+    """The first Screen of a stream of `session`."""
+
+    async def scenario() -> Screen:
+        async with keeper.stream(session, SIZE) as stream:
+            async for event in stream.events():
+                assert isinstance(event, Screen)
+                return event
+        raise AssertionError
+
+    return run(scenario())
+
+
 def test_the_first_screen_holds_the_history(keeper: TmuxKeeper, tmp_path: Path) -> None:
     command = program(tmp_path / "lines.py", """
         import time
@@ -521,17 +534,36 @@ def test_the_first_screen_holds_the_history(keeper: TmuxKeeper, tmp_path: Path) 
     """)  # fmt: skip
     session = new(keeper, tmp_path, command)
     eventually(lambda: "line 499" in tmux(keeper, "capture-pane", "-p", "-t", session.key))
-
-    async def scenario() -> Screen:
-        async with keeper.stream(session, SIZE) as stream:
-            async for event in stream.events():
-                assert isinstance(event, Screen)
-                return event
-        raise AssertionError
-
-    data = run(scenario()).data
+    data = first_screen(keeper, session).data
     assert re.search(rb"line 0 *\x1b\[0m\x0f\r\n", data)  # tmux 3.2a pads it with spaces
     assert data.count(b"\r\n") >= 499
+
+
+def test_the_first_screen_gives_the_title_set_before(keeper: TmuxKeeper, tmp_path: Path) -> None:
+    """Which a shell sets as it draws its prompt: a stream that starts after that gets it."""
+    command = program(tmp_path / "titled.py", """
+        import os, time
+        os.write(1, "\\x1b]2;a title, é #{host}\\x07ready".encode())
+        time.sleep(600)
+    """)  # fmt: skip
+    session = new(keeper, tmp_path, command)
+    eventually(lambda: "ready" in tmux(keeper, "capture-pane", "-p", "-t", session.key))
+    assert first_screen(keeper, session).data.startswith("\x1b]2;a title, é #{host}\x07".encode())
+
+
+def test_the_first_screen_gives_no_title_if_none_was_set(
+    keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    """tmux gives a new pane the name of the host as its title, which no program set."""
+    command = program(tmp_path / "untitled.py", """
+        import os, time
+        os.write(1, b"ready")
+        time.sleep(600)
+    """)  # fmt: skip
+    session = new(keeper, tmp_path, command)
+    eventually(lambda: "ready" in tmux(keeper, "capture-pane", "-p", "-t", session.key))
+    assert tmux(keeper, "display-message", "-p", "-t", session.key, "#{pane_title}").strip()
+    assert first_screen(keeper, session).data.startswith(b"\x1b]2;\x07")
 
 
 def test_the_first_screen_says_the_history_limit_of_the_pane(
