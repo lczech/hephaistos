@@ -382,3 +382,30 @@ def test_reaped_signals_each_process_by_the_pidfd_it_holds(monkeypatch: pytest.M
         reaped.append(pid)
         assert Path(f"/proc/{pid}").exists()
     eventually(lambda: not Path(f"/proc/{pid}").exists())  # ended, reaped by its new parent
+
+
+#: A test whose Keeper finds a database it cannot read as it ends: its server ends all the same.
+BROKEN = """
+import uuid
+
+import pytest
+
+
+@pytest.mark.tmux
+def test_breaking(keeper, paths, tmp_path_factory):
+    keeper.create(uuid.uuid4(), "api", tmp_path_factory.getbasetemp(), None, {})
+    (tmp_path_factory.getbasetemp().parent / "socket").write_text(str(keeper.socket_path))
+    paths.database.parent.mkdir(parents=True)
+    paths.database.write_text("not a database")
+"""
+
+
+@pytest.mark.tmux
+def test_a_keeper_ends_its_server_whatever_fails_as_it_ends(own_run: pytest.Pytester) -> None:
+    pytester = own_run
+    pytester.makepyfile(test_broken=BROKEN)
+    result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--import-mode=importlib")
+    result.assert_outcomes(passed=1, errors=1)
+    result.stdout.fnmatch_lines(["*DatabaseError*"])
+    socket_path = Path(next(pytester.path.rglob("socket")).read_text())
+    assert not socket_path.exists()

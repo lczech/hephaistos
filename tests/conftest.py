@@ -241,21 +241,35 @@ def ending_terminals(
         created.add(terminal_id)
         return create(self, terminal_id, *args, **kwargs)
 
+    def listed() -> None:
+        with contextlib.suppress(KeeperError):
+            found = sessions(keeper)
+            created.update(each.terminal_id for each in found if each.terminal_id is not None)
+
+    def stored() -> None:
+        if paths.database.exists():
+            with read_session(paths) as session:
+                created.update(terminal.id for terminal in terminal_states.on_this_machine(session))
+
+    def kill_leftovers() -> None:
+        with contextlib.ExitStack() as each:
+            for terminal_id in sorted(created):
+                for scoped in (False, True) if keeper.scopes else (False,):
+                    each.callback(kill_quietly, terminal_id, scoped=scoped)
+
+    def kill_quietly(terminal_id: uuid.UUID, *, scoped: bool) -> None:
+        with contextlib.suppress(KeeperError):
+            kill(keeper, terminal_id, scoped=scoped)
+
     monkeypatch.setattr(TmuxKeeper, "create", recorded)
-    yield
-    # Whatever fails here, e.g. a tmux a test made fail, leaves what it misses to the check at
-    # the end of the run.
-    with contextlib.suppress(KeeperError):
-        listed = sessions(keeper)
-        created.update(each.terminal_id for each in listed if each.terminal_id is not None)
-    if paths.database.exists():
-        with read_session(paths) as session:
-            created.update(terminal.id for terminal in terminal_states.on_this_machine(session))
-    kill_server(keeper)
-    for terminal_id in sorted(created):
-        for scoped in (False, True) if keeper.scopes else (False,):
-            with contextlib.suppress(KeeperError):
-                kill(keeper, terminal_id, scoped=scoped)
+    # Each step runs whatever the test, or a step before, raised, last to first: what failed is
+    # raised once all ran, and what a step missed is left to the check at the end of the run.
+    with contextlib.ExitStack() as ending:
+        ending.callback(kill_leftovers)
+        ending.callback(kill_server, keeper)
+        ending.callback(stored)
+        ending.callback(listed)
+        yield
 
 
 @pytest.fixture
@@ -290,10 +304,11 @@ def systemd_keeper(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> Iterator[Tm
     def settled(pid: int) -> bool:  # in its scope, or ended
         return (scope_of(pid) or TERMINAL_UNIT).startswith(TERMINAL_UNIT)
 
-    with ending_terminals(found, paths, monkeypatch):
-        yield found
-        for session in found.sessions() if found.running() else []:
-            if session.terminal_id is not None and session.pid is not None:
-                eventually(functools.partial(settled, session.pid))
-    assert found.scopes is not None
-    found.scopes.stop_empty(f"{TERMINAL_UNIT}-*.scope")
+    try:
+        with ending_terminals(found, paths, monkeypatch):
+            yield found
+            for session in found.sessions() if found.running() else []:
+                if session.terminal_id is not None and session.pid is not None:
+                    eventually(functools.partial(settled, session.pid))
+    finally:
+        manager.stop_empty(f"{TERMINAL_UNIT}-*.scope")
