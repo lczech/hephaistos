@@ -384,6 +384,37 @@ def test_reaped_signals_each_process_by_the_pidfd_it_holds(monkeypatch: pytest.M
     eventually(lambda: not Path(f"/proc/{pid}").exists())  # ended, reaped by its new parent
 
 
+#: A test that leaves a child of pytest running, which names it in `pid`; and starts the resource
+#: tracker of multiprocessing, which ends with pytest.
+LEAVING_A_CHILD = """
+import subprocess
+from multiprocessing import resource_tracker
+
+import guards
+
+guards.LEFTOVERS_END = 0.5  # it never ends
+
+
+def test_leaving_a_child(tmp_path_factory):
+    resource_tracker.ensure_running()
+    child = subprocess.Popen(["sleep", "60"])
+    (tmp_path_factory.getbasetemp().parent / "pid").write_text(str(child.pid))
+"""
+
+
+def test_a_run_that_leaves_a_child_running_fails(own_run: pytest.Pytester, reaped: Reaped) -> None:
+    """Naming it, but not the resource tracker of multiprocessing."""
+    pytester = own_run
+    pytester.makepyfile(test_leaving=LEAVING_A_CHILD)
+    result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--import-mode=importlib")
+    pid = int(next(pytester.path.rglob("pid")).read_text())
+    reaped.append(pid)
+    result.assert_outcomes(passed=1)
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    left = [line for line in result.stdout.lines if line.startswith("left running:")]
+    assert left == [f"left running: {pid} sleep 60"]
+
+
 #: A test whose Keeper finds a database it cannot read as it ends: its server ends all the same.
 BROKEN = """
 import uuid

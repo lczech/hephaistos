@@ -63,9 +63,11 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     session.stash[RUN] = guards.start_run()
 
 
+@pytest.hookimpl(trylast=True)
 def pytest_sessionfinish(session: pytest.Session) -> None:
     """Fails the run if a process it started still runs, or the audit hook refused something
-    outside the tests; it lists each, and kills nothing."""
+    outside the tests; it lists each, and kills nothing. Last, after pytest tore down the
+    fixtures of the session, which may end processes."""
     found = [f"left running: {each}" for each in guards.leftovers(session.stash[RUN])]
     found += guards.refused()
     if not found:

@@ -12,6 +12,7 @@ import urllib.parse
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from multiprocessing import resource_tracker
 from pathlib import Path
 from types import MappingProxyType
 from typing import NamedTuple, cast
@@ -426,14 +427,38 @@ def _command(pid: int) -> str:
     return subprocess.run(ps, capture_output=True, text=True, check=False).stdout.strip()
 
 
+def _resource_tracker() -> int | None:
+    """The process of the resource tracker of multiprocessing, if it started: a child of this
+    one, which ends with it. By the ID that multiprocessing keeps of it, which it does not
+    document: none of its API names it."""
+    tracker = resource_tracker._resource_tracker  # noqa: SLF001  # pyright: ignore[reportPrivateUsage] - see above
+    found = getattr(tracker, "_pid", None)
+    return found if isinstance(found, int) else None
+
+
+def _marked(run: str) -> list[int]:
+    """The processes whose environment names the run `run`, by pid, but this process and the
+    resource tracker of multiprocessing: on Linux, also those this process started, which
+    `processes.with_variable` spares; elsewhere, only the others."""
+    if not (processes.PROC / "self" / "environ").exists():
+        return [process.pid for process in processes.with_variable(RUN_VARIABLE, run)]
+    spared = {os.getpid(), _resource_tracker()}
+    return [
+        pid
+        for entry in processes.PROC.iterdir()
+        if entry.name.isdecimal()
+        and (pid := int(entry.name)) not in spared
+        and processes.has_variable(pid, RUN_VARIABLE, run)
+    ]
+
+
 def leftovers(run: str) -> list[str]:
     """The processes left by the run `run`, by their IDs and command lines: those whose
-    environment names it, once LEFTOVERS_END passed, as `processes.with_variable` finds them.
+    environment names it, once LEFTOVERS_END passed (`_marked`).
 
-    Not this process, nor what it started while that still runs, e.g. the resource tracker of
-    multiprocessing, which ends with it: those are its children, not left yet.
+    Also those that this process started, which run on as no test ended them.
     """
     until = time.monotonic() + LEFTOVERS_END
-    while (found := processes.with_variable(RUN_VARIABLE, run)) and time.monotonic() < until:
+    while (found := _marked(run)) and time.monotonic() < until:
         time.sleep(0.1)
-    return [f"{process.pid} {_command(process.pid)}" for process in found]
+    return [f"{pid} {_command(pid)}" for pid in sorted(found)]
