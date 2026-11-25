@@ -14,7 +14,7 @@ import socket
 import subprocess
 import time
 import uuid
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Self
@@ -315,7 +315,7 @@ def _hold(pid: int, run: str | None = None) -> int | None:
 
 
 @contextlib.contextmanager
-def held(pid: int) -> Iterator[int]:
+def held(pid: int) -> Generator[int]:
     """A pidfd for the process `pid` of this test, closed afterwards, so that no signal sent by
     it reaches another (`_hold`); fails the test where `pid` names none of it."""
     found = _hold(pid)
