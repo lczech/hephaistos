@@ -50,7 +50,9 @@ export function TerminalDialog({ asked, onClose }: Props) {
             <Heading slot="title" className={styles.title}>
               Close {asked.name}?
             </Heading>
-            <p>{asked.running}; closing ends it.</p>
+            <p>{asked.running}.</p>
+            {/* Naming its buttons, as docs/style.md says of questions. */}
+            <p>"Close terminal" ends what is running in it.</p>
             <div className={styles.buttons}>
               <Button className={controls.action} autoFocus onPress={onClose}>
                 Cancel

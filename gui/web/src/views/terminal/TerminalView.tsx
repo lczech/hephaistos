@@ -194,7 +194,7 @@ function ours(event: KeyboardEvent): boolean {
 
 /** The question before closing Terminal Views whose Terminals run a program, as the Core found
  * right before closing: Close terminal ends it, Keep running closes only the tab, Enter takes
- * Cancel. */
+ * Cancel; its text names its buttons, as docs/style.md says of questions. */
 const RUNNING: CloseQuestion = {
   title: (lost) =>
     lost.length === 1 ? `Close ${lost[0]?.label}?` : `Close ${lost.length} terminals?`,

@@ -13,7 +13,7 @@ interface DialogProps {
   onCancel: () => void;
   /** Its buttons, in their order, each with what it does; one focused first (`autoFocus`). */
   buttons: ReactNode;
-  /** What it says between its title and its buttons. */
+  /** What it says between its title and its buttons: naming them, as docs/style.md says. */
   children?: ReactNode;
 }
 

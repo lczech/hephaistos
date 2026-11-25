@@ -287,7 +287,8 @@ describe("the Terminals View", () => {
       within(await menuOf("web")).getByRole("menuitem", { name: "Close terminal" }),
     );
     const dialog = await screen.findByRole("alertdialog", { name: "Close web?" });
-    expect(dialog).toHaveTextContent("'vim' is running in web; closing ends it.");
+    expect(dialog).toHaveTextContent("'vim' is running in web.");
+    expect(dialog).toHaveTextContent('"Close terminal" ends what is running in it.');
     expect(await closes(requests)).toEqual([true, true]); // asked the Core, not the list
     await userEvent.click(within(dialog).getByRole("button", { name: "Close terminal" }));
     await waitFor(async () => expect(await closes(requests)).toEqual([true, true, false]));

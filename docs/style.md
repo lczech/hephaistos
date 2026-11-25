@@ -27,4 +27,7 @@ A fragment is fine where it is clear and asks nothing of the user, as `permissio
 3. A remedy names the exact command or option, and what it then does: "add --yes to replace the systemd unit and restart the daemon without asking"; "hephaistos is not set up on this machine; run `hephaistos setup`".
 4. A comparison names what is compared, and each side: not "the daemon has none, this shell /tmp/x", but "HEPHAISTOS_HOME: not set in the unit, /tmp/x in this shell".
 
+A question names its buttons verbatim, in double quotes, and says what each does.
+E.g. `"Close terminal" ends what is running in it; "Keep running" closes only the tab.`
+
 To check a message, read each clause on its own, and ask who does what.
