@@ -104,10 +104,8 @@ def _real(path: Path) -> str:
     return os.path.realpath(path)
 
 
-def _identity(path: object) -> tuple[int, int] | None:
+def _identity(path: str | bytes) -> tuple[int, int] | None:
     """The device and inode of the file that the path `path` leads to; None where none."""
-    if not isinstance(path, str | bytes | os.PathLike):
-        return None
     try:
         found = Path(os.fsdecode(path)).stat()
     except (OSError, ValueError):  # e.g. gone, or a null byte in it
