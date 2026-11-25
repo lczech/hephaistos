@@ -418,8 +418,24 @@ def close_reason(text: str) -> str:
 
 
 def _find(paths: Paths, keeper: TmuxKeeper, terminal_id: uuid.UUID) -> Session | Gone:
-    """The session of a Terminal, as observed now, or why it has none to show."""
+    """The session of a Terminal, or why it has none to show.
+
+    Usually one listing of tmux, of this Terminal alone, each command within the tmux deadline:
+    its session, if listed alone by its ID and its row stored has one, as an observation would
+    find it then. Otherwise, as observed now: an observation takes as long as all Terminals do,
+    unbounded; it gives a session that copied the ID one of its own, so that one is left.
+    """
+    if (listed := keeper.session_of(terminal_id)) is not None and _why(paths, terminal_id) is None:
+        return listed
     observer.observe(paths, keeper)
+    if (why := _why(paths, terminal_id)) is not None:
+        return why
+    listed = [item for item in keeper.sessions() if item.terminal_id == terminal_id]
+    return listed[0] if listed else "closed"  # closed since it was observed
+
+
+def _why(paths: Paths, terminal_id: uuid.UUID) -> Gone | None:
+    """Why a Terminal has no session to show, as its row stored says; None if it has one."""
     with read_session(paths) as session:
         found = terminals.by_id(session, terminal_id)
     if found is None:
@@ -432,8 +448,7 @@ def _find(paths: Paths, keeper: TmuxKeeper, terminal_id: uuid.UUID) -> Session |
         return "ended"
     if found.session_gone:
         return "screen"
-    listed = [item for item in keeper.sessions() if item.terminal_id == terminal_id]
-    return listed[0] if listed else "closed"  # closed since it was observed
+    return None
 
 
 class Flow:

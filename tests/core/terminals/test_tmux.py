@@ -25,6 +25,7 @@ from hephaistos.core.terminals.keeper import (
 from hephaistos.core.terminals.tmux import (
     BUS_VARIABLE,
     CONFIG_OPTION,
+    ID_OPTION,
     NO_BUS,
     Installation,
     TmuxKeeper,
@@ -207,6 +208,33 @@ def test_names_are_matched_exactly(keeper: TmuxKeeper, tmp_path: Path) -> None:
     new(keeper, "a", tmp_path)
     keeper.kill(keeper.session("a"))
     assert [session.name for session in keeper.sessions()] == ["ab"]
+
+
+def test_the_session_of_a_terminal_is_listed_by_its_id(keeper: TmuxKeeper, tmp_path: Path) -> None:
+    assert keeper.session_of(uuid.uuid4()) is None  # without a server
+    new(keeper, "api", tmp_path)
+    web = new(keeper, "web", tmp_path)
+    assert web.terminal_id is not None
+    found = keeper.session_of(web.terminal_id)
+    assert found is not None
+    assert (found.key, found.name, found.directory) == (web.key, "web", tmp_path)
+    assert keeper.session_of(uuid.uuid4()) is None
+
+
+def test_the_session_of_a_terminal_is_none_unless_listed_alone_as_written(
+    keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    """Which of several holds the ID, or one spelled otherwise, an observation tells."""
+    web = new(keeper, "web", tmp_path)
+    assert web.terminal_id is not None
+    tmux(keeper, "set-option", "-t", "=web:", ID_OPTION, str(web.terminal_id).upper())
+    assert keeper.session_of(web.terminal_id) is None
+    tmux(keeper, "set-option", "-t", "=web:", ID_OPTION, str(web.terminal_id))
+    copy = new(keeper, "copy", tmp_path)
+    tmux(keeper, "set-option", "-t", "=copy:", ID_OPTION, str(web.terminal_id))
+    assert keeper.session_of(web.terminal_id) is None
+    keeper.kill(copy)
+    assert keeper.session_of(web.terminal_id) is not None
 
 
 def test_rename(keeper: TmuxKeeper, tmp_path: Path) -> None:

@@ -683,10 +683,24 @@ class TmuxKeeper:
         """All sessions, as `sessions`, with what runs in them; and the IDs of those not read."""
         return self._listing(programs=True)
 
-    def _listing(self, *, programs: bool) -> Listing:
-        """All sessions, with what runs in them, which takes a ps, only with `programs`."""
+    def session_of(self, terminal_id: uuid.UUID) -> Session | None:
+        """The session of a Terminal, as `sessions` lists it, if tmux lists it alone by its ID.
+
+        None also where several hold the ID, or one holds it spelled otherwise, as `uuid.UUID`
+        reads it too, e.g. in upper case: which session is that of the Terminal, or whether one
+        is, only an observation tells, which compares the IDs read from all sessions.
+        """
+        found = self._listing(programs=False, only=terminal_id).sessions
+        return found[0] if len(found) == 1 and found[0].id_text == str(terminal_id) else None
+
+    def _listing(self, *, programs: bool, only: uuid.UUID | None = None) -> Listing:
+        """All sessions, or that of the Terminal `only`; what runs in them only with `programs`.
+
+        What runs in them takes a ps.
+        """
         self.check()
-        result = self._client("list-panes", "-a", "-F", _FORMAT)
+        chosen = [] if only is None else ["-f", f"#{{==:#{{{ID_OPTION}}},{only}}}"]
+        result = self._client("list-panes", "-a", *chosen, "-F", _FORMAT)
         if result.returncode != 0:
             if not self.running() or not self._keys():  # no server, or one without sessions
                 return Listing([])

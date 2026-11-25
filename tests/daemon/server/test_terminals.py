@@ -36,7 +36,7 @@ from hephaistos.core.terminals.keeper import (
     NoSuchSessionError,
     Session,
 )
-from hephaistos.core.terminals.tmux import MissingError, TmuxKeeper
+from hephaistos.core.terminals.tmux import ID_OPTION, MissingError, TmuxKeeper
 from hephaistos.core.terminals.tmux_stream import TmuxStream
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
@@ -435,6 +435,59 @@ def test_a_stream_shows_the_terminal_and_takes_keys(
     eventually(lambda: keeper.session("sh").attached == 0)  # closing it detached
 
 
+def test_a_stream_of_a_terminal_tmux_lists_starts_without_observing(
+    client: TestClient, paths: Paths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An observation takes as long as all Terminals do; a listing of tmux is bounded."""
+    terminal = created(client, tmp_path, command=["sleep", "600"])
+    observed: list[Paths] = []
+
+    def observe(paths: Paths, keeper: TmuxKeeper) -> None:
+        del keeper
+        observed.append(paths)
+
+    monkeypatch.setattr(observer, "observe", observe)
+    with connect(client, terminal["id"]) as socket:
+        opened(socket, paths)
+        until(socket, "screen")
+    assert observed == []
+
+
+def test_a_stream_shows_the_terminal_whose_id_a_session_by_hand_copied(
+    client: TestClient, paths: Paths, keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    """The copy, named to be listed first, is not shown: observing gives it an ID of its own."""
+    terminal = created(client, tmp_path, name="web", command=["sleep", "600"])
+    tmux(keeper, "new-session", "-d", "-s", "a-copy", "-c", str(tmp_path), "sleep", "600")
+    tmux(keeper, "set-option", "-t", "=a-copy:", ID_OPTION, terminal["id"])
+    with connect(client, terminal["id"]) as socket:
+        opened(socket, paths)
+        until(socket, "screen")
+        assert (keeper.session("web").attached, keeper.session("a-copy").attached) == (1, 0)
+    assert keeper.session("a-copy").terminal_id not in (None, uuid.UUID(terminal["id"]))
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    [str.upper, lambda text: uuid.UUID(text).hex, lambda text: f"{{{text}}}"],
+    ids=["upper", "hex", "braced"],
+)
+def test_a_stream_shows_a_terminal_whose_id_is_spelled_otherwise(
+    client: TestClient,
+    paths: Paths,
+    keeper: TmuxKeeper,
+    tmp_path: Path,
+    spelling: Callable[[str], str],
+) -> None:
+    """E.g. set by hand: tmux holds it as text, read as the same ID."""
+    terminal = created(client, tmp_path, name="web", command=["sleep", "600"])
+    tmux(keeper, "set-option", "-t", "=web:", ID_OPTION, spelling(terminal["id"]))
+    with connect(client, terminal["id"]) as socket:
+        opened(socket, paths)
+        until(socket, "screen")
+        assert keeper.session("web").attached == 1
+
+
 def test_a_stream_is_refused_without_the_token_or_a_size(
     client: TestClient, paths: Paths, tmp_path: Path
 ) -> None:
@@ -703,16 +756,16 @@ def test_a_stream_beats_while_it_sends_nothing_else(
 def test_a_stream_beats_while_the_server_finds_its_terminal(
     client: TestClient, paths: Paths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Finding it observes the Terminals first, which may take long, e.g. under load."""
+    """Finding it asks tmux first, which may take long, e.g. under load."""
     monkeypatch.setattr(streams, "HEARTBEAT", 0.2)
     terminal = created(client, tmp_path, name="slow", command=["sleep", "600"])
-    real = observer.observe
+    real = TmuxKeeper.session_of
 
-    def slowly(paths: Paths, keeper: TmuxKeeper) -> None:
+    def slowly(self: TmuxKeeper, terminal_id: uuid.UUID) -> Session | None:
         time.sleep(3 * streams.HEARTBEAT)
-        real(paths, keeper)
+        return real(self, terminal_id)
 
-    monkeypatch.setattr(observer, "observe", slowly)
+    monkeypatch.setattr(TmuxKeeper, "session_of", slowly)
     with connect(client, terminal["id"]) as socket:
         opened(socket, paths)
         assert "heartbeat" in json.loads(received(socket))
