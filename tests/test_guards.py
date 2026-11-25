@@ -497,3 +497,51 @@ def test_a_keeper_ends_its_server_whatever_fails_as_it_ends(own_run: pytest.Pyte
     result.stdout.fnmatch_lines(["*DatabaseError*"])
     socket_path = Path(next(pytester.path.rglob("socket")).read_text())
     assert not socket_path.exists()
+
+
+#: A test whose Terminal leaves a program that ends only once asked twice after it was killed:
+#: the Keeper and how it ends what is left of a Terminal stand-ins, which name what they were
+#: asked in `asked`.
+LINGERING = """
+import uuid
+
+import pytest
+
+from hephaistos.core.terminals.tmux import TmuxKeeper
+
+
+@pytest.fixture
+def lingering(monkeypatch, tmp_path_factory):
+    asked = tmp_path_factory.getbasetemp().parent / "asked"
+    left = [["sleep"], ["sleep"]]
+
+    def record(what):
+        with asked.open("a") as file:
+            file.write(f"{what}\\n")
+
+    def kill_leftovers(self, terminal_id, *, scoped):
+        record("killed")
+        return True
+
+    def leftovers(self, terminal_id, *, scoped):
+        record("asked")
+        return left.pop() if left else []
+
+    monkeypatch.setattr(TmuxKeeper, "create", lambda *_: None)
+    monkeypatch.setattr(TmuxKeeper, "kill_leftovers", kill_leftovers)
+    monkeypatch.setattr(TmuxKeeper, "leftovers", leftovers)
+
+
+def test_lingering(lingering, keeper):
+    keeper.create(uuid.uuid4())
+"""
+
+
+def test_a_keeper_waits_until_what_it_killed_of_a_terminal_ended(own_run: pytest.Pytester) -> None:
+    """Asking what is left until none is, as it ends: not only killing it."""
+    pytester = own_run
+    pytester.makepyfile(test_lingering=LINGERING)
+    result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--import-mode=importlib")
+    result.assert_outcomes(passed=1)
+    asked = next(pytester.path.rglob("asked")).read_text().split()
+    assert asked == ["killed", "asked", "asked", "asked"]

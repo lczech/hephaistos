@@ -22,7 +22,7 @@ from hephaistos.core.terminals.tmux import TERMINAL_UNIT, TmuxKeeper, scope_of
 from hephaistos.core.utils import commit_graph, processes, scopes
 from hephaistos.core.utils.paths import HOME_VARIABLE, PATH_VARIABLES, Paths
 from hephaistos.desktop import apparmor
-from support import Reaped, Spawn, eventually, hostnamectl
+from support import KILLED_END, Reaped, Spawn, eventually, hostnamectl
 
 # Typer reads this when it first formats output: plain text, even where GITHUB_ACTIONS or
 # FORCE_COLOR would colour usage errors and help.
@@ -229,7 +229,8 @@ def ending_terminals(
     keeper: TmuxKeeper, paths: Paths, monkeypatch: pytest.MonkeyPatch
 ) -> Generator[None]:
     """Ends the Terminals of a test, on the server of `keeper`, whatever it did: its server,
-    then what is left of each (`Keeper.kill_leftovers`), e.g. a job that ignored SIGHUP.
+    then what is left of each (`Keeper.kill_leftovers`), e.g. a job that ignored SIGHUP, waiting
+    until none is left (`Keeper.leftovers`), for KILLED_END at most.
 
     The Terminals are those created in this process, as each TmuxKeeper records here, those in
     the State, e.g. created by other processes, and those listed as it ends. By their scope,
@@ -238,7 +239,8 @@ def ending_terminals(
     """
     created: set[uuid.UUID] = set()
     # As they are before the test, which may replace them, e.g. by one that kills nothing.
-    create, kill, sessions = TmuxKeeper.create, TmuxKeeper.kill_leftovers, TmuxKeeper.sessions
+    create, sessions = TmuxKeeper.create, TmuxKeeper.sessions
+    kill, left = TmuxKeeper.kill_leftovers, TmuxKeeper.leftovers
 
     def recorded(self: TmuxKeeper, terminal_id: uuid.UUID, *args: Any, **kwargs: Any) -> Session:  # noqa: ANN401 - those of `create`
         created.add(terminal_id)
@@ -262,7 +264,8 @@ def ending_terminals(
 
     def kill_quietly(terminal_id: uuid.UUID, *, scoped: bool) -> None:
         with contextlib.suppress(KeeperError):
-            kill(keeper, terminal_id, scoped=scoped)
+            if kill(keeper, terminal_id, scoped=scoped):
+                eventually(lambda: not left(keeper, terminal_id, scoped=scoped), KILLED_END)
 
     monkeypatch.setattr(TmuxKeeper, "create", recorded)
     # Each step runs whatever the test, or a step before, raised, last to first: what failed is
