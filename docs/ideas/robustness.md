@@ -37,3 +37,4 @@ They come from reading the source: each needs a test that shows it before its fi
 A filesystem that hangs is the same problem in time rather than in errors: one stuck mount must not hold the listings and texts of the others.
 The file-view branch plans a pool per mount for all access to the files of the user ("A pool per mount" in its `docs/ideas/daemon.md`, and its roadmap): an anyio `CapacityLimiter` per Filesystem inside a global one, a cap on stuck threads per mount, and an answer at once past it.
 The items here about files (6) fit into that pool once it exists.
+`tmux_path` (`core/terminals/tmux.py`) calls `Path.exists` on the paths tmux prints with escapes, which a stuck network mount can hold, beyond the deadline of tmux commands, in each listing of the Terminals; it fits that pool too.
