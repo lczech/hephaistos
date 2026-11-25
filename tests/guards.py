@@ -88,13 +88,14 @@ def failing_tools() -> Path:
 @dataclass(frozen=True)
 class Places:
     """Where the files of hephaistos are, which the audit hook keeps from the tests: real paths;
-    the sockets of the real tmux servers, and the port of the real Daemon, which no test reaches."""
+    the sockets of the real tmux servers, and the ports of the real Daemon, which no test
+    reaches."""
 
     folders: tuple[str, ...]  # nothing in them is written
     files: frozenset[str]  # nor are these
     databases: frozenset[str]  # nor even opened, also to read
     sockets: frozenset[str] = frozenset()
-    port: int = 0
+    ports: frozenset[int] = frozenset()
     #: The file of each of `databases` that exists, by device and inode (`_identity`).
     database_files: frozenset[tuple[int, int]] = frozenset()
 
@@ -121,9 +122,24 @@ def _inside(path: str, folder: str) -> bool:
 
 #: The socket of a tmux server started without `-L`, as tmux(1) names it.
 TMUX_DEFAULT = "default"
-#: The port of the real Daemon, where its Server listens by default; the tests start theirs on
+#: The port where the Server of the real Daemon listens by default; the tests start theirs on
 #: others.
 DAEMON_PORT = config.DEFAULTS.server.port
+
+
+def _ports(found: list[Paths]) -> frozenset[int]:
+    """The ports where the Server of the real Daemon may listen: by default, and as the config
+    in each of `found` sets it, with the setting variables of this environment and without,
+    as the Daemon may run without them; those that cannot be read are left out."""
+    without = {k: v for k, v in os.environ.items() if not k.startswith(config.PREFIX)}
+    ports = {DAEMON_PORT}
+    for paths in found:
+        for env in (os.environ, without):
+            try:
+                ports.add(config.load(paths.config_dir, env=env).settings.server.port)
+            except (config.ConfigError, OSError):
+                continue
+    return frozenset(ports)
 
 
 def _keeper(socket: str) -> TmuxKeeper:
@@ -139,7 +155,8 @@ def real_places() -> Places:
     creates them with their parents: under HEPHAISTOS_HOME if set, and the XDG ones, which the
     Daemon of the user may use instead. The folder of the systemd user unit, and the launcher
     entry and its icon. The sockets of tmux, where a Keeper finds them: that of the Daemon by
-    default, also as named under HEPHAISTOS_HOME, and the default one of tmux.
+    default, also as named under HEPHAISTOS_HOME, and the default one of tmux. The ports of the
+    real Daemon (`_ports`).
     """
     found = [Paths.from_environment(os.environ)]
     if HOME_VARIABLE in os.environ:
@@ -162,7 +179,7 @@ def real_places() -> Places:
             str(_keeper(name).socket_path)
             for name in (DEFAULT_SOCKET, socket_name("auto"), TMUX_DEFAULT)
         ),
-        port=DAEMON_PORT,
+        ports=_ports(found),
         database_files=frozenset(filter(None, map(_identity, databases))),
     )
 
@@ -337,7 +354,7 @@ def _sent(sock: object, address: object, places: Places) -> tuple[str, str] | No
     shown = f"[{host}]:{at}" if family == socket.AF_INET6 else f"{host}:{at}"
     if not _local(host):
         return shown, "another machine"
-    if at == places.port:
+    if at in places.ports:
         return shown, "the port of the real daemon of hephaistos"
     return None
 

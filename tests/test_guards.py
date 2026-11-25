@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 import guards
+from hephaistos.core import config
 from hephaistos.core.utils.paths import DATABASE_NAME, HOME_VARIABLE, machine_key
 from hephaistos.desktop import apparmor
 from support import Reaped, eventually
@@ -163,6 +164,21 @@ def test_the_real_places_are_those_of_the_environment(
     }
 
 
+def test_the_ports_of_the_real_daemon_are_those_its_config_may_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In the config under HEPHAISTOS_HOME and in the XDG one, in a variable of the environment,
+    and by default."""
+    home = Path(os.path.realpath(tmp_path))
+    monkeypatch.setenv("HOME", str(home / "user"))
+    monkeypatch.setenv(HOME_VARIABLE, str(home / "ours"))
+    for folder, port in [(home / "ours", 9001), (home / "user" / ".config" / "hephaistos", 9002)]:
+        folder.mkdir(parents=True)
+        (folder / "config.toml").write_text(f"[server]\nport = {port}\n")
+    monkeypatch.setenv(config.variable("server.port"), "9003")
+    assert guards.real_places().ports == {guards.DAEMON_PORT, 9001, 9002, 9003}
+
+
 #: Tests that reach a real folder, as the guards record it, in a run of their own.
 REACHING = """
 import contextlib
@@ -266,7 +282,7 @@ def test_a_run_that_leaves_a_process_running_fails(
 
 ANOTHER = "another machine"
 DAEMON = "the port of the real daemon of hephaistos"
-PORT = guards.PLACES.port
+PORT = guards.DAEMON_PORT
 
 #: What the audit hook refuses of the network, as `sys.audit` raises it, which connects nothing:
 #: the event, the family of the socket, the address and the place shown, and what it is there.
