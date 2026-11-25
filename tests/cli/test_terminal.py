@@ -912,7 +912,7 @@ def test_close_names_what_is_still_running(
     assert ok("list")[1].split()[1:5] == ["closing", "(python3", "is", "still"]
     shown = fields_of(ok("show", "api")[1:])
     assert shown["status"] == "closing (python3 is still running)"
-    assert shown["next"] == "`hephaistos terminal kill api` kills what still runs in it"
+    assert shown["next"] == "`hephaistos terminal kill api` kills what is still running in it"
     with monkeypatch.context() as unkillable:  # e.g. a process of root in its scope
         unkillable.setattr(TmuxKeeper, "kill_leftovers", kill_nothing)
         assert failed("kill", "api") == (
@@ -941,7 +941,7 @@ def test_a_lost_one_says_what_is_still_running(
     shown = fields_of(ok("show", "api"))
     assert shown["status"] == "lost (tmux server ended; python3 is still running)"
     assert shown["next"] == (
-        "`hephaistos terminal kill api` kills what still runs of it;"
+        "`hephaistos terminal kill api` kills what is still running in it;"
         " then `hephaistos terminal attach api` restores it, as a new shell"
     )
     said = "Closed lost terminal api; python3 is still running in it;"
@@ -993,7 +993,7 @@ def test_one_that_closed_by_itself_says_what_is_still_running(
     shown = fields_of(ok("show", "api"))
     assert shown["status"] == "ended (session closed; python3 is still running)"
     assert shown["next"] == (
-        "`hephaistos terminal kill api` kills what still runs of it, and removes it"
+        "`hephaistos terminal kill api` kills what is still running in it, and removes it"
     )
     assert ok("kill", "api") == ["Removed ended terminal api"]
     assert len(ok("list")) == 1

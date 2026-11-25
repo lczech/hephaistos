@@ -288,17 +288,17 @@ def _next_fields(state: TerminalState) -> list[tuple[str, str]]:
     )
     # What is left of one gone with its server, e.g. a program that ignored SIGHUP.
     removes = (
-        f"`{kill}` kills what still runs of it, and removes it"
+        f"`{kill}` kills what is still running in it, and removes it"
         if state.still_running
         else f"`{close}` removes it"
     )
     if state.status is terminals.TerminalStatus.LOST and state.still_running:
         restores = f"`{attach}` restores it, as a new shell"
-        return [("next", f"`{kill}` kills what still runs of it; then {restores}")]
+        return [("next", f"`{kill}` kills what is still running in it; then {restores}")]
     if state.status is terminals.TerminalStatus.LOST:
         return [("next", f"`{attach}` restores it, as a new shell; {removes}")]
     if state.status is terminals.TerminalStatus.CLOSING:
-        return [("next", f"`{kill}` kills what still runs in it")]
+        return [("next", f"`{kill}` kills what is still running in it")]
     if state.session_gone:
         return [("next", removes)]
     return []
