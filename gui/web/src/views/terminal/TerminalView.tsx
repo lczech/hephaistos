@@ -202,12 +202,22 @@ export function droppedPaths(
     .getData("text/uri-list")
     .split(/\r?\n/)
     .filter((line) => line.startsWith("file://"))
-    .map((line) => decodeURIComponent(new URL(line).pathname));
+    .flatMap(pathOf);
   const paths =
     uris.length > 0 || desktop === undefined
       ? uris
       : Array.from(dropped.files, (file) => desktop.pathForFile(file));
   return paths.filter((path) => path !== "" && !CONTROL.test(path)); // "": a file on no disk
+}
+
+/** The path of a `file://` URI, decoded; none for a malformed one, e.g. `file:///tmp/%ZZ`, so
+ * that only it is skipped, not the whole drop. */
+function pathOf(uri: string): string[] {
+  try {
+    return [decodeURIComponent(new URL(uri).pathname)];
+  } catch {
+    return []; // URIError of decodeURIComponent, or TypeError of URL
+  }
 }
 
 /** Control characters, which a file's name may hold: pasted, they could end the paste and run

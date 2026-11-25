@@ -1226,6 +1226,14 @@ describe("files dropped", () => {
     expect(droppedPaths(uris, inDesktop)).toEqual(["/a/ä b"]);
   });
 
+  it("skip a malformed URI, keeping the others; with none usable, are the files", () => {
+    expect(droppedPaths(carrying("file:///tmp/%ZZ\nfile:///tmp/ok"), undefined)).toEqual([
+      "/tmp/ok",
+    ]);
+    expect(droppedPaths(carrying("file:///tmp/%ZZ", ["b"]), inDesktop)).toEqual(["/home/me/b"]);
+    expect(droppedPaths(carrying("file:///tmp/%ZZ", ["b"]), undefined)).toEqual([]);
+  });
+
   it("are, without URIs, the paths of the files the Desktop knows; a browser knows none", () => {
     const files = carrying("", ["a b.txt", ""]); // the second made by a page, on no disk
     expect(droppedPaths(files, inDesktop)).toEqual(["/home/me/a b.txt"]);
