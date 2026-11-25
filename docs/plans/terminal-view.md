@@ -7,7 +7,7 @@ Terminals in the Core and the CLI are done ([terminals](../design/core/terminals
 ## Goal
 
 A Terminal View: a Terminal in a Panel that feels like a plain terminal emulator, e.g. GNOME Terminal, with its own scrolling, selection, mouse, keys and colours, and no sign of tmux.
-Closing the Panel, the GUI or the Daemon leaves the Terminal running.
+Closing the GUI or the Daemon leaves the Terminal running; closing the Panel closes it, as [Lifecycle](#lifecycle) says.
 The CLI attaches with plain tmux, which shows that it is tmux.
 
 Terminals on other Machines move to the step "Other Machines and Sync" (to note in the roadmap, on master).
@@ -232,7 +232,7 @@ Decided with the user on 2026-11-24, after trying the Desktop (paste, Ctrl+R and
 Each with tests; to test across them:
 - keys (e.g. Home, End) and colours reach programs as xterm.js sends them;
 - a pane whose size another client sets, e.g. the CLI attached too, still shows well in its Panel;
-- closing the Panel, the GUI or the Daemon leaves the Terminal running, and the View reconnects after the Daemon restarts;
+- closing the GUI or the Daemon leaves the Terminal running, and the View reconnects after the Daemon restarts;
 - a program sees one reply to each of its queries.
 
 Checked in headless Chromium against a scratch Daemon (`.agents/scratch/terminal-view/e2e/across.mjs`, 2026-11-21): Home, End and Up reach bash as `\E[H`, `\E[F`, `\E[A`; DA1 gets one reply, from tmux; the Daemon stopped and started again, the Terminal ran on and its View connected again by itself, keys reaching it. A pane sized by the CLI is covered by the tests of the stream (`Resized`) and the View (`resized`), not yet by hand.
