@@ -377,9 +377,8 @@ describe("the Terminals View", () => {
     expect(within(dialog).getByRole("button", { name: "Rename" })).toBeDisabled(); // unchanged
     await userEvent.clear(field);
     await userEvent.type(field, " web {Enter}");
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "a terminal named web exists",
-    );
+    await waitFor(() => expect(field).toHaveAccessibleDescription("a terminal named web exists"));
+    expect(field).toBeInvalid();
     expect(field).toHaveValue(" web ");
   });
 

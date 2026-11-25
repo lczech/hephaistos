@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   Button,
   Dialog,
+  FieldError,
   Form,
   Heading,
   Input,
@@ -11,13 +12,14 @@ import {
   TextField,
 } from "react-aria-components";
 import { ApiError } from "../../api/client";
+import { useTerminalActions } from "../../api/queries";
 import controls from "../../components/controls.module.css";
 import styles from "./TerminalDialog.module.css";
 
-/** What a dialog of the Terminals View asks: a new name, or whether to close. `onDone` is done
- * once it resolves; a refusal it throws shows in the dialog, which stays. */
+/** What a dialog of the Terminals View asks: a new name for the Terminal `id`, which it gives,
+ * showing a refusal and staying; or whether to close, which `onDone` does. */
 export type Asked =
-  | { kind: "rename"; name: string; onDone: (name: string) => Promise<unknown> }
+  | { kind: "rename"; id: string; name: string }
   | { kind: "close"; name: string; running: string; onDone: () => void };
 
 /** What runs in a Terminal whose close only at its prompt was refused (409), as the Server says
@@ -78,26 +80,26 @@ function Renaming({
   onClose: () => void;
 }) {
   const [name, setName] = useState(asked.name);
-  const [refused, setRefused] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const rename = useTerminalActions().rename;
   const wanted = name.trim();
+  const idle = wanted === "" || wanted === asked.name || rename.isPending;
   return (
     <Dialog className={styles.dialog}>
+      {/* "aria": a name left empty only disables Rename, without a message of the browser. */}
       <Form
+        validationBehavior="aria"
+        validationErrors={rename.error ? { name: rename.error.message } : undefined}
         onSubmit={(event) => {
           event.preventDefault();
-          if (wanted === "" || wanted === asked.name || busy) return;
-          setBusy(true);
-          asked.onDone(wanted).then(onClose, (error: unknown) => {
-            setRefused(error instanceof Error ? error.message : String(error));
-            setBusy(false);
-          });
+          if (!idle) rename.mutate({ id: asked.id, name: wanted }, { onSuccess: onClose });
         }}
       >
         <Heading slot="title" className={styles.title}>
           Rename {asked.name}
         </Heading>
         <TextField
+          name="name"
+          isRequired
           autoFocus
           value={name}
           onChange={setName}
@@ -106,21 +108,13 @@ function Renaming({
         >
           <Label>New name</Label>
           <Input className={controls.field} />
+          <FieldError className={styles.refused} />
         </TextField>
-        {refused && (
-          <p className={styles.refused} role="alert">
-            {refused}
-          </p>
-        )}
         <div className={styles.buttons}>
           <Button className={controls.action} onPress={onClose}>
             Cancel
           </Button>
-          <Button
-            className={controls.action}
-            type="submit"
-            isDisabled={wanted === "" || wanted === asked.name || busy}
-          >
+          <Button className={controls.action} type="submit" isDisabled={idle}>
             Rename
           </Button>
         </div>

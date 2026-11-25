@@ -126,12 +126,7 @@ export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
       id: "rename",
       label: "Rename…",
       icon: SquarePen,
-      onAction: () =>
-        setAsked({
-          kind: "rename",
-          name: terminal.name,
-          onDone: (name) => actions.rename.mutateAsync({ id: terminal.id, name }),
-        }),
+      onAction: () => setAsked({ kind: "rename", id: terminal.id, name: terminal.name }),
     };
     const restore: RowAction[] =
       terminal.status === "lost"
