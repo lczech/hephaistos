@@ -1,4 +1,4 @@
-import type { Terminal } from "@xterm/xterm";
+import type { IWindowOptions, Terminal } from "@xterm/xterm";
 import { describe, expect, it, vi } from "vitest";
 import { dropQueries } from "./queries";
 
@@ -31,9 +31,6 @@ describe("queries of programs", () => {
     expect(handled('csi {"final":"c"}', [])).toBe(true); // DA1
     expect(handled('csi {"prefix":">","final":"c"}', [])).toBe(true); // DA2
     expect(handled('csi {"final":"n"}', [6])).toBe(true); // the cursor's position
-    expect(handled('csi {"final":"t"}', [14])).toBe(true); // a report of the size
-    expect(handled('csi {"final":"t"}', [22, 0])).toBe(false); // the title pushed: an action
-    expect(handled('csi {"final":"t"}', [8, 24, 80])).toBe(false); // not a report
     expect(handled('dcs {"intermediates":"$","final":"q"}', "m")).toBe(true); // DECRQSS
     expect(handled("osc 11", "?")).toBe(true); // the background asked for
     expect(handled("osc 11", "rgb:1e/20/24")).toBe(false); // set: xterm.js takes it
@@ -47,7 +44,11 @@ describe("queries of programs", () => {
 
 describe("queries of programs, with xterm.js itself", () => {
   /** What xterm.js answers to `written`, as typed into the program: nothing, once dropped. */
-  async function answers(written: string, dropping: boolean): Promise<string> {
+  async function answers(
+    written: string,
+    dropping: boolean,
+    windowOptions: IWindowOptions = {},
+  ): Promise<string> {
     const { Terminal } = await import("@xterm/xterm");
     // jsdom has none; xterm.js asks it of the device's pixel ratio, once opened.
     const media = {
@@ -58,7 +59,7 @@ describe("queries of programs, with xterm.js itself", () => {
       removeEventListener() {},
     };
     vi.stubGlobal("matchMedia", () => media);
-    const terminal = new Terminal({ allowProposedApi: true });
+    const terminal = new Terminal({ allowProposedApi: true, windowOptions });
     const element = document.createElement("div");
     document.body.append(element);
     terminal.open(element);
@@ -88,6 +89,13 @@ describe("queries of programs, with xterm.js itself", () => {
   it("are answered by xterm.js alone, so the check below checks something", async () => {
     for (const query of QUERIES) {
       expect(await answers(query, false), JSON.stringify(query)).not.toBe("");
+    }
+  });
+
+  it("leave window reports to xterm.js, which answers none by default", async () => {
+    expect(await answers("\x1b[18t", false, { getWinSizeChars: true })).not.toBe(""); // if allowed
+    for (const report of ["\x1b[14t", "\x1b[16t", "\x1b[18t", "\x1b[21t"]) {
+      expect(await answers(report, false), JSON.stringify(report)).toBe("");
     }
   });
 
