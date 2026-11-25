@@ -70,6 +70,13 @@
   cursor: pointer;
 }
 
+/* Its icon, if any, before its words, as large as they are. */
+.action svg {
+  flex: none;
+  width: var(--icon-text);
+  height: var(--icon-text);
+}
+
 .action:is(:hover, :focus-visible) {
   background: var(--fill-hover);
 }

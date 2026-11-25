@@ -6,15 +6,14 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITerminalOptions, type ITheme, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { ClipboardPaste, Copy, ExternalLink, Skull, TextSelect } from "lucide-react";
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { letterOf } from "../../../../desktop/src/letters";
 import { ApiError, type Schemas } from "../../api/client";
 import { useTerminalActions, useTerminals } from "../../api/queries";
 import { type MenuPlace, useContextMenuTrigger } from "../../components/ContextMenu";
 import controls from "../../components/controls.module.css";
-import { IconButton } from "../../components/IconButton";
 import { type RowAction, RowMenu } from "../../components/list/RowMenu";
-import { BarGroup, ViewBar, ViewPage } from "../../components/ViewBar";
+import { ViewPage } from "../../components/ViewBar";
 import type { HephaistosDesktop } from "../../desktop";
 import { type Look, useAppliedLook } from "../../look";
 import { notify } from "../../notice";
@@ -639,28 +638,30 @@ export function TerminalView({
   let note = gone === null ? STATES[state] : null;
   if (gone === "closing") note = terminal ? closingText(terminal) : "closing…";
   else if (gone !== null) note = `${GONE[gone]}${left}.`;
-  // What its bar offers, which shows only while there is any: Kill for what is left of it. Its
-  // Terminal closes with its Panel.
-  let action: ReactNode = null;
-  if (id && terminal && killable(terminal))
-    action = (
-      <IconButton
-        icon={Skull}
-        label="Kill"
-        title={`${leftText(terminal)}; kill it`}
-        onClick={() => kill(id)}
-      />
-    );
+  const said = note || (ended ? `Its program ${endingText(ended)}; Ctrl+D closes it.` : "");
+  // What its note offers: Kill for what is left of it, then Restore for one lost. Its Terminal
+  // closes with its Panel, so it offers no Close.
+  const killing = id !== undefined && terminal !== undefined && killable(terminal);
   return (
     <ViewPage>
-      {action && (
-        <ViewBar>
-          <BarGroup>{action}</BarGroup>
-        </ViewBar>
-      )}
-      {(note || ended) && (
+      {(said || killing) && (
+        // One line, as high with a button as without, so that it does not move the terminal
+        // below as Kill comes; its text cut short where too long, whole in its tooltip.
         <div className={styles.note} role="status">
-          {note ?? (ended && `Its program ${endingText(ended)}; Ctrl+D closes it.`)}
+          <span className={styles.said} title={said}>
+            {said}
+          </span>
+          {killing && (
+            <button
+              type="button"
+              className={controls.action}
+              title={`${leftText(terminal)}; kill it`}
+              onClick={() => kill(id)}
+            >
+              <Skull aria-hidden="true" />
+              Kill processes
+            </button>
+          )}
           {gone === "lost" && id && (
             <button type="button" className={controls.action} onClick={() => restore(id)}>
               Restore

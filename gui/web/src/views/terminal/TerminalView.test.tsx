@@ -650,7 +650,7 @@ describe("the Terminal View", () => {
       last().drop(1000);
     });
     expect(await screen.findByText("'python3' is still running")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Kill" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Kill processes" })).toBeInTheDocument();
     expect(closed).not.toHaveBeenCalled();
     listed = null; // python3 ended: nothing of it is left
     await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
@@ -943,7 +943,7 @@ describe("the Terminal View", () => {
     await expectSettled();
     expect(FakeStreamSocket.opened).toHaveLength(2); // closing still: not asked again
     expect(closed).not.toHaveBeenCalled();
-    (await screen.findByRole("button", { name: "Kill" })).click();
+    (await screen.findByRole("button", { name: "Kill processes" })).click();
     await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(3)); // its row went
     act(() => last().open());
@@ -984,7 +984,7 @@ describe("the Terminal View", () => {
     expect(
       await screen.findByText("This terminal ended, its session closed; 'make' is still running."),
     ).toBeInTheDocument();
-    const kill = await screen.findByRole("button", { name: "Kill" });
+    const kill = await screen.findByRole("button", { name: "Kill processes" });
     expect(kill).toHaveAttribute(
       "title",
       "'make' is still running after its session closed; kill it",
@@ -1027,7 +1027,7 @@ describe("the Terminal View", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
-    const kill = await screen.findByRole("button", { name: "Kill" });
+    const kill = await screen.findByRole("button", { name: "Kill processes" });
     expect(kill).toHaveAttribute(
       "title",
       "'python3' is still running after its tmux server ended; kill it",
@@ -1042,7 +1042,7 @@ describe("the Terminal View", () => {
     expect(
       await screen.findByText("This terminal is lost: its session went, e.g. with a restart."),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Kill" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Kill processes" })).toBeNull();
     expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
     expect(FakeStreamSocket.opened).toHaveLength(1);
     expect(closed).not.toHaveBeenCalled();
@@ -1123,7 +1123,7 @@ describe("the Terminal View", () => {
     await waitFor(() => expect(found).toBe("kept"));
     expect(noticeAtom.get()).toBe("Could not close it: tmux is gone");
     expect(told.at(-1)).toBeTruthy(); // still live
-    expect(screen.queryByRole("button", { name: "Kill" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Kill processes" })).toBeNull();
   });
 
   it("lets programs write to the clipboard only while it has focus", async () => {

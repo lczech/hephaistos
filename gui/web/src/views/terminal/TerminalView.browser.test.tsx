@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { server, userEvent } from "vitest/browser"; // real keys, as xterm.js takes them
-import { QUERY_DEFAULTS } from "../../api/queries";
+import { KEYS, QUERY_DEFAULTS } from "../../api/queries";
 import { Workbench } from "../../layout/Workbench";
 import { saveGrid } from "../../test/layout";
 import { daemon, info, json, secondsAgo, serve } from "../../test/server";
@@ -15,29 +15,35 @@ import { FakeStreamSocket } from "../../test/terminal";
 
 const ID = "0199e000-0000-7000-8000-00000000aaaa";
 
-beforeEach(() => {
-  vi.stubGlobal("WebSocket", FakeStreamSocket);
-  const terminal = {
-    id: ID,
-    name: "api",
-    status: "open",
-    directory: "/home/me",
-    current_directory: "/home/me",
-    command: null,
-    program: "bash",
-    program_pid: 4242,
-    at_prompt: true,
-    still_running: [],
-    started_at: secondsAgo(60),
-    active_at: secondsAgo(1),
-  };
+const TERMINAL = {
+  id: ID,
+  name: "api",
+  status: "open",
+  directory: "/home/me",
+  current_directory: "/home/me",
+  command: null,
+  program: "bash",
+  program_pid: 4242,
+  at_prompt: true,
+  still_running: [] as string[],
+  started_at: secondsAgo(60),
+  active_at: secondsAgo(1),
+};
+
+/** Answers as the Server would, listing `listed()`. */
+function serveListing(listed: () => object): void {
   serve({
     "GET /api/daemon": () => json(daemon()),
     "GET /api/config": () => json({ settings: [] }),
     "GET /api/info": () => json(info()),
-    "GET /api/terminals": () => json([terminal]),
-    [`POST /api/terminals/${ID}/restore`]: () => json(terminal), // as the GUI opens its Layout
+    "GET /api/terminals": () => json([listed()]),
+    [`POST /api/terminals/${ID}/restore`]: () => json(listed()), // as the GUI opens its Layout
   });
+}
+
+beforeEach(() => {
+  vi.stubGlobal("WebSocket", FakeStreamSocket);
+  serveListing(() => TERMINAL);
 });
 
 afterEach(() => {
@@ -47,19 +53,19 @@ afterEach(() => {
 
 /** A Terminal View in the right of two Groups side by side, so that its Panel is far from the
  * corner of the page. */
-async function renderTerminalRight(): Promise<HTMLElement> {
+async function renderTerminalRight(client = new QueryClient(QUERY_DEFAULTS)): Promise<HTMLElement> {
   saveGrid([{ tabs: ["other"] }, { tabs: ["terminal"] }], "HORIZONTAL");
   const saved = JSON.parse(localStorage.getItem("hephaistos.layout") ?? "{}");
   saved.dock.panels.terminal.params.params = { id: ID };
   localStorage.setItem("hephaistos.layout", JSON.stringify(saved));
   render(
-    <QueryClientProvider client={new QueryClient(QUERY_DEFAULTS)}>
+    <QueryClientProvider client={client}>
       <div style={{ width: 1200, height: 600, marginTop: 40 }}>
         <Workbench />
       </div>
     </QueryClientProvider>,
   );
-  // Its note, above it, drawn; no bar while its Terminal is open.
+  // Its note, above it, drawn; a Terminal View has no bar.
   return (await screen.findByText("connecting…")).closest("section") as HTMLElement;
 }
 
@@ -99,4 +105,47 @@ describe("the right-click menu of a Terminal View", () => {
       expect(keys()).toHaveLength(1);
     },
   );
+});
+
+describe("the note of a Terminal View", () => {
+  it("stays one line, as high with Kill processes as without, cut short where too long", async () => {
+    // python3 and others ignore SIGHUP: its session went, the Terminal stays, closing.
+    let listed = { ...TERMINAL, status: "closing", program_pid: null, at_prompt: false };
+    serveListing(() => listed);
+    const client = new QueryClient(QUERY_DEFAULTS);
+    await renderTerminalRight(client);
+    // Each stream, also one asked again as its row changes, says that it is closing.
+    const answered = new Set<FakeStreamSocket>();
+    const sayClosing = () =>
+      act(() => {
+        for (const socket of FakeStreamSocket.opened.filter((each) => !answered.has(each))) {
+          answered.add(socket);
+          socket.open();
+          socket.json({ gone: "closing" });
+          socket.drop(1000);
+        }
+      });
+    const closing = await waitFor(() => {
+      sayClosing();
+      return screen.getByText("closing…").closest("[role=status]") as HTMLElement;
+    });
+    const before = closing.getBoundingClientRect().height;
+    await waitFor(() => expect(client.getQueryData(KEYS.terminals)).toBeDefined()); // listed first
+    // Once `terminals.kill_after_seconds` passed, the Core names what is left: too much for a line.
+    const programs = Array.from({ length: 30 }, (_, i) => `python3-worker-${i}`);
+    listed = { ...listed, still_running: programs };
+    await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
+    const kill = await waitFor(() => {
+      sayClosing();
+      return screen.getByRole("button", { name: "Kill processes" });
+    });
+    const note = kill.closest("[role=status]") as HTMLElement; // on the same line
+    expect(note.getBoundingClientRect().height).toBe(before);
+    const said = within(note).getByText(/^'python3-worker-0', /);
+    expect(said.scrollWidth).toBeGreaterThan(said.clientWidth); // cut short
+    expect(said.title).toBe(said.textContent); // whole in its tooltip
+    expect(kill.getBoundingClientRect().right).toBeLessThanOrEqual(
+      note.getBoundingClientRect().right,
+    );
+  });
 });

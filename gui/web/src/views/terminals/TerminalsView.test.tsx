@@ -331,8 +331,8 @@ describe("the Terminals View", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["Kill"]);
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Kill" }));
+    ).toEqual(["Kill processes"]);
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Kill processes" }));
     await waitFor(() =>
       expect(changes(requests)).toEqual([`POST /api/terminals/${STILL.id}/kill`]),
     );
@@ -352,8 +352,8 @@ describe("the Terminals View", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["Restore", "Rename…", "Kill"]);
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Kill" }));
+    ).toEqual(["Restore", "Rename…", "Kill processes"]);
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Kill processes" }));
     await waitFor(() => expect(changes(requests)).toEqual([`POST /api/terminals/${LEFT.id}/kill`]));
   });
 
@@ -375,8 +375,8 @@ describe("the Terminals View", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["Rename…", "Kill"]);
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Kill" }));
+    ).toEqual(["Rename…", "Kill processes"]);
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Kill processes" }));
     await waitFor(() =>
       expect(changes(requests)).toEqual([`POST /api/terminals/${EXITED.id}/kill`]),
     );
@@ -439,6 +439,6 @@ describe("the Terminals View", () => {
     expect(await closes(requests)).toEqual([true]);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     const menu = await menuOf("web");
-    expect(within(menu).queryByRole("menuitem", { name: "Kill" })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: "Kill processes" })).toBeNull();
   });
 });

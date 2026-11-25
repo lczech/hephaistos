@@ -105,7 +105,7 @@ export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
   function rowActions(terminal: Terminal): RowAction[][] | undefined {
     const kill: RowAction = {
       id: "kill",
-      label: "Kill",
+      label: "Kill processes",
       icon: Skull,
       onAction: () => close(terminal, true),
     };

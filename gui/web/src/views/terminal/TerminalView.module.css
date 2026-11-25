@@ -5,6 +5,7 @@
   background: var(--background);
 }
 
+/* Its note, on one line: what it says, then its buttons. */
 .note {
   display: flex;
   align-items: center;
@@ -12,4 +13,15 @@
   padding: var(--space-1) var(--space-2);
   border-bottom: 1px solid var(--border);
   color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* Cut short where too long. Padded and bordered as a button is (`.action` in
+   controls.module.css), its border unseen, so that the note is as high without one as with. */
+.said {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-block: var(--space-hair);
+  border-block: 1px solid transparent;
 }
