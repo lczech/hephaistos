@@ -21,6 +21,7 @@ from hephaistos.core.observers import terminals as observer
 from hephaistos.core.state import terminals as state
 from hephaistos.core.state.terminals import NAMES, TerminalState, TerminalStatus
 from hephaistos.core.terminals.keeper import (
+    AttachedElsewhereError,
     Keeper,
     KeeperError,
     LeftoversUnknownError,
@@ -478,8 +479,14 @@ def _settled(keeper: Keeper, terminal: TerminalState, until: float, *, kill: boo
     return []
 
 
-def _end(
-    paths: Paths, keeper: Keeper, found: TerminalState, *, force: bool, only_at_prompt: bool
+def _end(  # noqa: PLR0913 - all but the first three keyword-only
+    paths: Paths,
+    keeper: Keeper,
+    found: TerminalState,
+    *,
+    force: bool,
+    only_at_prompt: bool,
+    only_detached: bool,
 ) -> None:
     """Ends the session of a Terminal, as `close` asks: recorded first (`state.close_asked`).
 
@@ -487,15 +494,17 @@ def _end(
     makes it closing where processes of it are left, rather than one that closed by itself.
     The session is found by the ID of the Terminal, and ended by its own ID, so that a rename
     by hand meanwhile changes nothing. What is recorded goes again where the session is not
-    ended, e.g. refused by `only_at_prompt`, as tmux fails, or as the process is interrupted;
-    where it dies first, observations drop it later (`state.CLOSE_TAKES`).
+    ended, e.g. refused by `only_at_prompt` or `only_detached`, as tmux fails, or as the process
+    is interrupted; where it dies first, observations drop it later (`state.CLOSE_TAKES`).
     """
     with write_session(paths) as session:
         state.close_asked(session, found, datetime.now(UTC))
     try:
         listed = [item for item in keeper.sessions() if item.terminal_id == found.id]
         if listed:  # else closed meanwhile: as asked
-            keeper.kill(listed[0], force=force, only_at_prompt=only_at_prompt)
+            keeper.kill(
+                listed[0], force=force, only_at_prompt=only_at_prompt, only_detached=only_detached
+            )
     except NoSuchSessionError:
         pass  # closed meanwhile: as asked
     except BaseException:  # e.g. refused, tmux failing, or KeyboardInterrupt: nothing ended
@@ -504,12 +513,18 @@ def _end(
         raise
 
 
+def _attached(keeper: Keeper, found: TerminalState) -> bool:
+    """Whether a client shows the session of a Terminal, as listed now."""
+    return any(item.attached > 0 for item in keeper.sessions() if item.terminal_id == found.id)
+
+
 def close(  # noqa: PLR0913 - all but the first two keyword-only
     paths: Paths,
     terminal: str | uuid.UUID,
     *,
     force: bool = False,
     only_at_prompt: bool = False,
+    only_detached: bool = False,
     keeper: Keeper | None = None,
     wait: float = SETTLE,
 ) -> Closed:
@@ -530,7 +545,10 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
     refused at once with ScopeUnreachableError, before anything ends. With `only_at_prompt`, one
     open that is not at its prompt, as the Keeper finds it right before ending it, is refused
     with ProgramRunningError, which names what runs, and the Terminal: a command Terminal always
-    is.
+    is. With `only_detached`, one open or ended that a client shows, e.g. `terminal attach`, as
+    the Keeper finds it right before ending it, is refused with AttachedElsewhereError, before
+    what runs counts: for a Terminal View, whose own client detached first, so that it closes
+    only as the last client goes.
     """
     keeper = keeper or TmuxKeeper.from_settings(paths)
     _observed(paths, keeper)
@@ -539,11 +557,20 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
     _check_reachable(keeper, found, "kill" if force else "close")
     only_at_prompt = only_at_prompt and found.status is TerminalStatus.OPEN
     if only_at_prompt and found.command is not None:
+        if only_detached and _attached(keeper, found):
+            raise AttachedElsewhereError(found.name)
         raise ProgramRunningError(found.name, found.program, found.id)
     if not found.session_gone:
         until = time.monotonic() + wait
         if found.status is not TerminalStatus.CLOSING:
-            _end(paths, keeper, found, force=force, only_at_prompt=only_at_prompt)
+            _end(
+                paths,
+                keeper,
+                found,
+                force=force,
+                only_at_prompt=only_at_prompt,
+                only_detached=only_detached,
+            )
         leftovers = _settled(keeper, found, until, kill=force)
         _observed(paths, keeper)
         with read_session(paths) as session:

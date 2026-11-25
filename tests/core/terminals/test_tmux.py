@@ -1,3 +1,4 @@
+import asyncio
 import os
 import re
 import shlex
@@ -14,6 +15,7 @@ import pytest
 import guards
 from hephaistos.core import config
 from hephaistos.core.terminals.keeper import (
+    AttachedElsewhereError,
     Ending,
     KeeperError,
     LeftoversUnknownError,
@@ -504,6 +506,43 @@ def test_kill_only_at_its_prompt_by_what_runs_right_then(
     eventually(lambda: keeper.listing().sessions[0].in_foreground)
     keeper.kill(keeper.session("api"), only_at_prompt=True)
     assert keeper.sessions() == []
+
+
+def test_kill_only_detached_by_the_clients_right_then(keeper: TmuxKeeper, tmp_path: Path) -> None:
+    """A client in control mode counts as attached, and not once it ended: so a Terminal View
+    whose own client detached first closes the Terminal only where no other client shows it."""
+    session = new(keeper, "api", tmp_path, SHELL="/bin/sh")
+
+    async def shown_then_closed() -> None:
+        stream = keeper.stream(session, (80, 24))
+        async with stream:
+            await anext(stream.events())  # the first Screen: attached by then
+            with pytest.raises(
+                AttachedElsewhereError, match=r"^terminal api is attached elsewhere$"
+            ):
+                keeper.kill(session, only_detached=True, only_at_prompt=True)
+        keeper.kill(session, only_detached=True)  # at once, its client gone
+
+    asyncio.run(asyncio.wait_for(shown_then_closed(), 30))
+    assert keeper.sessions() == []
+
+
+def test_kill_only_detached_before_what_runs(keeper: TmuxKeeper, tmp_path: Path) -> None:
+    new(keeper, "api", tmp_path, "sleep", "60")
+    tmux(keeper, "new-session", "-d", "-s", "beside", "-c", str(tmp_path))
+    # A plain client, attached from inside another session, as `terminal attach` attaches.
+    tmux(
+        keeper,
+        "send-keys",
+        "-t",
+        "=beside:",
+        f"TMUX= {keeper.binary} -L {keeper.socket} attach -t =api",
+        "Enter",
+    )
+    eventually(lambda: keeper.session("api").attached == 1)
+    with pytest.raises(AttachedElsewhereError):
+        keeper.kill(keeper.session("api"), only_detached=True, only_at_prompt=True)
+    assert keeper.session("api").attached == 1
 
 
 def test_many_terminals_list_quickly(keeper: TmuxKeeper, tmp_path: Path) -> None:

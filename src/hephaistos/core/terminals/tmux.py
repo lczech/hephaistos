@@ -27,6 +27,7 @@ from typing import cast
 from hephaistos.core import config
 from hephaistos.core.terminals.keeper import (
     TERMINAL_VARIABLE,
+    AttachedElsewhereError,
     KeeperError,
     LeftoversUnknownError,
     Listing,
@@ -947,22 +948,34 @@ class TmuxKeeper:
         self.check()
         return TmuxStream([self.binary, *self._options()], self.version, session, size)
 
-    def kill(self, session: Session, *, force: bool = False, only_at_prompt: bool = False) -> None:
+    def kill(
+        self,
+        session: Session,
+        *,
+        force: bool = False,
+        only_at_prompt: bool = False,
+        only_detached: bool = False,
+    ) -> None:
         """Ends a session, by its ID (`key`), whatever it is named now; see `Keeper.kill`.
 
         With `force`, its scope and the processes in the session of its pane get SIGKILL first, as
         far as tmux still names its process: e.g. those a command left running when it ended.
-        With `only_at_prompt`, what runs is read from a listing right before ending it; a program
-        started in between still ends with it.
+        With `only_at_prompt` or `only_detached`, what runs and the clients attached are read from
+        a listing right before ending it; a program started or a client attached in between still
+        ends with it. tmux counts clients in control mode among those attached
+        (`#{session_attached}`), e.g. the stream of a Terminal View.
         """
         self.check()
         gone = NoSuchSessionError(f"no terminal named {session.name}")
-        if only_at_prompt:
-            listed = [s for s in self._listing(programs=True).sessions if s.key == session.key]
+        if only_at_prompt or only_detached:
+            listing = self._listing(programs=only_at_prompt)
+            listed = [s for s in listing.sessions if s.key == session.key]
             if not listed:
                 raise gone
             session = listed[0]
-            if session.ending is None and not session.in_foreground:
+            if only_detached and session.attached > 0:
+                raise AttachedElsewhereError(session.name)
+            if only_at_prompt and session.ending is None and not session.in_foreground:
                 raise ProgramRunningError(session.name, session.running, session.terminal_id)
         if force:
             self._kill_hard(session)

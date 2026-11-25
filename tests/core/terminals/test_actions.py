@@ -583,6 +583,34 @@ def test_close_only_at_its_prompt_refuses_a_command(set_up: Paths, proj: Path) -
     assert stored(set_up) == {}
 
 
+@pytest.mark.parametrize("command", [None, ["sleep", "60"]], ids=["shell", "command"])
+def test_close_only_detached_leaves_one_attached_elsewhere(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, command: list[str] | None
+) -> None:
+    """Before what runs counts, also for a command, which is always running; the close recorded
+    goes again."""
+    actions.create(set_up, proj, name="api", command=command)
+    actions.create(set_up, proj, name="beside", environment={"SHELL": "/bin/sh"})
+    prompted(keeper, "beside")
+    attach = f"TMUX= {keeper.binary} -L {keeper.socket} attach -t =api"
+    tmux(keeper, "send-keys", "-t", "=beside:", attach, "Enter")
+    eventually(lambda: keeper.session("api").attached == 1)
+    for at_prompt in (True, False):
+        with pytest.raises(actions.AttachedElsewhereError):
+            actions.close(set_up, "api", only_at_prompt=at_prompt, only_detached=True)
+        assert stored(set_up)["api"].status is TerminalStatus.OPEN
+        assert stored(set_up)["api"].closed_at is None
+    tmux(keeper, "detach-client", "-s", "=api")
+    eventually(lambda: keeper.session("api").attached == 0)
+    if command is None:
+        actions.close(set_up, "api", only_at_prompt=True, only_detached=True)
+    else:
+        with pytest.raises(actions.ProgramRunningError):
+            actions.close(set_up, "api", only_at_prompt=True, only_detached=True)
+        actions.close(set_up, "api", only_detached=True)
+    assert set(stored(set_up)) == {"beside"}
+
+
 def test_close_only_at_its_prompt_closes_ended_and_lost_ones(
     set_up: Paths, keeper: TmuxKeeper, proj: Path
 ) -> None:

@@ -68,6 +68,18 @@ class ProgramRunningError(HephaistosError):
         self.terminal_id = terminal_id
 
 
+class AttachedElsewhereError(HephaistosError):
+    """A Terminal asked to close only while detached is shown by a client, e.g. `terminal attach`.
+
+    Not a fault of the Keeper: the caller asking for it, e.g. a Terminal View whose own client
+    detached first, leaves the Terminal to that client, as it closes once its last client goes.
+    """
+
+    def __init__(self, name: str) -> None:
+        """Creates the error, naming the Terminal."""
+        super().__init__(f"terminal {escaped(name)} is attached elsewhere")
+
+
 @dataclass(frozen=True)
 class Ending:
     """How the program of a session ended; its pane stays, showing its last screen."""
@@ -283,14 +295,23 @@ class Keeper(Protocol):
         """Renames a session; raises NoSuchSessionError, or NameTakenError for `new_name`."""
         ...
 
-    def kill(self, session: Session, *, force: bool = False, only_at_prompt: bool = False) -> None:
+    def kill(
+        self,
+        session: Session,
+        *,
+        force: bool = False,
+        only_at_prompt: bool = False,
+        only_detached: bool = False,
+    ) -> None:
         """Ends a session, its processes getting SIGHUP; raises NoSuchSessionError once gone.
 
         By the key of `session`, as listed, so also one renamed since. With `force`, they get
         SIGKILL first, which also ends those that ignore SIGHUP. One that ended closes. With
-        `only_at_prompt`, one whose program runs and is not `in_foreground`, as listed right
-        before, is left as it is: raises ProgramRunningError. A command is in the foreground as
-        it runs, so the caller refuses a command Terminal itself.
+        `only_detached`, one that a client shows, as listed right before, is left as it is:
+        raises AttachedElsewhereError. With `only_at_prompt`, one whose program runs and is not
+        `in_foreground`, as listed right before, is left as it is: raises ProgramRunningError.
+        Both from the same listing, a client first. A command is in the foreground as it runs,
+        so the caller refuses a command Terminal itself.
         """
         ...
 
