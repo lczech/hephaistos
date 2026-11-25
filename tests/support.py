@@ -280,13 +280,6 @@ def kill_nothing(_: object, terminal_id: uuid.UUID, *, scoped: bool) -> bool:
 KILLED_END = 5.0
 
 
-def _ended(held: int) -> bool:
-    """Whether the process held by the pidfd `held` ended: it is readable then (pidfd_open(2))."""
-    ended = select.poll()
-    ended.register(held, select.POLLIN)
-    return bool(ended.poll(0))
-
-
 def _of_the_test(held: int, pid: int, run: str) -> bool:
     """Whether the process `pid`, which the pidfd `held` holds, is of a test: a child of this
     process, or one whose environment names the run `run` (`guards.RUN_VARIABLE`).
@@ -297,7 +290,7 @@ def _of_the_test(held: int, pid: int, run: str) -> bool:
     try:  # a child, not reaped: WNOWAIT leaves it so
         os.waitid(os.P_PIDFD, held, os.WEXITED | os.WNOHANG | os.WNOWAIT)
     except ChildProcessError:
-        return processes.has_variable(pid, guards.RUN_VARIABLE, run) and not _ended(held)
+        return processes.has_variable(pid, guards.RUN_VARIABLE, run) and not processes.ended(held)
     return True
 
 
