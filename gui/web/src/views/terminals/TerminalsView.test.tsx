@@ -117,7 +117,7 @@ function closing({ name, program, at_prompt }: Terminal) {
   return async (request: Request) => {
     const body = await request.clone().json();
     if (!body.only_at_prompt || at_prompt) return json({ became: "closed" });
-    return json({ error: `${program} is running in ${name}`, checkout: null }, 409);
+    return json({ error: `'${program}' is running in ${name}`, checkout: null }, 409);
   };
 }
 
@@ -178,23 +178,24 @@ describe("the statuses of Terminals", () => {
     expect(statusText(terminal("x", { status: "ended", exit_signal: 9 }))).toBe(
       "ended by signal 9",
     );
-    expect(statusText(RUNNING)).toBe("vim is running");
+    expect(statusText(AT_PROMPT)).toBe("idle");
+    expect(statusText(RUNNING)).toBe("'vim' is running");
     expect(statusText(LOST)).toBe("lost, as the machine restarted");
     // As the Core says it: closing for `terminals.kill_after_seconds`, then what still runs.
     expect(statusText(CLOSING)).toBe("closing…");
-    expect(statusText(STILL)).toBe("python3 is still running");
+    expect(statusText(STILL)).toBe("'python3' is still running");
     expect(statusText({ ...STILL, still_running: ["python3", "sleep", "vim"] })).toBe(
-      "python3, sleep and vim are still running",
+      "'python3', 'sleep' and 'vim' are still running",
     );
     expect(statusText({ ...STILL, still_running: ["run\tme"] })).toBe(
-      "run\\tme is still running", // escaped as the Core escapes it
+      "'run\\tme' is still running", // escaped as the Core escapes it
     );
     expect([CLOSING, STILL].map(toneOf)).toEqual(["muted", "warning"]);
     // Gone with its tmux server, what is left of it, as the CLI says it.
-    expect(statusText(LEFT)).toBe("lost; python3 is still running");
+    expect(statusText(LEFT)).toBe("lost; 'python3' is still running");
     const ended = { ...FAILED, noticed_at: secondsAgo(4), lost_because: "server" };
     expect(statusText({ ...ended, still_running: ["python3"] })).toBe(
-      "ended with status 2; python3 is still running",
+      "ended with status 2; 'python3' is still running",
     );
     expect(statusText(ended)).toBe("ended with status 2");
     // Only a close that hephaistos was asked for warns, past its grace: what is left of one gone
@@ -202,9 +203,9 @@ describe("the statuses of Terminals", () => {
     expect([LEFT, LOST].map(toneOf)).toEqual([undefined, "muted"]);
     // Closed by itself, e.g. a shell that exited leaving a job, or Ctrl+D attached from the CLI.
     expect(statusOf(EXITED)).toBe("ended");
-    expect(statusText(EXITED)).toBe("ended; make is still running");
+    expect(statusText(EXITED)).toBe("ended; 'make' is still running");
     const ctrlD = { ...ended, lost_because: "closed", still_running: ["sleep"] };
-    expect(statusText(ctrlD)).toBe("ended with status 2; sleep is still running");
+    expect(statusText(ctrlD)).toBe("ended with status 2; 'sleep' is still running");
     expect([EXITED, ctrlD].map(toneOf)).toEqual([undefined, undefined]);
     expect(toneOf({ ...EXITED, still_running: [] })).toBe("muted");
   });
@@ -222,7 +223,7 @@ describe("the Terminals View", () => {
   it("lists Terminals, most recently active first, with where they are", async () => {
     serveTerminals([FAILED, AT_PROMPT, RUNNING, LOST]);
     renderWithQueries(<Terminals />);
-    expect(await screen.findByText("vim is running")).toBeInTheDocument();
+    expect(await screen.findByText("'vim' is running")).toBeInTheDocument();
     expect(listRows().map((row) => cells(row)[0])).toEqual(["web", "old", "api", "build"]);
     expect(await screen.findAllByText("~/proj/src")).toHaveLength(4); // once the home directory came
   });
@@ -241,7 +242,7 @@ describe("the Terminals View", () => {
     serveTerminals([FAILED, AT_PROMPT, RUNNING, LOST]);
     renderWithQueries(<Terminals at={{ status: "lost" }} />);
     expect(await screen.findByText("lost, as the machine restarted")).toBeInTheDocument();
-    expect(screen.queryByText("vim is running")).not.toBeInTheDocument();
+    expect(screen.queryByText("'vim' is running")).not.toBeInTheDocument();
   });
 
   it("creates a Terminal in the home directory", async () => {
@@ -286,7 +287,7 @@ describe("the Terminals View", () => {
       within(await menuOf("web")).getByRole("menuitem", { name: "Close terminal" }),
     );
     const dialog = await screen.findByRole("alertdialog", { name: "Close web?" });
-    expect(dialog).toHaveTextContent("vim is running in web; closing ends it.");
+    expect(dialog).toHaveTextContent("'vim' is running in web; closing ends it.");
     expect(await closes(requests)).toEqual([true, true]); // asked the Core, not the list
     await userEvent.click(within(dialog).getByRole("button", { name: "Close terminal" }));
     await waitFor(async () => expect(await closes(requests)).toEqual([true, true, false]));
@@ -322,7 +323,7 @@ describe("the Terminals View", () => {
     const requests = serveTerminals([CLOSING, STILL]);
     renderWithQueries(<Terminals />);
     expect(await screen.findByText("closing…")).toBeInTheDocument();
-    expect(screen.getByText("python3 is still running")).toBeInTheDocument();
+    expect(screen.getByText("'python3' is still running")).toBeInTheDocument();
     fireEvent.contextMenu(screen.getByText("job")); // no actions, neither rename nor restore
     expect(screen.queryByRole("menu", { name: "Actions on job" })).toBeNull();
     const menu = await menuOf("stub");
@@ -340,10 +341,10 @@ describe("the Terminals View", () => {
   it("offers Kill for what is left of one lost with its tmux server, instead of Close", async () => {
     const requests = serveTerminals([LEFT]);
     renderWithQueries(<Terminals />);
-    expect(await screen.findByText("lost; python3 is still running")).toBeInTheDocument();
+    expect(await screen.findByText("lost; 'python3' is still running")).toBeInTheDocument();
     expect(
       screen.getByTitle(
-        "python3 is still running after its tmux server ended; kill it from its menu",
+        "'python3' is still running after its tmux server ended; kill it from its menu",
       ),
     ).toBeInTheDocument();
     const menu = await menuOf("kept");
@@ -359,9 +360,9 @@ describe("the Terminals View", () => {
   it("offers Kill at once for what is left of one that closed by itself, in the normal tone", async () => {
     const requests = serveTerminals([EXITED, STILL]);
     renderWithQueries(<Terminals />);
-    expect(await screen.findByText("ended; make is still running")).toBeInTheDocument();
+    expect(await screen.findByText("ended; 'make' is still running")).toBeInTheDocument();
     expect(
-      screen.getByTitle("make is still running after its session closed; kill it from its menu"),
+      screen.getByTitle("'make' is still running after its session closed; kill it from its menu"),
     ).toBeInTheDocument();
     const toneOfRow = (name: string) =>
       screen
@@ -416,7 +417,7 @@ describe("the Terminals View", () => {
   });
 
   it("names the Terminal once, as the Core names it where a failure is about it", async () => {
-    const left = "make is still running in terminal old; kill it first, or open a new terminal";
+    const left = "'make' is still running in terminal old; kill it first, or open a new terminal";
     serveTerminals([LOST], { [`POST /api/terminals/${LOST.id}/restore`]: left });
     renderWithQueries(<Terminals />);
     await userEvent.click(within(await menuOf("old")).getByRole("menuitem", { name: "Restore" }));

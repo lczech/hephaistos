@@ -54,6 +54,12 @@ export function escaped(text: string): string {
   });
 }
 
+/** A program as messages name it, as the Core does (`program_text` in
+ * src/hephaistos/core/utils/text.py): in single quotes, escaped, `'vim'`. */
+export function programText(program: string): string {
+  return `'${escaped(program)}'`;
+}
+
 /** Words in a sentence: `a`, `a and b`, `a, b and c`. */
 export function listText(words: string[]): string {
   return words.length > 1

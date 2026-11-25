@@ -44,7 +44,7 @@ const xterm = vi.hoisted(() => ({
 
 /** What the Core says as it refuses a Restore. */
 const STILL_RUNNING =
-  "make is still running in terminal api; kill it first, or open a new terminal";
+  "'make' is still running in terminal api; kill it first, or open a new terminal";
 
 /** Options that refuse an undefined value, or a theme holding one: xterm.js would take it as the
  * value of the option. */
@@ -649,7 +649,7 @@ describe("the Terminal View", () => {
       last().json({ gone: "closing" });
       last().drop(1000);
     });
-    expect(await screen.findByText("python3 is still running")).toBeInTheDocument();
+    expect(await screen.findByText("'python3' is still running")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Kill" })).toBeInTheDocument();
     expect(closed).not.toHaveBeenCalled();
     listed = null; // python3 ended: nothing of it is left
@@ -776,11 +776,11 @@ describe("the Terminal View", () => {
     it("asking where a program runs", async () => {
       const { found, asked } = await closedWhileConnecting(async (request) =>
         (await request.clone().json()).only_at_prompt
-          ? json({ error: "vim is running in api", checkout: null }, 409)
+          ? json({ error: "'vim' is running in api", checkout: null }, 409)
           : json({ became: "closed" }),
       );
       const lost = found as Lost;
-      expect(lost).toMatchObject({ key: ID, label: "api", detail: "vim is running in api" });
+      expect(lost).toMatchObject({ key: ID, label: "api", detail: "'vim' is running in api" });
       expect(await act(() => lost.answer("close"))).toBe(true);
       expect(await asked()).toEqual([
         { only_at_prompt: true, only_detached: true },
@@ -858,7 +858,7 @@ describe("the Terminal View", () => {
         answers: {
           [`POST /api/terminals/${ID}/close`]: async (request) =>
             program && (await request.clone().json()).only_at_prompt
-              ? json({ error: "vim is running in api", checkout: null }, 409)
+              ? json({ error: "'vim' is running in api", checkout: null }, 409)
               : json({ became: "closing" }),
         },
       });
@@ -870,7 +870,7 @@ describe("the Terminal View", () => {
       await waitFor(() => expect(client.getQueryData(KEYS.terminals)).toBeDefined());
       const loss = told.at(-1) as Loss;
       const lost = (await act(() => loss.closing())) as Lost;
-      expect(lost).toMatchObject({ key: ID, label: "api", detail: "vim is running in api" });
+      expect(lost).toMatchObject({ key: ID, label: "api", detail: "'vim' is running in api" });
       expect(await act(() => lost.answer("keep"))).toBe(true); // only its tab closes
       program = false; // vim ended, but python3 ignores SIGHUP
       expect(await act(() => loss.closing())).toBe("kept");
@@ -939,7 +939,7 @@ describe("the Terminal View", () => {
     // Once `terminals.kill_after_seconds` passed, the Core names what is left.
     listed = { ...closing, still_running: ["python3"] };
     await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
-    expect(await screen.findByText("python3 is still running")).toBeInTheDocument();
+    expect(await screen.findByText("'python3' is still running")).toBeInTheDocument();
     await expectSettled();
     expect(FakeStreamSocket.opened).toHaveLength(2); // closing still: not asked again
     expect(closed).not.toHaveBeenCalled();
@@ -982,12 +982,12 @@ describe("the Terminal View", () => {
       last().drop(1000);
     });
     expect(
-      await screen.findByText("This terminal ended, its session closed; make is still running."),
+      await screen.findByText("This terminal ended, its session closed; 'make' is still running."),
     ).toBeInTheDocument();
     const kill = await screen.findByRole("button", { name: "Kill" });
     expect(kill).toHaveAttribute(
       "title",
-      "make is still running after its session closed; kill it",
+      "'make' is still running after its session closed; kill it",
     );
     expect(screen.queryByRole("button", { name: "Close terminal" })).toBeNull();
     expect(closed).not.toHaveBeenCalled(); // ended, not closed: its Panel stays
@@ -1023,14 +1023,14 @@ describe("the Terminal View", () => {
     });
     expect(
       await screen.findByText(
-        "This terminal is lost: its session went, e.g. with a restart; python3 is still running.",
+        "This terminal is lost: its session went, e.g. with a restart; 'python3' is still running.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
     const kill = await screen.findByRole("button", { name: "Kill" });
     expect(kill).toHaveAttribute(
       "title",
-      "python3 is still running after its tmux server ended; kill it",
+      "'python3' is still running after its tmux server ended; kill it",
     );
     expect(screen.queryByRole("button", { name: "Close terminal" })).toBeNull();
     kill.click();
@@ -1063,7 +1063,7 @@ describe("the Terminal View", () => {
     act(() => last().open());
     await listedFirst();
     const socket = last();
-    const refused = { refused: { message: "vim is running in api", running: true } };
+    const refused = { refused: { message: "'vim' is running in api", running: true } };
     const asked = async () => {
       let found: unknown;
       act(
@@ -1078,7 +1078,7 @@ describe("the Terminal View", () => {
       return found as Lost;
     };
     const lost = await asked();
-    expect(lost).toMatchObject({ key: ID, label: "api", detail: "vim is running in api" });
+    expect(lost).toMatchObject({ key: ID, label: "api", detail: "'vim' is running in api" });
     expect(lost.question.title([lost])).toBe("Close api?");
     expect(lost.question.answers.map(({ label }) => label)).toEqual([
       "Close terminal",

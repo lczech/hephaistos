@@ -11,12 +11,12 @@ import {
 import type { Schemas } from "../../api/client";
 import type { Choice } from "../../components/list/filters";
 import type { Tone } from "../../components/list/List";
-import { escaped, listText } from "../../text";
+import { listText, programText } from "../../text";
 
 type Terminal = Schemas["TerminalJson"];
 
 /** What a Terminal does, as its row shows it: by its State, and for an open one, whether the
- * Core found it at its prompt. One whose ending the Core does not know (`ending_known`), e.g. a
+ * Core found it at its prompt, which users read as idle. One whose ending the Core does not know (`ending_known`), e.g. a
  * shell that exited leaving a job, has nothing that says how it ended: it counts as ended. */
 export type Status = "prompt" | "running" | "closing" | "ended" | "failed" | "signalled" | "lost";
 
@@ -43,7 +43,7 @@ export const STATUS_ICONS: Record<Status, LucideIcon> = {
 
 /** What the status filter offers. */
 export const STATUSES: Choice[] = [
-  { value: "prompt", label: "at its prompt" },
+  { value: "prompt", label: "idle" },
   { value: "running", label: "a program is running" },
   { value: "closing", label: "closing" },
   { value: "ended", label: "ended" },
@@ -53,10 +53,10 @@ export const STATUSES: Choice[] = [
 ];
 
 /** What still runs of a Terminal, as the Core says it (`still_running_text` in
- * src/hephaistos/core/state/terminals.py), its names escaped as there: `python3 is still
- * running`, `a and b are …`. */
+ * src/hephaistos/core/state/terminals.py), its names quoted and escaped as there: `'python3' is
+ * still running`, `'a' and 'b' are …`. */
 export function stillRunningText(programs: readonly string[]): string {
-  const named = programs.length > 0 ? programs.map(escaped) : ["a program"];
+  const named = programs.length > 0 ? programs.map(programText) : ["a program"];
   return `${listText(named)} ${named.length === 1 ? "is" : "are"} still running`;
 }
 
@@ -68,7 +68,7 @@ export function killable(terminal: Terminal): boolean {
   return terminal.still_running.length > 0;
 }
 
-/** What is left of a Terminal that Kill is offered for, and since when: `python3 is still
+/** What is left of a Terminal that Kill is offered for, and since when: `'python3' is still
  * running after closing`, `… after its tmux server ended`, `… after its session closed`. */
 export function leftText(terminal: Terminal): string {
   let since = "its tmux server ended";
@@ -82,10 +82,10 @@ export function closingText(terminal: Terminal): string {
   return killable(terminal) ? stillRunningText(terminal.still_running) : "closing…";
 }
 
-/** What a Terminal's status says: `at its prompt`, `vim is running`, `closing…`, `python3 is
- * still running`, `ended with status 3`, `lost`; and of one whose session went otherwise, with
- * its tmux server or by itself, what is left of it, as the CLI says it: `lost; python3 is still
- * running`, `ended; make is still running`. */
+/** What a Terminal's status says: `idle`, `'vim' is running`, `closing…`, `'python3' is still
+ * running`, `ended with status 3`, `lost`; and of one whose session went otherwise, with its tmux
+ * server or by itself, what is left of it, as the CLI says it: `lost; 'python3' is still
+ * running`, `ended; 'make' is still running`. */
 export function statusText(terminal: Terminal): string {
   const status = statusOf(terminal);
   if (status === "closing") return closingText(terminal);
@@ -96,9 +96,11 @@ export function statusText(terminal: Terminal): string {
 function ownText(terminal: Terminal, status: Exclude<Status, "closing">): string {
   switch (status) {
     case "prompt":
-      return "at its prompt";
+      return "idle";
     case "running":
-      return `${terminal.program} is running`;
+      return terminal.program
+        ? `${programText(terminal.program)} is running`
+        : "a program is running";
     case "ended":
       return "ended";
     case "failed":

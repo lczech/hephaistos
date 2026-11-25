@@ -23,7 +23,7 @@ export type Asked =
   | { kind: "close"; name: string; running: string; onDone: () => void };
 
 /** What runs in a Terminal whose close only at its prompt was refused (409), as the Server says
- * it, e.g. "vim is running in api"; else null. */
+ * it, e.g. "'vim' is running in api"; else null. */
 export function runningIn(error: unknown): string | null {
   return error instanceof ApiError && error.status === 409 ? error.message : null;
 }

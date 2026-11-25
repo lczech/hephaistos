@@ -511,12 +511,12 @@ describe("the Workbench", () => {
         ...ROUTES,
         "GET /api/terminals": () => json([{ id: "t1", name: "api", status: "lost" }]),
         "POST /api/terminals/t1/restore": () =>
-          json({ error: "make is still running in terminal api; kill it first" }, 400),
+          json({ error: "'make' is still running in terminal api; kill it first" }, 400),
       });
       await renderWorkbench();
       await waitFor(() =>
         expect(noticeAtom.get()).toBe(
-          "Could not restore a terminal: make is still running in terminal api; kill it first",
+          "Could not restore a terminal: 'make' is still running in terminal api; kill it first",
         ),
       );
     } finally {

@@ -359,9 +359,9 @@ describe("a connection that stalls without closing", () => {
     const refusing = stream.close(true);
     expect(stream.close(false)).toBe(refusing); // asked again before the answer came
     expect(last().messages.slice(1)).toEqual([{ close: { only_at_prompt: true } }]);
-    last().json({ refused: { message: "vim is running in api", running: true } });
+    last().json({ refused: { message: "'vim' is running in api", running: true } });
     expect(await refusing).toEqual({
-      refused: { message: "vim is running in api", running: true },
+      refused: { message: "'vim' is running in api", running: true },
     });
     const closing = stream.close(false);
     expect(last().messages.at(-1)).toEqual({ close: { only_at_prompt: false } });

@@ -16,7 +16,7 @@ export type Colours = Schemas["ColoursJson"];
  * left; lost (to restore first); or ended, its last screen gone. */
 export type Gone = Schemas["StreamGoneJson"]["gone"];
 export type StreamState = "connecting" | "live" | "reconnecting" | "refused" | "stopped";
-/** Why a close was refused, as the Core says it, e.g. "vim is running in api", and whether as a
+/** Why a close was refused, as the Core says it, e.g. "'vim' is running in api", and whether as a
  * program runs. */
 export type Refusal = Schemas["RefusalJson"];
 /** What became of a close asked over the stream: its Terminal closed, as its stream says why it

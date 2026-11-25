@@ -29,7 +29,7 @@ const NONE: Terminal[] = [];
 const CHOICES = { status: STATUSES };
 
 /** What an action that failed says, in the words of the Core, which names the Terminal where
- * the failure is about it: `Could not restore a terminal: make is still running in terminal api;
+ * the failure is about it: `Could not restore a terminal: 'make' is still running in terminal api;
  * …`, as the GUI says of one not restored as it opens. */
 function failedText(what: string, error: unknown): string {
   return `Could not ${what}: ${error instanceof Error ? error.message : String(error)}`;
