@@ -116,7 +116,7 @@ function Terminals({ at = {} }: { at?: Params }) {
 function closing({ name, program, at_prompt }: Terminal) {
   return async (request: Request) => {
     const body = await request.clone().json();
-    if (!body.only_at_prompt || at_prompt) return new Response(null, { status: 204 });
+    if (!body.only_at_prompt || at_prompt) return json({ became: "closed" });
     return json({ error: `${program} is running in ${name}`, checkout: null }, 409);
   };
 }

@@ -59,7 +59,7 @@ async function renderTerminalRight(): Promise<HTMLElement> {
       </div>
     </QueryClientProvider>,
   );
-  await screen.findByRole("button", { name: "Close terminal" }); // its bar, above it, drawn
+  // Its note, above it, drawn; no bar while its Terminal is open.
   return (await screen.findByText("connecting…")).closest("section") as HTMLElement;
 }
 

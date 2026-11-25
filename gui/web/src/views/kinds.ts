@@ -35,7 +35,8 @@ export const FAMILY_NAMES: Record<ViewFamily, string> = {
  */
 export type Offered = "menu" | "atHand";
 
-/** A kind of View: what it is called, its icon, its family, and where it is offered. */
+/** A kind of View: what it is called, its icon, its family, where it is offered, and whether
+ * it opens as a preview. */
 export interface ViewKind {
   name: string;
   icon: LucideIcon;
@@ -43,6 +44,9 @@ export interface ViewKind {
   iconOf?: (params: Params) => LucideIcon; // a View's own, if its parameters change it
   offered?: Offered; // none: opened only from other Views
   TabIcon?: ComponentType<{ className?: string }>; // in its tabs, if what it shows changes it
+  // false: never a preview, but a Panel of its own, e.g. a Terminal, which the next preview
+  // would close with it; else as opened.
+  previews?: false;
 }
 
 const kinds = {
@@ -61,7 +65,8 @@ const kinds = {
   graph: { name: "Graph", icon: GitTipsJoining, family: "git" },
   explorer: { name: "Explorer", icon: Files, family: "files", offered: "menu" },
   terminals: { name: "Terminals", icon: SquareTerminals, family: "terminals", offered: "atHand" },
-  terminal: { name: "Terminal", icon: SquareTerminal, family: "terminals" }, // by its `id`
+  // By its `id`; closing it closes its Terminal, so the next preview never replaces it.
+  terminal: { name: "Terminal", icon: SquareTerminal, family: "terminals", previews: false },
   // A plain circle until known; its tabs show that of the health (`status/health.ts`).
   status: { name: "Status", icon: Circle, family: "machine", offered: "menu", TabIcon: StatusIcon },
   log: { name: "Log", icon: ScrollText, family: "machine", offered: "menu" },
@@ -93,6 +98,11 @@ export const MENU_FAMILIES: readonly { family: ViewFamily; kinds: readonly KindN
 
 export function viewKind(kind: string): ViewKind | undefined {
   return Object.hasOwn(KINDS, kind) ? KINDS[kind as KindName] : undefined;
+}
+
+/** Whether a View of a kind opens as a preview where asked to (`Opening`). */
+export function previews(kind: string): boolean {
+  return viewKind(kind)?.previews !== false;
 }
 
 /** A View's icon, in its tab and in links to it: its kind's, or as its parameters make it. */

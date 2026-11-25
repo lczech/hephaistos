@@ -16,6 +16,13 @@ export type Colours = Schemas["ColoursJson"];
  * left; lost (to restore first); or ended, its last screen gone. */
 export type Gone = Schemas["StreamGoneJson"]["gone"];
 export type StreamState = "connecting" | "live" | "reconnecting" | "refused" | "stopped";
+/** Why a close was refused, as the Core says it, e.g. "vim is running in api", and whether as a
+ * program runs. */
+export type Refusal = Schemas["RefusalJson"];
+/** What became of a close asked over the stream: its Terminal closed, as its stream says why it
+ * shows nothing then; only detached, as another client shows it; refused, the Terminal shown
+ * again; or unanswered, as the connection went first. */
+export type CloseAnswer = { gone: Gone } | { detached: true } | { refused: Refusal } | "unanswered";
 
 /**
  * What a stream shows, in the order it comes: a write resolves once its terminal emulator has
@@ -27,7 +34,8 @@ export interface Shown {
   resized(size: Size): void; // the output after it is for this size
   dropped(): void; // output was dropped while lagging: a Screen comes
   ended(ending: Ending): void; // its program ended; it shows its last screen
-  gone(why: Gone): void; // nothing to show: the stream connects no more
+  // Nothing to show: the stream connects no more; `asked`: the answer to a close asked.
+  gone(why: Gone, asked: boolean): void;
   state(state: StreamState): void;
 }
 
@@ -69,6 +77,8 @@ export class TerminalStream {
   private finished = false; // stopped, or gone
   private stopped = false; // nothing more is shown
   private colouring: Colours | null = null;
+  private closing: { answer: Promise<CloseAnswer>; done: (answer: CloseAnswer) => void } | null =
+    null;
 
   constructor(
     private readonly id: string,
@@ -92,7 +102,49 @@ export class TerminalStream {
     for (const unsubscribe of this.unsubscribe) unsubscribe();
     this.retry.stop();
     this.drop();
+    this.answered("unanswered");
     this.shown.state("stopped");
+  }
+
+  /**
+   * Closes its Terminal, as its Panel closes: the Server detaches this client first, and the
+   * Core closes the Terminal only where no other client shows it, and with `onlyAtPrompt` only at
+   * its prompt (docs/design/daemon/server.md#terminals). Unanswered while disconnected; asked
+   * again before the answer came, the same answer.
+   */
+  close(onlyAtPrompt: boolean): Promise<CloseAnswer> {
+    if (this.closing) return this.closing.answer;
+    if (!this.open || this.socket === null) return Promise.resolve("unanswered");
+    let done: (answer: CloseAnswer) => void = () => {};
+    const answer = new Promise<CloseAnswer>((resolve) => {
+      done = resolve;
+    });
+    this.closing = { answer, done };
+    this.socket.send(JSON.stringify({ close: { only_at_prompt: onlyAtPrompt } }));
+    return answer;
+  }
+
+  /**
+   * Closes its Terminal otherwise while not connected, e.g. by the ordinary close of the Server
+   * (`closing`): meanwhile it connects no more, the connection it was opening dropped before it
+   * gave its token, so that the Server attaches no client of it, which would count as another
+   * that shows the Terminal; after, it connects again at once, unless stopped or gone meanwhile.
+   */
+  async apart<T>(closing: () => Promise<T>): Promise<T> {
+    this.retry.stop();
+    this.drop(); // no wait left for focus, the network or typing to end, nor a silence
+    try {
+      return await closing();
+    } finally {
+      if (!this.finished) this.connect();
+    }
+  }
+
+  /** The answer to the close asked, if any. */
+  private answered(answer: CloseAnswer): void {
+    const closing = this.closing;
+    this.closing = null;
+    closing?.done(answer);
   }
 
   /** Connects at once if waiting to, e.g. as the page gains focus after a suspend; one
@@ -143,6 +195,7 @@ export class TerminalStream {
       this.socket = null;
       this.open = false;
       this.silence.stop();
+      this.answered("unanswered");
       if (this.finished) return;
       if (event.code === REFUSED) {
         forgetToken(sent); // the page then shows how to get one, unless a newer one came
@@ -180,8 +233,14 @@ export class TerminalStream {
     else if ("ended" in message) this.shownThen(() => this.shown.ended(message.ended as Ending));
     else if ("gone" in message) {
       this.finished = true;
-      this.shownThen(() => this.shown.gone(message.gone as Gone));
-    }
+      const why = message.gone as Gone;
+      const asked = this.closing !== null;
+      this.answered({ gone: why }); // at once: the connection closes next
+      this.shownThen(() => this.shown.gone(why, asked));
+    } else if ("detached" in message) {
+      this.finished = true; // the Terminal stays for another client
+      this.answered({ detached: true });
+    } else if ("refused" in message) this.answered({ refused: message.refused as Refusal });
   }
 
   /** Shows a Screen whose bytes all came. */
@@ -214,6 +273,7 @@ export class TerminalStream {
     this.socket = null;
     this.open = false;
     this.silence.stop();
+    this.answered("unanswered");
     if (socket === null) return;
     socket.onopen = socket.onmessage = socket.onclose = null;
     socket.close();

@@ -5,10 +5,10 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITerminalOptions, type ITheme, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { ClipboardPaste, Copy, ExternalLink, Skull, SquarePower, TextSelect } from "lucide-react";
+import { ClipboardPaste, Copy, ExternalLink, Skull, TextSelect } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { letterOf } from "../../../../desktop/src/letters";
-import type { Schemas } from "../../api/client";
+import { ApiError, type Schemas } from "../../api/client";
 import { useTerminalActions, useTerminals } from "../../api/queries";
 import { type MenuPlace, useContextMenuTrigger } from "../../components/ContextMenu";
 import controls from "../../components/controls.module.css";
@@ -18,12 +18,19 @@ import { BarGroup, ViewBar, ViewPage } from "../../components/ViewBar";
 import type { HephaistosDesktop } from "../../desktop";
 import { type Look, useAppliedLook } from "../../look";
 import { notify } from "../../notice";
-import type { ViewProps } from "../index";
+import type { CloseQuestion, Loss, UnshownProps, ViewProps } from "../index";
 import { closingText, killable, leftText, stillRunningText } from "../terminals/status";
-import { type Asked, runningIn, TerminalDialog } from "../terminals/TerminalDialog";
+import { runningIn } from "../terminals/TerminalDialog";
 import { useTitle } from "../title";
 import { dropQueries } from "./queries";
-import { type Ending, type Gone, type Size, type StreamState, TerminalStream } from "./stream";
+import {
+  type CloseAnswer,
+  type Ending,
+  type Gone,
+  type Size,
+  type StreamState,
+  TerminalStream,
+} from "./stream";
 import styles from "./TerminalView.module.css";
 
 /** The colours tmux takes, as `_COLOUR` in src/hephaistos/core/terminals/tmux_stream.py checks. */
@@ -186,6 +193,151 @@ function ours(event: KeyboardEvent): boolean {
   return event.ctrlKey && event.shiftKey && !event.altKey && ["w", "c", "v"].includes(letter ?? "");
 }
 
+/** The question before closing Terminal Views whose Terminals run a program, as the Core found
+ * right before closing: Close terminal ends it, Keep running closes only the tab, Enter takes
+ * Cancel. */
+const RUNNING: CloseQuestion = {
+  title: (lost) =>
+    lost.length === 1 ? `Close ${lost[0]?.label}?` : `Close ${lost.length} terminals?`,
+  text: (lost) =>
+    lost.length === 1
+      ? '"Close terminal" ends what is running in it; "Keep running" closes only the tab.'
+      : '"Close terminals" ends what is running in them; "Keep running" closes only their tabs.',
+  answers: [
+    { id: "close", label: "Close terminal", several: "Close terminals" },
+    { id: "keep", label: "Keep running", several: "Keep running" },
+  ],
+  focused: "cancel",
+};
+
+/** What became of a close, as the stream says it; `unreachable` where the Daemon could not be
+ * reached at all. */
+type Closed = CloseAnswer | "unreachable";
+
+/**
+ * What became of the ordinary close by the Server, as the stream would say it
+ * (docs/design/daemon/server.md#terminals): a Terminal not found closed meanwhile, as asked;
+ * refused with 409 as a program runs; `unreachable` where no answer came, e.g. as fetch failed.
+ */
+async function answerOf(asked: Promise<Schemas["TerminalClosedJson"] | null>): Promise<Closed> {
+  try {
+    const answer = await asked;
+    if (answer?.became === "attached") return { detached: true };
+    return { gone: answer?.became === "closing" ? "closing" : "closed" };
+  } catch (error) {
+    if (!(error instanceof ApiError)) return "unreachable";
+    if (error.status === 404) return { gone: "closed" };
+    return { refused: { message: error.message, running: runningIn(error) !== null } };
+  }
+}
+
+/** Whether a close lets its Panel close: its Terminal closed with nothing of it left, or it was
+ * left to another client that shows it. One left closing, as programs of it ignored SIGHUP,
+ * keeps its Panel, which shows what is left, with Kill, until nothing is, as one closed
+ * elsewhere does; one refused for another reason than a program running, e.g. tmux failing, is
+ * told. Where the Daemon could not be reached, its Panel closes, saying that its Terminal was
+ * left running. */
+function closedBy(answer: Closed, nameOf: () => string | undefined): boolean {
+  if (answer === "unanswered") return false;
+  if (answer === "unreachable") {
+    const name = nameOf();
+    notify(
+      `Could not reach the daemon; ${name ? `terminal ${name}` : "its terminal"} was left running`,
+    );
+    return true;
+  }
+  if ("gone" in answer) return answer.gone === "closed";
+  if ("detached" in answer) return true;
+  if (!answer.refused.running) notify(`Could not close it: ${answer.refused.message}`);
+  return false;
+}
+
+/**
+ * What closing the Panel of a Terminal View loses, as the Core finds it right before closing, by
+ * `closeNow`: nothing, where its shell is at its prompt, which closes it then, or another client
+ * shows it, which it is left to; else the program running, to ask about. It stays where the close
+ * failed, or left its Terminal closing, and `kept` is told then, e.g. to show a View never shown.
+ */
+function lossOf(
+  id: string,
+  nameOf: () => string | undefined,
+  closeNow: (onlyAtPrompt: boolean) => Promise<Closed>,
+  kept: () => void = () => {},
+): Loss {
+  const closes = (answer: Closed): boolean => {
+    const may = closedBy(answer, nameOf);
+    if (!may) kept();
+    return may;
+  };
+  return {
+    closing: async () => {
+      const answer = await closeNow(true);
+      if (typeof answer === "object" && "refused" in answer && answer.refused.running) {
+        return {
+          question: RUNNING,
+          key: id,
+          label: nameOf() ?? "this terminal",
+          detail: answer.refused.message,
+          // Keep running closes only its tab, which detaches.
+          answer: async (chosen) => chosen !== "close" || closes(await closeNow(false)),
+        };
+      }
+      return closes(answer) ? "closed" : "kept";
+    },
+  };
+}
+
+/**
+ * Closes its Terminal over its stream while connected, its client detached first; else, e.g.
+ * while it connects again, or shows nothing, by the ordinary close of the Server (`byServer`),
+ * only while no client shows it, the stream connecting no more meanwhile, so that it is no such
+ * client itself (`apart`); also where the connection went before the answer came.
+ */
+function closeOver(
+  stream: TerminalStream,
+  byServer: (onlyAtPrompt: boolean) => Promise<Closed>,
+): (onlyAtPrompt: boolean) => Promise<Closed> {
+  return async (onlyAtPrompt) => {
+    const answer = await stream.close(onlyAtPrompt);
+    return answer === "unanswered" ? stream.apart(() => byServer(onlyAtPrompt)) : answer;
+  };
+}
+
+/** The ordinary close of the Server, only while no client shows the Terminal, as a Terminal
+ * View closes its Terminal while not connected. */
+function closeByServer(
+  actions: ReturnType<typeof useTerminalActions>,
+  terminalId: string,
+  onlyAtPrompt: boolean,
+): Promise<Closed> {
+  return answerOf(
+    actions.close.mutateAsync({ id: terminalId, force: false, onlyAtPrompt, onlyDetached: true }),
+  );
+}
+
+/**
+ * A Terminal View whose Panel was never shown, e.g. behind another tab of a Layout restored:
+ * without a stream, it tells what closing its Panel loses by the ordinary close of the Server,
+ * by the same rules as a Terminal View. One kept, e.g. left closing, is shown, so that its View
+ * shows why, and what is left, with Kill, until nothing is, then closes its Panel.
+ */
+export function UnshownTerminalView({ params, setLoss, show }: UnshownProps) {
+  const id = typeof params.id === "string" ? params.id : undefined;
+  const listed = useTerminals().data;
+  const nameNow = useEffectEvent(() => listed?.find((each) => each.id === id)?.name);
+  const actions = useTerminalActions();
+  const byServer = useEffectEvent((terminalId: string, onlyAtPrompt: boolean) =>
+    closeByServer(actions, terminalId, onlyAtPrompt),
+  );
+  const showNow = useEffectEvent(show);
+  useEffect(() => {
+    if (id === undefined) return;
+    setLoss(lossOf(id, nameNow, (onlyAtPrompt) => byServer(id, onlyAtPrompt), showNow));
+    return () => setLoss(null);
+  }, [id, setLoss]);
+  return null;
+}
+
 /** A path as a shell takes it as one word: as it is if plain, else in single quotes. */
 export function quoted(path: string): string {
   return /^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`;
@@ -243,9 +395,11 @@ function focused(terminal: Terminal): boolean {
 
 /**
  * A Terminal in a Panel, by its ID (`terminal?id=…`): xterm.js shows its stream, which takes its
- * keys. Closing the Panel only detaches; its Terminal closed, as its stream says, closes the
- * Panel, e.g. by Ctrl+D in an ended one, which the stream of the Core takes as attached from the
- * CLI.
+ * keys. Closing the Panel closes its Terminal (`setLoss`), over its stream while connected, else
+ * by the ordinary close of the Server: at its prompt without asking, else asking first; where
+ * another client shows it, only the Panel closes; so too where it was never shown
+ * (`UnshownTerminalView`). Its Terminal closed otherwise, as its stream says, closes the Panel,
+ * e.g. by Ctrl+D in an ended one, which the stream of the Core takes as attached from the CLI.
  */
 export function TerminalView({
   params,
@@ -253,6 +407,7 @@ export function TerminalView({
   setTooltip,
   close: closePanel,
   focusWith,
+  setLoss,
 }: ViewProps) {
   const id = typeof params.id === "string" ? params.id : undefined;
   const listed = useTerminals().data;
@@ -268,7 +423,6 @@ export function TerminalView({
   const shown = useRef<{ terminal: Terminal; restyle: (applied: Look) => void } | null>(null);
   // What the look of xterm.js follows: the theme, the font of code, and [gui.terminal].
   const look = useAppliedLook();
-  const [asked, setAsked] = useState<Asked | null>(null);
   const [menu, setMenu] = useState<{ at: MenuPlace; groups: RowAction[][] } | null>(null);
   const menuProps = useContextMenuTrigger((at) =>
     setMenu({ at, groups: menuGroups(shown.current?.terminal, hovered.current, notify) }),
@@ -281,22 +435,11 @@ export function TerminalView({
     focusWith?.(terminal && (() => terminal.focus())),
   );
 
-  /** Closes its Terminal, or with `force` kills it, or what is left of it; its stream then says
-   * what became of it. With `onRunning`, only at its prompt: if the Core finds a program in it,
-   * it stays open, and `onRunning` gets what the Server says runs. */
-  function close(
-    terminalId: string,
-    { force = false, onRunning }: { force?: boolean; onRunning?: (running: string) => void } = {},
-  ) {
+  /** Kills what is left of its Terminal; its stream then says what became of it. */
+  function kill(terminalId: string) {
     actions.close.mutate(
-      { id: terminalId, force, onlyAtPrompt: onRunning !== undefined },
-      {
-        onError: (error) => {
-          const running = runningIn(error);
-          if (running !== null && onRunning) onRunning(running);
-          else notify(`Could not ${force ? "kill" : "close"} it: ${error.message}`);
-        },
-      },
+      { id: terminalId, force: true, onlyAtPrompt: false },
+      { onError: (error) => notify(`Could not kill it: ${error.message}`) },
     );
   }
 
@@ -308,11 +451,20 @@ export function TerminalView({
   }
 
   // Why it shows nothing, as its stream says: closed, which closes its Panel, as a terminal
-  // emulator closes a tab, or else it stays, saying so.
-  const goneNow = useEffectEvent((why: Gone) => {
+  // emulator closes a tab, or else it stays, saying so; closed as its Panel asked, the Panel
+  // closes, or shows another View, as what holds it decides (`setLoss`), but one left closing
+  // stays, until its stream, asked again, says it closed.
+  const goneNow = useEffectEvent((why: Gone, asked: boolean) => {
     setRun((was) => ({ ...was, gone: why }));
-    if (why === "closed") closePanel?.();
+    if (why === "closed" && !asked) closePanel?.();
   });
+  const nameNow = useEffectEvent(() => terminal?.name);
+  // Closing its Panel closes its Terminal, asking first as needed, over its stream while it is
+  // connected, else by the ordinary close of the Server.
+  const tellLoss = useEffectEvent((loss: Loss | null) => setLoss?.(loss));
+  const byServerNow = useEffectEvent((terminalId: string, onlyAtPrompt: boolean) =>
+    closeByServer(actions, terminalId, onlyAtPrompt),
+  );
   // Its Terminal changed in the Terminals since its stream was asked, e.g. restored as the GUI
   // opened, from the Terminals View, the CLI or another GUI, killed, or closed: once it shows
   // nothing, its stream is asked again, which says what there is, as after its own Restore; also
@@ -422,12 +574,14 @@ export function TerminalView({
       ended: (ending) => setRun((was) => ({ ...was, ended: ending })),
       // Lost: restored by the GUI as it opened, if the saved Layout held it (`restoring.ts`),
       // which the Terminals then tell; else it offers Restore.
-      gone: (why) => goneNow(why),
+      gone: (why, asked) => goneNow(why, asked),
       state: (next) => {
         streamState = next;
         setState(next);
       },
     });
+    const byServer = (onlyAtPrompt: boolean) => byServerNow(id, onlyAtPrompt);
+    tellLoss(lossOf(id, nameNow, closeOver(stream, byServer)));
     // Typed or clicked in while waiting to connect again: at once, as the user is back, though
     // keys typed meanwhile are lost.
     const wake = () => {
@@ -461,6 +615,7 @@ export function TerminalView({
     resizing.observe(element);
     focusBy(terminal);
     return () => {
+      tellLoss(null);
       focusBy(undefined);
       titled.dispose();
       showTitle("");
@@ -484,8 +639,8 @@ export function TerminalView({
   let note = gone === null ? STATES[state] : null;
   if (gone === "closing") note = terminal ? closingText(terminal) : "closing…";
   else if (gone !== null) note = `${GONE[gone]}${left}.`;
-  // What its bar offers, which shows only while there is any: Kill for what is left of it, else
-  // Close while it is open.
+  // What its bar offers, which shows only while there is any: Kill for what is left of it. Its
+  // Terminal closes with its Panel.
   let action: ReactNode = null;
   if (id && terminal && killable(terminal))
     action = (
@@ -493,20 +648,7 @@ export function TerminalView({
         icon={Skull}
         label="Kill"
         title={`${leftText(terminal)}; kill it`}
-        onClick={() => close(id, { force: true })}
-      />
-    );
-  else if (id && terminal?.status === "open")
-    action = (
-      <IconButton
-        icon={SquarePower}
-        label="Close terminal"
-        onClick={() =>
-          close(id, {
-            onRunning: (running) =>
-              setAsked({ kind: "close", name: terminal.name, running, onDone: () => close(id) }),
-          })
-        }
+        onClick={() => kill(id)}
       />
     );
   return (
@@ -548,7 +690,6 @@ export function TerminalView({
       {menu && (
         <RowMenu label="Terminal" at={menu.at} onClose={() => setMenu(null)} groups={menu.groups} />
       )}
-      {asked && <TerminalDialog asked={asked} onClose={() => setAsked(null)} />}
     </ViewPage>
   );
 }

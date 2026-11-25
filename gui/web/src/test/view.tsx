@@ -2,7 +2,7 @@
 
 import { type ComponentType, Profiler, useState } from "react";
 import { type Address, addressText, type Params } from "../views/address";
-import type { ViewProps } from "../views/index";
+import type { Loss, ViewProps } from "../views/index";
 
 interface Props {
   view: ComponentType<ViewProps>;
@@ -11,6 +11,7 @@ interface Props {
   fragment?: Params;
   onTitle?: (title: string) => void; // told each title the View gives its tab
   onClose?: () => void; // told when the View closes its Panel
+  onLoss?: (loss: Loss | null) => void; // told what closing the View would lose
 }
 
 let commits = 0; // React's, of Views in Panels here
@@ -41,7 +42,15 @@ export async function expectSettled(quiet = 300, within = 3000): Promise<void> {
  * A View with its address, changed as the View changes it and shown as text (a status, before
  * the View's own), and its tab's title, as a heading once it has one.
  */
-export function InPanel({ view: View, kind, params = {}, fragment, onTitle, onClose }: Props) {
+export function InPanel({
+  view: View,
+  kind,
+  params = {},
+  fragment,
+  onTitle,
+  onClose,
+  onLoss,
+}: Props) {
   const [address, setAddress] = useState<Address>({ kind, params, ...(fragment && { fragment }) });
   const [title, setTitle] = useState("");
   return (
@@ -60,6 +69,7 @@ export function InPanel({ view: View, kind, params = {}, fragment, onTitle, onCl
             onTitle?.(next);
           }}
           close={onClose}
+          setLoss={onLoss}
         />
       </Profiler>
     </>

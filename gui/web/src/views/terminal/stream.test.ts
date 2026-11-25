@@ -18,7 +18,7 @@ function recording(): { shown: Shown; seen: string[] } {
     resized: (size) => void seen.push(`resized ${size.columns}x${size.rows}`),
     dropped: () => void seen.push("dropped"),
     ended: (ending) => void seen.push(`ended ${ending.status}`),
-    gone: (why) => void seen.push(`gone ${why}`),
+    gone: (why, asked) => void seen.push(`gone ${why}${asked ? " as asked" : ""}`),
     state: (state) => void seen.push(`state ${state}`),
   };
   return { shown, seen };
@@ -348,6 +348,85 @@ describe("a connection that stalls without closing", () => {
     await vi.runAllTimersAsync();
     expect(last().closed).toBe(true);
     expect(FakeSocket.opened).toHaveLength(1);
+    expect(seen.at(-1)).toBe("gone closed");
+  });
+
+  it("closes its Terminal over the connection, answering what became of it", async () => {
+    const { shown, seen } = recording();
+    const stream = started(shown);
+    expect(await stream.close(true)).toBe("unanswered"); // not connected
+    last().open();
+    const refusing = stream.close(true);
+    expect(stream.close(false)).toBe(refusing); // asked again before the answer came
+    expect(last().messages.slice(1)).toEqual([{ close: { only_at_prompt: true } }]);
+    last().json({ refused: { message: "vim is running in api", running: true } });
+    expect(await refusing).toEqual({
+      refused: { message: "vim is running in api", running: true },
+    });
+    const closing = stream.close(false);
+    expect(last().messages.at(-1)).toEqual({ close: { only_at_prompt: false } });
+    last().json({ gone: "closed" });
+    last().drop(1000);
+    expect(await closing).toEqual({ gone: "closed" });
+    await shownAll();
+    expect(seen.at(-1)).toBe("gone closed as asked");
+    await vi.advanceTimersByTimeAsync(FIRST_DELAY * 100);
+    expect(FakeSocket.opened).toHaveLength(1);
+  });
+
+  it("only detaches, connecting no more, where another client shows its Terminal", async () => {
+    const { shown, seen } = recording();
+    const stream = started(shown);
+    last().open();
+    const closing = stream.close(true);
+    last().json({ detached: true });
+    last().drop(1000);
+    expect(await closing).toEqual({ detached: true });
+    await vi.advanceTimersByTimeAsync(FIRST_DELAY * 100);
+    expect(FakeSocket.opened).toHaveLength(1);
+    expect(seen.some((each) => each.startsWith("gone"))).toBe(false);
+  });
+
+  it("leaves a close unanswered once the connection goes first, or it stops", async () => {
+    const { shown } = recording();
+    const stream = started(shown);
+    last().open();
+    const dropped = stream.close(true);
+    last().drop();
+    expect(await dropped).toBe("unanswered");
+    await vi.advanceTimersByTimeAsync(FIRST_DELAY);
+    last().open();
+    const stopped = stream.close(true);
+    stream.stop();
+    expect(await stopped).toBe("unanswered");
+  });
+
+  it("connects no more while its Terminal closes otherwise, then again unless stopped", async () => {
+    const { shown } = recording();
+    const stream = started(shown);
+    const connecting = last();
+    let done: (answer: string) => void = () => {};
+    const closing = stream.apart(() => new Promise<string>((resolve) => (done = resolve)));
+    expect(connecting.closed).toBe(true); // before it gave its token
+    connecting.open();
+    expect(connecting.sent).toEqual([]);
+    stream.reconnectNow(); // e.g. as the page gains focus
+    await vi.advanceTimersByTimeAsync(CONNECT + FIRST_DELAY * 100);
+    expect(FakeSocket.opened).toHaveLength(1);
+    done("closing");
+    expect(await closing).toBe("closing");
+    expect(FakeSocket.opened).toHaveLength(2);
+    const stopping = stream.apart(async () => stream.stop());
+    await stopping;
+    expect(FakeSocket.opened).toHaveLength(2);
+  });
+
+  it("says a Terminal closed otherwise is gone, not as asked", async () => {
+    const { shown, seen } = recording();
+    started(shown);
+    last().open();
+    last().json({ gone: "closed" });
+    await shownAll();
     expect(seen.at(-1)).toBe("gone closed");
   });
 });

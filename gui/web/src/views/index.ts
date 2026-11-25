@@ -13,7 +13,7 @@ import { LogView } from "./log/LogView";
 import { RepositoriesView } from "./repositories/RepositoriesView";
 import { StatusView } from "./status/StatusView";
 import { useRestoreLost } from "./terminal/restoring";
-import { TerminalView } from "./terminal/TerminalView";
+import { TerminalView, UnshownTerminalView } from "./terminal/TerminalView";
 import { TerminalsView } from "./terminals/TerminalsView";
 
 /**
@@ -74,6 +74,23 @@ export interface CloseQuestion {
 
 type View = ComponentType<ViewProps>;
 
+/**
+ * What stands for a View whose Panel was never shown, as a Panel builds its View only once shown
+ * (`layout/PanelView.tsx`): its parameters, and ways to tell what closing it would lose, as its
+ * View would (`setLoss`), and to show its Panel, e.g. so that its View shows why it stays.
+ */
+export interface UnshownProps {
+  params: Params;
+  setLoss: (loss: Loss | null) => void;
+  show: () => void;
+}
+
+/** For each kind whose Views tell what closing them would lose, what stands for one never
+ * shown, drawing nothing: so that closing its Panel loses no more than closing it shown. */
+const UNSHOWN: Partial<Record<KindName, ComponentType<UnshownProps>>> = {
+  terminal: UnshownTerminalView,
+};
+
 /** Each kind's View. Views know nothing of Panels: `layout/` places them. */
 export const VIEWS: Record<string, View> = {
   repositories: RepositoriesView,
@@ -93,6 +110,10 @@ export const VIEWS: Record<string, View> = {
 
 export function viewComponent(kind: string): View | undefined {
   return Object.hasOwn(VIEWS, kind) ? VIEWS[kind] : undefined;
+}
+
+export function unshownComponent(kind: string): ComponentType<UnshownProps> | undefined {
+  return Object.hasOwn(UNSHOWN, kind) ? UNSHOWN[kind as KindName] : undefined;
 }
 
 /**

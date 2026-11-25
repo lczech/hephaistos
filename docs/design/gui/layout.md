@@ -72,7 +72,7 @@ A browser test keeps watch on both, for when dockview changes.
 
 ## Previews
 
-A link opens its View as a preview.
+A link opens its View as a preview, unless its kind is never one (`previews: false` in `views/kinds.ts`), e.g. a Terminal View, whose Terminal the next preview would close: it opens as an ordinary Panel, also from the Terminals View, and one a saved Layout holds as a preview is restored as an ordinary one.
 A Group has one preview at a time, which the next preview replaces, also when that preview opened it: the Panel stays and its View changes.
 A preview's title is in italics.
 It becomes an ordinary Panel once its tab is double-clicked, once it is changed (filtered, sorted, …), or once it is dragged to another Group.
@@ -103,9 +103,10 @@ Only the Desktop passes them to the page; browsers close their tab.
 ## Closing
 
 Every way of closing a Panel goes through one function of `layout/` (`closeAsked` and `mayClose` in `layout/tabs.ts`): its close button and a middle click on its tab (`closeActionOverride` of dockview), Ctrl+W and Ctrl+Shift+W, and another View shown in its place, back or forward; a View closing its own Panel (`close`), e.g. as its Terminal closed elsewhere, does not.
-A View tells what closing it would lose while it would (`setLoss` of its `ViewProps`), e.g. a Terminal View while its stream is live, and the Layout knows nothing of what it is about; what a View told goes as another View shows in its Panel, or the Panel closes.
+A View tells what closing it would lose while it would (`setLoss` of its `ViewProps`), e.g. a Terminal View, and the Layout knows nothing of what it is about; what a View told goes as another View shows in its Panel, or the Panel closes.
 Such a View keeps its preview, so that the next preview opens beside it rather than replacing it.
 Before closing such a Panel, the Layout asks its View, which lets go of what it holds where that loses nothing, e.g. closes a Terminal at its prompt, or says what would be lost, or keeps its Panel, e.g. as the close failed, which the View shows itself.
+A Panel whose View was never built, e.g. behind another tab of a restored Layout, tells so too, by what stands for its View, of its kind, from its parameters alone, drawing nothing (`unshownComponent` in `views/index.ts`), e.g. for a Terminal View, so that closing it loses no more than closing it shown; a Panel it keeps is shown, so that its View shows why.
 What would be lost is asked about in a question, a modal dialog (`components/Dialog.tsx`, on `ModalOverlay`, `Modal` and `Dialog` of `react-aria-components`), mounted once by the Workbench (`layout/CloseDialog.tsx`): it keeps the focus within, Escape cancels, a click outside does nothing, and no key of the Workbench runs behind it, as the GUI is `inert` meanwhile and the focus outside it.
 The question and its answers are those of the kind of loss, which the View gives (`CloseQuestion`), e.g. Close terminal, Keep running and Cancel for programs running, Enter taking Cancel (`autoFocus`).
 Closing several Panels at once asks one question for each kind of loss, in turn, each with the text and buttons of its kind, listing all of that kind, each answer applying to all of it; Cancel keeps those asked about and asks no further; no way of closing several is offered yet.
@@ -115,6 +116,7 @@ A question asked while another is open is cancelled.
 ## Building and keeping Views
 
 A Panel's View is built when its tab is first shown, so a restored tab never looked at costs nothing.
+Until then, what closing it would lose is told for it by its kind ([closing](#closing)).
 What the Views of a restored Layout need of it as a whole, not only those shown, the Workbench leaves to the kinds, as it restores it: it gives the addresses of all its Views to `useLayoutRestored` (`views/index.ts`), which `layout/` knows no kind through ([views](views.md#terminal)).
 A Diff then asks for no files, and its tab keeps the title its Layout saved.
 From then on it stays drawn while hidden (dockview's `always` renderer, for all Panels).

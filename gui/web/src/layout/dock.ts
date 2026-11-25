@@ -9,7 +9,7 @@ import {
 import { flash } from "../components/flash";
 import { type Address, asAddress, viewKey } from "../views/address";
 import type { KeyTarget } from "../views/keys";
-import { viewTitle } from "../views/kinds";
+import { previews, viewTitle } from "../views/kinds";
 import type { Opening } from "../views/opening";
 import { besideOf } from "./beside";
 
@@ -26,9 +26,10 @@ export const THEME: DockviewTheme = {
 const REPOSITORIES: Address = { kind: "repositories", params: {} };
 const EVENTS: Address = { kind: "events", params: {} };
 
-/** Whether a Panel with these parameters shows a preview. */
+/** Whether a Panel with these parameters shows a preview: never one of a kind that is never a
+ * preview, also as a Layout saved before says so. */
 export function isPreview(params: Record<string, unknown> | undefined): boolean {
-  return params?.[PREVIEW] === true;
+  return params?.[PREVIEW] === true && previews(String(params.kind));
 }
 
 /** Makes a preview Panel an ordinary one, which the next preview no longer replaces. */
@@ -124,14 +125,15 @@ function besideGroup(api: DockviewApi, from: IDockviewGroupPanel): DockviewGroup
 /**
  * Shows a View: focuses a Panel showing it, flashing its tab, or opens one in `from`'s Group (by
  * default the active one), or beside it. A preview replaces the View of that Group's preview
- * Panel, if any.
+ * Panel, if any; a View of a kind that is never a preview opens as an ordinary Panel.
  */
 export function openView(
   api: DockviewApi,
   address: Address,
-  opening: Opening = {},
+  asked: Opening = {},
   from: IDockviewGroupPanel | undefined = api.activeGroup,
 ): IDockviewPanel {
+  const opening = { ...asked, preview: asked.preview === true && previews(address.kind) };
   // The same View, however it is looked at there: as it is.
   const key = viewKey(address);
   const open = api.panels.find((panel) => {

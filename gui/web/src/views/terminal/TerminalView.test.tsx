@@ -1,6 +1,5 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Schemas } from "../../api/client";
 import { KEYS } from "../../api/queries";
@@ -10,7 +9,14 @@ import { info, json, renderWithQueries, secondsAgo, serve, setting } from "../..
 import { FakeStreamSocket } from "../../test/terminal";
 import { expectSettled, InPanel } from "../../test/view";
 import { forgetToken, takeTokenFromUrl } from "../../token";
-import { droppedPaths, quoted, scrollbackFor, TerminalView } from "./TerminalView";
+import type { Loss, Lost } from "../index";
+import {
+  droppedPaths,
+  quoted,
+  scrollbackFor,
+  TerminalView,
+  UnshownTerminalView,
+} from "./TerminalView";
 
 type Answer = (request: Request) => Response | Promise<Response>;
 
@@ -180,7 +186,7 @@ function serveTerminal({
     "GET /api/info": () => json(info()),
     "GET /api/terminals": () => json([terminal]),
     "GET /api/config": () => json({ settings: settings() }),
-    [`POST /api/terminals/${ID}/close`]: () => new Response(null, { status: 204 }),
+    [`POST /api/terminals/${ID}/close`]: () => json({ became: "closed" }),
     [`POST /api/terminals/${ID}/kill`]: () => new Response(null, { status: 204 }),
     [`POST /api/terminals/${ID}/restore`]: () =>
       refusing ? json({ error: STILL_RUNNING }, 400) : json(terminal),
@@ -282,31 +288,17 @@ describe("the Terminal View", () => {
     expect(requests.some((request) => request.url.endsWith(`/${ID}/close`))).toBe(false);
   });
 
-  it("shows its bar only while it holds a button", async () => {
-    // Open, then ended, with nothing of it left: Close, then no bar, not an empty one.
-    let listed: object = {
-      id: ID,
-      name: "api",
-      status: "open",
-      command: null,
-      program: "bash",
-      at_prompt: true,
-      still_running: [],
-      active_at: secondsAgo(1),
-    };
-    serveTerminal({ answers: { "GET /api/terminals": () => json([listed]) } });
-    const { client, container } = renderWithQueries(
+  it("shows no bar while its Terminal is open, closing with its Panel", async () => {
+    serveTerminal();
+    const { container } = renderWithQueries(
       <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />,
     );
     await connecting();
-    const bar = await screen.findByRole("button", { name: "Close terminal" });
-    expect(container.querySelector("header")).toContainElement(bar);
     act(() => last().open());
+    await listedFirst();
     act(() => last().json({ ended: { status: 0, signal: null, at: null } }));
-    listed = { ...listed, status: "ended", exit_status: 0, exit_signal: null };
-    await act(() => client.invalidateQueries());
     await screen.findByText(/Ctrl\+D closes it/);
-    await waitFor(() => expect(container.querySelector("header")).toBeNull());
+    expect(container.querySelector("header")).toBeNull();
     expect(screen.queryAllByRole("button")).toEqual([]);
   });
 
@@ -574,8 +566,40 @@ describe("the Terminal View", () => {
     await waitFor(() => expect(closed).toHaveBeenCalledOnce());
   });
 
-  it("closes its Terminal from its bar, and its Panel once its stream says so", async () => {
-    let listed: object | null = {
+  it("closes its Terminal over its stream as its Panel closes, at its prompt without asking", async () => {
+    const requests = serveTerminal();
+    const closed = vi.fn();
+    const told: (Loss | null)[] = [];
+    renderWithQueries(
+      <InPanel
+        view={TerminalView}
+        kind="terminal"
+        params={{ id: ID }}
+        onClose={closed}
+        onLoss={(loss) => told.push(loss)}
+      />,
+    );
+    await connecting();
+    act(() => last().open());
+    await listedFirst();
+    const loss = told.at(-1);
+    expect(loss).toBeTruthy();
+    let found: unknown;
+    act(() => void loss?.closing().then((answer) => (found = answer)));
+    expect(last().messages.at(-1)).toEqual({ close: { only_at_prompt: true } });
+    act(() => {
+      last().json({ gone: "closed" });
+      last().drop(1000);
+    });
+    await waitFor(() => expect(found).toBe("closed"));
+    await expectSettled();
+    expect(closed).not.toHaveBeenCalled(); // what holds it closes its Panel, as it asked
+    expect(FakeStreamSocket.opened).toHaveLength(1);
+    expect(requests.some((request) => request.url.endsWith(`/${ID}/close`))).toBe(false);
+  });
+
+  it("keeps its Panel as its close leaves its Terminal closing, until nothing of it is left", async () => {
+    const open = {
       id: ID,
       name: "api",
       status: "open",
@@ -584,29 +608,54 @@ describe("the Terminal View", () => {
       still_running: [],
       program_pid: 4242,
       at_prompt: true,
+      started_at: secondsAgo(60),
       active_at: secondsAgo(1),
     };
-    const requests = serveTerminal({
-      answers: {
-        "GET /api/terminals": () => json(listed ? [listed] : []),
-        [`POST /api/terminals/${ID}/close`]: () => {
-          listed = null; // its shell ended on SIGHUP: nothing of it is left
-          return new Response(null, { status: 204 });
-        },
-      },
-    });
+    let listed: object | null = open;
+    serveTerminal({ answers: { "GET /api/terminals": () => json(listed ? [listed] : []) } });
     const closed = vi.fn();
-    renderWithQueries(
-      <InPanel view={TerminalView} kind="terminal" params={{ id: ID }} onClose={closed} />,
+    const told: (Loss | null)[] = [];
+    const { client } = renderWithQueries(
+      <InPanel
+        view={TerminalView}
+        kind="terminal"
+        params={{ id: ID }}
+        onClose={closed}
+        onLoss={(loss) => told.push(loss)}
+      />,
     );
     await connecting();
     act(() => last().open());
     await listedFirst();
-    (await screen.findByRole("button", { name: "Close terminal" })).click();
-    await waitFor(() =>
-      expect(requests.some((request) => request.url.endsWith(`/${ID}/close`))).toBe(true),
+    let found: unknown;
+    act(
+      () =>
+        void told
+          .at(-1)
+          ?.closing()
+          .then((answer) => (found = answer)),
     );
-    expect(closed).not.toHaveBeenCalled(); // until its stream says so
+    // python3 ignores SIGHUP: its session went, the Terminal stays, closing.
+    listed = { ...open, status: "closing", program_pid: null, still_running: ["python3"] };
+    act(() => {
+      last().json({ gone: "closing" });
+      last().drop(1000);
+    });
+    await waitFor(() => expect(found).toBe("kept")); // its Panel stays, showing what is left
+    await act(() => client.invalidateQueries({ queryKey: KEYS.terminals })); // by a live hint
+    await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2));
+    act(() => last().open());
+    act(() => {
+      last().json({ gone: "closing" });
+      last().drop(1000);
+    });
+    expect(await screen.findByText("python3 is still running")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Kill" })).toBeInTheDocument();
+    expect(closed).not.toHaveBeenCalled();
+    listed = null; // python3 ended: nothing of it is left
+    await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
+    await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(3));
+    act(() => last().open());
     act(() => {
       last().json({ gone: "closed" });
       last().drop(1000);
@@ -614,7 +663,234 @@ describe("the Terminal View", () => {
     await waitFor(() => expect(closed).toHaveBeenCalledOnce());
   });
 
-  it("keeps its Panel while it closes, with what is left of it and Kill, until it closed", async () => {
+  it("only detaches as its Panel closes while another client shows its Terminal", async () => {
+    serveTerminal();
+    const told: (Loss | null)[] = [];
+    renderWithQueries(
+      <InPanel
+        view={TerminalView}
+        kind="terminal"
+        params={{ id: ID }}
+        onLoss={(loss) => told.push(loss)}
+      />,
+    );
+    await connecting();
+    act(() => last().open());
+    let found: unknown;
+    act(
+      () =>
+        void told
+          .at(-1)
+          ?.closing()
+          .then((answer) => (found = answer)),
+    );
+    act(() => {
+      last().json({ detached: true });
+      last().drop(1000);
+    });
+    await waitFor(() => expect(found).toBe("closed"));
+    await expectSettled();
+    expect(FakeStreamSocket.opened).toHaveLength(1); // the Terminal stays for the other client
+  });
+
+  it("closes by the Server as its Panel closes while the connection goes before the answer", async () => {
+    const requests = serveTerminal();
+    const told: (Loss | null)[] = [];
+    renderWithQueries(
+      <InPanel
+        view={TerminalView}
+        kind="terminal"
+        params={{ id: ID }}
+        onLoss={(loss) => told.push(loss)}
+      />,
+    );
+    await connecting();
+    act(() => last().open());
+    let found: unknown;
+    act(
+      () =>
+        void told
+          .at(-1)
+          ?.closing()
+          .then((answer) => (found = answer)),
+    );
+    act(() => last().drop());
+    await waitFor(() => expect(found).toBe("closed"));
+    const [close] = requests.filter((request) => request.url.endsWith(`/${ID}/close`));
+    expect(await close?.clone().json()).toEqual({ only_at_prompt: true, only_detached: true });
+  });
+
+  describe("closes its Terminal by the Server as its Panel closes while not connected", () => {
+    /** What closing its Panel found while it connects, the Server answering the close so; and
+     * what each close asked. */
+    async function closedWhileConnecting(answer: Answer): Promise<{
+      found: "closed" | "kept" | Lost;
+      asked: () => Promise<unknown[]>;
+    }> {
+      const requests = serveTerminal({ answers: { [`POST /api/terminals/${ID}/close`]: answer } });
+      const told: (Loss | null)[] = [];
+      renderWithQueries(
+        <InPanel
+          view={TerminalView}
+          kind="terminal"
+          params={{ id: ID }}
+          onLoss={(loss) => told.push(loss)}
+        />,
+      );
+      await connecting();
+      await listedFirst();
+      const loss = told.at(-1);
+      expect(loss).toBeTruthy(); // also while not connected
+      const found = await act(async () => (loss as Loss).closing());
+      const asked = () =>
+        Promise.all(
+          requests
+            .filter((request) => request.url.endsWith(`/${ID}/close`))
+            .map((request) => request.clone().json()),
+        );
+      return { found, asked };
+    }
+
+    it.each([
+      ["at its prompt", "closed"],
+      ["left to another client that shows it", "attached"],
+    ])("%s", async (_, became) => {
+      const { found, asked } = await closedWhileConnecting(() => json({ became }));
+      expect(found).toBe("closed");
+      expect(await asked()).toEqual([{ only_at_prompt: true, only_detached: true }]);
+    });
+
+    it("keeping its Panel where it is left closing", async () => {
+      const { found } = await closedWhileConnecting(() => json({ became: "closing" }));
+      expect(found).toBe("kept"); // it shows what is left, with Kill, once its stream says so
+    });
+
+    it("keeping its Panel where the close failed, saying why", async () => {
+      const { found } = await closedWhileConnecting(() =>
+        json({ error: "tmux is gone", checkout: null }, 503),
+      );
+      expect(found).toBe("kept");
+      expect(noticeAtom.get()).toBe("Could not close it: tmux is gone");
+    });
+
+    it("asking where a program runs", async () => {
+      const { found, asked } = await closedWhileConnecting(async (request) =>
+        (await request.clone().json()).only_at_prompt
+          ? json({ error: "vim is running in api", checkout: null }, 409)
+          : json({ became: "closed" }),
+      );
+      const lost = found as Lost;
+      expect(lost).toMatchObject({ key: ID, label: "api", detail: "vim is running in api" });
+      expect(await act(() => lost.answer("close"))).toBe(true);
+      expect(await asked()).toEqual([
+        { only_at_prompt: true, only_detached: true },
+        { only_at_prompt: false, only_detached: true },
+      ]);
+    });
+
+    it("connecting no more meanwhile, so that it is not a client that shows its Terminal", async () => {
+      // Set once the close reaches the Server, which a fuzzed run delays after the request.
+      let answer: ((response: Response) => void) | null = null;
+      serveTerminal({
+        answers: {
+          [`POST /api/terminals/${ID}/close`]: () =>
+            new Promise<Response>((done) => {
+              answer = done;
+            }),
+        },
+      });
+      const told: (Loss | null)[] = [];
+      renderWithQueries(
+        <InPanel
+          view={TerminalView}
+          kind="terminal"
+          params={{ id: ID }}
+          onLoss={(loss) => told.push(loss)}
+        />,
+      );
+      await connecting();
+      await listedFirst();
+      const connection = last();
+      let found: unknown;
+      act(
+        () =>
+          void told
+            .at(-1)
+            ?.closing()
+            .then((was) => (found = was)),
+      );
+      await waitFor(() => expect(answer).not.toBeNull());
+      // The connection it was opening is dropped before it gave its token, which would have
+      // the Server attach a client of it; focus and the network do not connect it again.
+      expect(connection.closed).toBe(true);
+      act(() => connection.open());
+      expect(connection.sent).toEqual([]);
+      onTestFinished(() => {
+        focusManager.setFocused(undefined);
+        onlineManager.setOnline(true);
+      });
+      act(() => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+        onlineManager.setOnline(false);
+        onlineManager.setOnline(true);
+      });
+      expect(FakeStreamSocket.opened).toHaveLength(1);
+      // Left closing, its Panel stays, and it connects again, to show what is left.
+      act(() => answer?.(json({ became: "closing" })));
+      await waitFor(() => expect(found).toBe("kept"));
+      expect(FakeStreamSocket.opened).toHaveLength(2);
+    });
+
+    it("closing its Panel, saying so, where the Daemon cannot be reached", async () => {
+      const { found } = await closedWhileConnecting(() => {
+        throw new TypeError("Failed to fetch");
+      });
+      expect(found).toBe("closed");
+      expect(noticeAtom.get()).toBe("Could not reach the daemon; terminal api was left running");
+    });
+  });
+
+  describe("never shown, closes its Terminal by the Server as its Panel closes", () => {
+    it("asking where a program runs, and showing its Panel where it is left closing", async () => {
+      let program = true;
+      const requests = serveTerminal({
+        answers: {
+          [`POST /api/terminals/${ID}/close`]: async (request) =>
+            program && (await request.clone().json()).only_at_prompt
+              ? json({ error: "vim is running in api", checkout: null }, 409)
+              : json({ became: "closing" }),
+        },
+      });
+      const told: (Loss | null)[] = [];
+      const show = vi.fn();
+      const { client, unmount } = renderWithQueries(
+        <UnshownTerminalView params={{ id: ID }} setLoss={(loss) => told.push(loss)} show={show} />,
+      );
+      await waitFor(() => expect(client.getQueryData(KEYS.terminals)).toBeDefined());
+      const loss = told.at(-1) as Loss;
+      const lost = (await act(() => loss.closing())) as Lost;
+      expect(lost).toMatchObject({ key: ID, label: "api", detail: "vim is running in api" });
+      expect(await act(() => lost.answer("keep"))).toBe(true); // only its tab closes
+      program = false; // vim ended, but python3 ignores SIGHUP
+      expect(await act(() => loss.closing())).toBe("kept");
+      expect(show).toHaveBeenCalledOnce(); // its View shows what is left, with Kill
+      const asked = await Promise.all(
+        requests
+          .filter((request) => request.url.endsWith(`/${ID}/close`))
+          .map((request) => request.clone().json()),
+      );
+      expect(asked).toEqual([
+        { only_at_prompt: true, only_detached: true },
+        { only_at_prompt: true, only_detached: true },
+      ]);
+      expect(FakeStreamSocket.opened).toEqual([]);
+      unmount();
+      expect(told.at(-1)).toBeNull();
+    });
+  });
+
+  it("keeps its Panel while it closes elsewhere, with what is left and Kill, until it closed", async () => {
     const open = {
       id: ID,
       name: "api",
@@ -633,10 +909,6 @@ describe("the Terminal View", () => {
     serveTerminal({
       answers: {
         "GET /api/terminals": () => json(listed ? [listed] : []),
-        [`POST /api/terminals/${ID}/close`]: () => {
-          listed = closing;
-          return new Response(null, { status: 204 });
-        },
         [`POST /api/terminals/${ID}/kill`]: () => {
           listed = null; // nothing of it is left
           return new Response(null, { status: 204 });
@@ -650,11 +922,12 @@ describe("the Terminal View", () => {
     await connecting();
     act(() => last().open());
     await listedFirst();
-    (await screen.findByRole("button", { name: "Close terminal" })).click();
+    listed = closing; // closed elsewhere, e.g. from the Terminals View
     act(() => {
       last().json({ gone: "closing" });
       last().drop(1000);
     });
+    await act(() => client.invalidateQueries({ queryKey: KEYS.terminals })); // by a live hint
     // Its row changed since its stream was asked: asked again, which says the same.
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2));
     act(() => last().open());
@@ -775,40 +1048,82 @@ describe("the Terminal View", () => {
     expect(closed).not.toHaveBeenCalled();
   });
 
-  it("closes its Terminal only at its prompt, else asks, as the Core finds it", async () => {
-    const running = { error: "vim is running in api", checkout: null };
-    const requests = serveTerminal({
-      answers: {
-        // The list says it is at its prompt; the Core, asked right then, finds vim.
-        [`POST /api/terminals/${ID}/close`]: async (request) =>
-          (await request.clone().json()).only_at_prompt
-            ? json(running, 409)
-            : new Response(null, { status: 204 }),
-      },
-    });
-    renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Close terminal" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Close api?" });
-    expect(dialog).toHaveTextContent("vim is running in api; closing ends it.");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Close terminal" }));
-    const closes = requests.filter((request) => request.url.endsWith(`/${ID}/close`));
-    await waitFor(() => expect(closes).toHaveLength(2));
-    const asked = await Promise.all(closes.map(async (request) => request.clone().json()));
-    expect(asked).toEqual([{ only_at_prompt: true }, { only_at_prompt: false }]);
+  it("asks before closing where the Core finds a program running, as it closes", async () => {
+    serveTerminal();
+    const told: (Loss | null)[] = [];
+    renderWithQueries(
+      <InPanel
+        view={TerminalView}
+        kind="terminal"
+        params={{ id: ID }}
+        onLoss={(loss) => told.push(loss)}
+      />,
+    );
+    await connecting();
+    act(() => last().open());
+    await listedFirst();
+    const socket = last();
+    const refused = { refused: { message: "vim is running in api", running: true } };
+    const asked = async () => {
+      let found: unknown;
+      act(
+        () =>
+          void told
+            .at(-1)
+            ?.closing()
+            .then((answer) => (found = answer)),
+      );
+      act(() => socket.json(refused)); // the Terminal shows again, on the same connection
+      await waitFor(() => expect(found).toBeTruthy());
+      return found as Lost;
+    };
+    const lost = await asked();
+    expect(lost).toMatchObject({ key: ID, label: "api", detail: "vim is running in api" });
+    expect(lost.question.title([lost])).toBe("Close api?");
+    expect(lost.question.answers.map(({ label }) => label)).toEqual([
+      "Close terminal",
+      "Keep running",
+    ]);
+    expect(lost.question.focused).toBe("cancel"); // Enter takes Cancel
+    // Keep running closes only its tab: nothing more is sent.
+    expect(await lost.answer("keep")).toBe(true);
+    expect(socket.messages.at(-1)).toEqual({ close: { only_at_prompt: true } });
+    // Close terminal closes it without asking whether at its prompt.
+    const again = await asked();
+    let closedIt: boolean | undefined;
+    act(() => void again.answer("close").then((done) => (closedIt = done)));
+    expect(socket.messages.at(-1)).toEqual({ close: { only_at_prompt: false } });
+    act(() => socket.json({ gone: "closed" }));
+    await waitFor(() => expect(closedIt).toBe(true));
+    expect(FakeStreamSocket.opened).toHaveLength(1);
   });
 
-  it("asks nothing and offers no kill after a close that failed", async () => {
-    const requests = serveTerminal({
-      answers: { [`POST /api/terminals/${ID}/close`]: () => json({ error: "tmux is gone" }, 400) },
-    });
-    renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Close terminal" }));
-    await waitFor(() => expect(noticeAtom.get()).toBe("Could not close it: tmux is gone"));
-    const [close] = requests.filter((request) => request.url.endsWith(`/${ID}/close`));
-    expect(await close?.clone().json()).toEqual({ only_at_prompt: true });
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+  it("asks nothing and stays after a close refused otherwise, saying why", async () => {
+    serveTerminal();
+    const told: (Loss | null)[] = [];
+    renderWithQueries(
+      <InPanel
+        view={TerminalView}
+        kind="terminal"
+        params={{ id: ID }}
+        onLoss={(loss) => told.push(loss)}
+      />,
+    );
+    await connecting();
+    act(() => last().open());
+    let found: unknown;
+    act(
+      () =>
+        void told
+          .at(-1)
+          ?.closing()
+          .then((answer) => (found = answer)),
+    );
+    act(() => last().json({ refused: { message: "tmux is gone", running: false } }));
+    await waitFor(() => expect(found).toBe("kept"));
+    expect(noticeAtom.get()).toBe("Could not close it: tmux is gone");
+    expect(told.at(-1)).toBeTruthy(); // still live
     expect(screen.queryByRole("button", { name: "Kill" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Close terminal" })).toBeInTheDocument();
   });
 
   it("lets programs write to the clipboard only while it has focus", async () => {

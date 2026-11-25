@@ -1,7 +1,7 @@
 import type { DockviewPanelApi, IDockviewPanelProps } from "dockview-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Boundary } from "../components/Boundary";
-import { viewComponent } from "../views";
+import { unshownComponent, viewComponent } from "../views";
 import { type Address, asAddress, type Params } from "../views/address";
 import { KeyTargetContext, type NoteKeyTarget } from "../views/keys";
 import { type Opening, OpenViewContext } from "../views/opening";
@@ -22,7 +22,9 @@ import { useSideButtons } from "./visits";
  * where its elements are: where keys go in it, and its Group, for the mouse's side buttons. As it
  * becomes active or shown, the focus goes into its View, where its View says (`focusWith`), by
  * `useFocusing`, a workaround kept. A View that tells what closing it would lose (`setLoss`) keeps
- * its preview, so that the next preview does not replace it (`tabs.ts`).
+ * its preview, so that the next preview does not replace it (`tabs.ts`); until it is built, what
+ * stands for it of its kind tells that (`unshownComponent`), e.g. for a Terminal behind another
+ * tab of a Layout restored, whose Panel closes its Terminal.
  */
 export function PanelView({ api, containerApi, params }: IDockviewPanelProps) {
   const [shown, setShown] = useState(api.isVisible);
@@ -63,7 +65,12 @@ export function PanelView({ api, containerApi, params }: IDockviewPanelProps) {
     if (holdsLoss) keep(containerApi.getPanel(api.id));
   }, [holdsLoss, containerApi, api]);
   const View = address && viewComponent(address.kind);
-  if (!shown) return null;
+  if (!shown) {
+    const Unshown = address ? unshownComponent(address.kind) : undefined;
+    return address && Unshown ? (
+      <Unshown params={address.params} setLoss={setLoss} show={() => api.setActive()} />
+    ) : null;
+  }
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the mouse's side buttons; Alt+←/→ by keyboard
     <div ref={content} className={styles.panel} onMouseUp={sideButtons}>

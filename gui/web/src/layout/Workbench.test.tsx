@@ -524,6 +524,51 @@ describe("the Workbench", () => {
     }
   });
 
+  it("closes the Terminal of a restored tab never shown with its tab, by the same rules", async () => {
+    const terminalView = VIEWS.terminal;
+    VIEWS.terminal = Probe; // which needs no xterm.js; one never shown is not built
+    try {
+      const ids = ["t1", "t2", "t3"];
+      saveTerminals(ids);
+      // t2 at its prompt closes; t3 is left closing, as a program of it ignored SIGHUP.
+      const listed = ids.map((id) => ({ id, name: id, status: "open" }));
+      const requests = serve({
+        ...ROUTES,
+        "GET /api/terminals": () => json(listed),
+        ...Object.fromEntries(
+          listed.map((each) => [`POST /api/terminals/${each.id}/restore`, () => json(each)]),
+        ),
+        "POST /api/terminals/t2/close": () => json({ became: "closed" }),
+        "POST /api/terminals/t3/close": () => json({ became: "closing" }),
+      });
+      await renderWorkbench();
+      expect(tabs()).toEqual(ids);
+      const closeTab = (name: string) =>
+        userEvent.click(
+          within(screen.getByRole("tab", { name })).getByRole("button", { name: "Close tab" }),
+        );
+      const closes = (id: string) =>
+        Promise.all(
+          requests
+            .filter((request) => request.url.endsWith(`/api/terminals/${id}/close`))
+            .map((request) => request.clone().json()),
+        );
+      await closeTab("t2");
+      await waitFor(() => expect(tabs()).toEqual(["t1", "t3"]));
+      expect(await closes("t2")).toEqual([{ only_at_prompt: true, only_detached: true }]);
+      // Left closing, its tab stays, shown, so that its View shows what is left of it.
+      expect(screen.queryByText(/id=t3/)).toBeNull();
+      await closeTab("t3");
+      expect(await screen.findByText(/id=t3/)).toBeInTheDocument(); // built once shown
+      const active = screen.getByRole("tab", { name: "t3" }).closest(".dv-tab");
+      expect(active).toHaveClass("dv-active-tab");
+      expect(await closes("t3")).toEqual([{ only_at_prompt: true, only_detached: true }]);
+      expect(tabs()).toEqual(["t1", "t3"]);
+    } finally {
+      if (terminalView) VIEWS.terminal = terminalView;
+    }
+  });
+
   it("starts anew from a Layout it cannot restore", async () => {
     localStorage.setItem("hephaistos.layout", '{"format": 2, "dock": {"grid": 5}}');
     await renderWorkbench();
@@ -903,6 +948,33 @@ describe("the Workbench", () => {
         expect(field()).toHaveValue("");
       } finally {
         delete VIEWS.typer;
+      }
+    });
+
+    it("never opens a View of a kind that is never one as a preview, e.g. a Terminal", async () => {
+      const terminalView = VIEWS.terminal;
+      VIEWS.terminal = () => <p>a terminal</p>; // the kind as the Layout knows it, not its View
+      VIEWS.linker = () => (
+        <>
+          <Linker />
+          <ViewLink address={{ kind: "terminal", params: { id: "t1" } }} label="Terminal t1" />
+        </>
+      );
+      try {
+        await renderWorkbench();
+        await userEvent.click(screen.getByRole("button", { name: "Probe 1" }));
+        await userEvent.click(screen.getByRole("tab", { name: "linker" })); // a frame later
+        await userEvent.click(await screen.findByRole("button", { name: "Terminal t1" }));
+        expect(groups()).toEqual([["linker", "probe*", "Terminal"]]); // the preview stays
+        await userEvent.click(screen.getByRole("tab", { name: "linker" }));
+        await userEvent.click(await screen.findByRole("button", { name: "Probe 2" }));
+        expect(groups()).toEqual([["linker", "probe*", "Terminal"]]);
+        expect(await screen.findByRole("button", { name: "probe?n=2" })).toBeInTheDocument();
+        await waitFor(() =>
+          expect(savedViews()).toContainEqual({ kind: "terminal", params: { id: "t1" } }),
+        );
+      } finally {
+        if (terminalView) VIEWS.terminal = terminalView;
       }
     });
 

@@ -621,24 +621,32 @@ export function useTerminalActions() {
         unwrap(await api.PATCH("/api/terminals/{terminal_id}", { ...path(id), body: { name } })),
       onSettled: done,
     }),
-    // `onlyAtPrompt`: refused with an ApiError of 409, its message naming what runs, if one does.
+    // `onlyAtPrompt`: refused with an ApiError of 409, its message naming what runs, if one does;
+    // `onlyDetached`: one that a client shows is left to it. What became of one closed, as the
+    // Server says (docs/design/daemon/server.md#terminals); null for one killed.
     close: useMutation({
       mutationFn: async ({
         id,
         force,
         onlyAtPrompt = false,
+        onlyDetached = false,
       }: {
         id: string;
         force: boolean;
         onlyAtPrompt?: boolean;
-      }) => {
-        const answer = force
-          ? await api.POST("/api/terminals/{terminal_id}/kill", path(id))
-          : await api.POST("/api/terminals/{terminal_id}/close", {
-              ...path(id),
-              body: { only_at_prompt: onlyAtPrompt },
-            });
-        if (!answer.response.ok) unwrap(answer);
+        onlyDetached?: boolean;
+      }): Promise<Schemas["TerminalClosedJson"] | null> => {
+        if (force) {
+          const answer = await api.POST("/api/terminals/{terminal_id}/kill", path(id));
+          if (!answer.response.ok) unwrap(answer);
+          return null;
+        }
+        return unwrap(
+          await api.POST("/api/terminals/{terminal_id}/close", {
+            ...path(id),
+            body: { only_at_prompt: onlyAtPrompt, only_detached: onlyDetached },
+          }),
+        );
       },
       onSettled: done,
     }),
