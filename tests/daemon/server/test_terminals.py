@@ -495,7 +495,12 @@ def test_a_stream_is_refused_without_the_token_or_a_size(
     refusals = (
         ({"token": "wrong", "columns": 80, "rows": 24}, streams.REFUSED),
         ({"token": token.token(paths)}, streams.POLICY),
+        ({"token": 5, "columns": 80, "rows": 24}, streams.REFUSED),
+        ({"token": "wrong", "columns": 1001, "rows": 24}, streams.REFUSED),
+        ({"token": token.token(paths)}, streams.POLICY),
         ({"token": token.token(paths), "columns": 1001, "rows": 24}, streams.POLICY),
+        ({"token": token.token(paths), "columns": True, "rows": 24}, streams.POLICY),
+        ({"token": token.token(paths), "columns": 80.0, "rows": 24}, streams.POLICY),
     )
     for first, code in refusals:
         with connect(client, terminal["id"]) as socket:
@@ -720,6 +725,7 @@ def test_a_stream_passes_over_messages_it_cannot_read(
             "not json",
             "[1]",
             '{"ack": -1}',
+            '{"ack": true}',
             '{"resize": {"columns": 1}}',
             "{}",
             '{"colours": 5}',
@@ -731,7 +737,7 @@ def test_a_stream_passes_over_messages_it_cannot_read(
         socket.send_bytes(b"echo st''ill\r")
         until(socket, b"still")
     passed = [r for r in caplog.messages if r.startswith("passed over a message")]
-    assert len(passed) == 9
+    assert len(passed) == 10
 
 
 # Heartbeats, and clients that stall.
@@ -992,10 +998,11 @@ def test_a_view_that_lags_gets_a_drop_then_a_screen_once_it_caught_up(
 
 
 class FakeStream:
-    """A stream that counts the Screens asked of it."""
+    """A stream that counts the Screens asked of it, and records sizes and colours given."""
 
     def __init__(self) -> None:
         self.repaints = 0
+        self.given: list[tuple[str, int | str, int | str]] = []
 
     def events(self) -> Any:  # noqa: ANN401
         raise NotImplementedError
@@ -1008,10 +1015,10 @@ class FakeStream:
         return False
 
     def resize(self, columns: int, rows: int) -> None:
-        raise NotImplementedError
+        self.given.append(("resize", columns, rows))
 
     def colours(self, foreground: str, background: str) -> None:
-        raise NotImplementedError
+        self.given.append(("colours", foreground, background))
 
     def repaint(self) -> None:
         self.repaints += 1
@@ -1058,3 +1065,48 @@ def test_a_close_reason_is_cut_between_characters() -> None:
     assert streams.close_reason("a" + "€" * 50) == "a" + "€" * 40  # 121 bytes, not 123
     assert len(streams.close_reason("é" * 100).encode()) == 122
     assert streams.close_reason("\udcff") == "?"  # e.g. a path that is not UTF-8
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"ack": true}',
+        '{"ack": 1.0}',
+        '{"ack": "1"}',
+        '{"ack": -1}',
+        '{"resize": {"columns": true, "rows": 24}}',
+        '{"resize": {"columns": 80, "rows": 1001}}',
+        '{"resize": {"columns": 1, "rows": 24}}',
+        '{"resize": {"columns": 80}}',
+        '{"colours": {"foreground": "#d0d0d0 ", "background": "#000000"}}',
+        '{"colours": {"foreground": "red", "background": "#000000"}}',
+        '{"unknown": 1}',
+        "{}",
+        "[1]",
+        "not json",
+    ],
+)
+def test_a_message_of_the_client_that_is_wrong_is_passed_over(
+    text: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    stream = FakeStream()
+    flow = streams.Flow(stream)
+    flow.sent(10)
+    with caplog.at_level(logging.INFO):
+        streams._take(text, stream, flow)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    assert (flow.pending, stream.given) == (10, [])
+    assert caplog.messages[0].startswith("passed over a message")
+
+
+def test_a_message_of_the_client_acts_by_its_first_key_and_ignores_others() -> None:
+    stream = FakeStream()
+    flow = streams.Flow(stream)
+    flow.sent(10)
+    for text in (
+        '{"ack": 3, "resize": {"columns": 80, "rows": 24}, "extra": 1}',
+        '{"resize": {"columns": 2, "rows": 1000, "extra": 1}}',
+        '{"colours": {"foreground": "#D0d0d0", "background": "#000000"}}',
+    ):
+        streams._take(text, stream, flow)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    assert flow.pending == 7
+    assert stream.given == [("resize", 2, 1000), ("colours", "#D0d0d0", "#000000")]

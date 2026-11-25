@@ -154,7 +154,8 @@ _IGNORED = frozenset(
     )
 )
 _UNKNOWN: set[bytes] = set()  # notifications logged already
-_COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
+#: A colour as tmux takes it, to give programs, and as the Server takes it from a client.
+COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 _LEAF = re.compile(rb"(\d+)x(\d+),\d+,\d+,(\d+)")  # a pane in a layout: size, offsets, number
 
 
@@ -1028,7 +1029,7 @@ class TmuxStream:
 
         Before, as the style of the pane, until the last client in control mode on it detaches.
         """
-        if not (_COLOUR.fullmatch(foreground) and _COLOUR.fullmatch(background)):
+        if not (COLOUR.fullmatch(foreground) and COLOUR.fullmatch(background)):
             raise ValueError(f"colours must be #rrggbb: {foreground!r}, {background!r}")
         version = self.version
         if version is None or version >= REPORTS:

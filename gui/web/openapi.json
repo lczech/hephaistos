@@ -219,6 +219,29 @@
         ],
         "type": "string"
       },
+      "CellsJson": {
+        "description": "A size of a terminal emulator that the Server takes, in columns and rows.",
+        "properties": {
+          "columns": {
+            "maximum": 1000,
+            "minimum": 2,
+            "title": "Columns",
+            "type": "integer"
+          },
+          "rows": {
+            "maximum": 1000,
+            "minimum": 2,
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "columns",
+          "rows"
+        ],
+        "title": "CellsJson",
+        "type": "object"
+      },
       "ChangeGroupJson": {
         "properties": {
           "changes": {
@@ -758,10 +781,12 @@
         "description": "The colours of a terminal emulator, as `#rrggbb`, which programs may ask for.",
         "properties": {
           "background": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
             "title": "Background",
             "type": "string"
           },
           "foreground": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
             "title": "Foreground",
             "type": "string"
           }
@@ -2910,6 +2935,7 @@
         "description": "From the client: so many more bytes of the binary messages are shown.",
         "properties": {
           "ack": {
+            "minimum": 0,
             "title": "Ack",
             "type": "integer"
           }
@@ -2986,10 +3012,14 @@
         "description": "The first message, from the client: this Machine's token, and its size.",
         "properties": {
           "columns": {
+            "maximum": 1000,
+            "minimum": 2,
             "title": "Columns",
             "type": "integer"
           },
           "rows": {
+            "maximum": 1000,
+            "minimum": 2,
             "title": "Rows",
             "type": "integer"
           },
@@ -3010,7 +3040,7 @@
         "description": "From the client: its new size.",
         "properties": {
           "resize": {
-            "$ref": "#/components/schemas/SizeJson"
+            "$ref": "#/components/schemas/CellsJson"
           }
         },
         "required": [

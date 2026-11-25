@@ -21,10 +21,11 @@ import time
 import uuid
 from collections.abc import AsyncGenerator, Coroutine
 from functools import partial
-from typing import Any, Literal, TypedDict, cast
+from typing import Annotated, Any, Literal, TypedDict
 
 import anyio
 from fastapi import WebSocket, WebSocketDisconnect
+from pydantic import Discriminator, Field, Tag, TypeAdapter, ValidationError
 from starlette.types import Message as AsgiMessage
 
 from hephaistos.core.db.sessions import read_session
@@ -43,7 +44,7 @@ from hephaistos.core.terminals.keeper import (
     Stream,
 )
 from hephaistos.core.terminals.tmux import TmuxKeeper
-from hephaistos.core.terminals.tmux_stream import TmuxStream
+from hephaistos.core.terminals.tmux_stream import COLOUR, TmuxStream
 from hephaistos.core.utils import logs
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
@@ -56,6 +57,7 @@ from hephaistos.daemon.server.live import (
     RENEWED,
     TOKEN_TIME,
     HeartbeatJson,
+    LiveTokenJson,
     heartbeat,
 )
 
@@ -67,7 +69,6 @@ LOW = 128 * 1024
 #: as for a stream.
 MIN_CELLS = 2
 MAX_CELLS = 1000
-CELLS = range(MIN_CELLS, MAX_CELLS + 1)
 #: Bytes a WebSocket close reason may take: a control frame holds 125, 2 of them for the code.
 REASON_BYTES = 123
 #: Bytes of a Screen in one binary message at most: a WebSocket delivers only whole messages, so
@@ -87,6 +88,10 @@ POLICY = 1008  # WebSocket's "policy violation": a first message without a size
 
 log = logging.getLogger(__name__)
 
+# What the client sends is checked strictly, e.g. `true` is no count, as JSON tells them apart.
+Cells = Annotated[int, Field(strict=True, ge=MIN_CELLS, le=MAX_CELLS)]
+Colour = Annotated[str, Field(pattern=f"^{COLOUR.pattern}$")]
+
 
 class SizeJson(TypedDict):
     """The size of a terminal emulator, in columns and rows."""
@@ -95,31 +100,37 @@ class SizeJson(TypedDict):
     rows: int
 
 
-class StreamOpenJson(TypedDict):
+class CellsJson(TypedDict):
+    """A size of a terminal emulator that the Server takes, in columns and rows."""
+
+    columns: Cells
+    rows: Cells
+
+
+class StreamOpenJson(LiveTokenJson):
     """The first message, from the client: this Machine's token, and its size."""
 
-    token: str
-    columns: int
-    rows: int
+    columns: Cells
+    rows: Cells
 
 
 class StreamResizeJson(TypedDict):
     """From the client: its new size."""
 
-    resize: SizeJson
+    resize: CellsJson
 
 
 class StreamAckJson(TypedDict):
     """From the client: so many more bytes of the binary messages are shown."""
 
-    ack: int
+    ack: Annotated[int, Field(strict=True, ge=0)]
 
 
 class ColoursJson(TypedDict):
     """The colours of a terminal emulator, as `#rrggbb`, which programs may ask for."""
 
-    foreground: str
-    background: str
+    foreground: Colour
+    background: Colour
 
 
 class StreamColoursJson(TypedDict):
@@ -207,6 +218,30 @@ MESSAGES = (
     StreamGoneJson,
     HeartbeatJson,
 )
+
+#: The keys that tell the messages of the client after the first apart, the first found winning;
+#: other keys beside mean nothing.
+_KINDS = ("ack", "resize", "colours")
+
+
+def _kind(message: object) -> str | None:
+    """Which message of the client this is, by its key; None for one that names none."""
+    if not isinstance(message, dict):
+        return None
+    return next((kind for kind in _KINDS if kind in message), None)
+
+
+type Received = StreamAckJson | StreamResizeJson | StreamColoursJson
+_RECEIVED: TypeAdapter[Received] = TypeAdapter(
+    Annotated[
+        Annotated[StreamAckJson, Tag("ack")]
+        | Annotated[StreamResizeJson, Tag("resize")]
+        | Annotated[StreamColoursJson, Tag("colours")],
+        Discriminator(_kind),
+    ]
+)
+_TOKEN = TypeAdapter(LiveTokenJson)  # the token alone, refused before a size without it
+_OPEN = TypeAdapter(StreamOpenJson)
 
 
 async def _send(websocket: WebSocket, message: Message) -> None:
@@ -566,42 +601,28 @@ async def _pass(message: AsgiMessage, stream: Stream, flow: Flow) -> None:
 def _take(text: str, stream: Stream, flow: Flow) -> None:
     """Acts on a JSON message of the client; one it cannot read is logged and passed over."""
     try:
-        problem = _act(cast("dict[str, Any]", json.loads(text)), stream, flow)
-    except (ValueError, TypeError, KeyError, AttributeError, RecursionError) as error:
-        problem = str(error) or type(error).__name__
-    if problem:
-        log.info("passed over a message of a terminal stream: %s: %r", problem, text[: logs.QUOTED])
-
-
-def _act(message: dict[str, Any], stream: Stream, flow: Flow) -> str | None:
-    """Acts on a message of the client; what is wrong with it, if anything."""
+        message = _RECEIVED.validate_json(text)
+    except ValidationError as error:
+        log.info(
+            "passed over a message of a terminal stream: %s: %r",
+            _problems(error),
+            text[: logs.QUOTED],
+        )
+        return
     if "ack" in message:
-        count = message["ack"]
-        if not isinstance(count, int) or count < 0:
-            return "not a count of bytes"
-        flow.acknowledged(count)
+        flow.acknowledged(message["ack"])
     elif "resize" in message:
-        size = _cells(message["resize"])
-        if size is None:
-            return "not a size"
-        stream.resize(*size)
-    elif "colours" in message:
-        colours = message["colours"]
-        stream.colours(colours["foreground"], colours["background"])
+        stream.resize(message["resize"]["columns"], message["resize"]["rows"])
     else:
-        return "unknown"
-    return None
+        stream.colours(message["colours"]["foreground"], message["colours"]["background"])
 
 
-def _cells(value: object) -> tuple[int, int] | None:
-    """The columns and rows in a JSON object, if both are sizes the Server takes."""
-    if not isinstance(value, dict):
-        return None
-    found = cast("dict[str, object]", value)
-    columns, rows = found.get("columns"), found.get("rows")
-    if isinstance(columns, int) and isinstance(rows, int) and columns in CELLS and rows in CELLS:
-        return columns, rows
-    return None
+def _problems(error: ValidationError) -> str:
+    """What is wrong with a message, briefly, for the log."""
+    found = error.errors(include_url=False, include_input=False)
+    return "; ".join(
+        f"{'.'.join(map(str, each['loc'])) or 'message'}: {each['msg']}" for each in found
+    )
 
 
 async def _opening(websocket: WebSocket) -> tuple[str, tuple[int, int] | None] | None:
@@ -619,11 +640,11 @@ async def _opening(websocket: WebSocket) -> tuple[str, tuple[int, int] | None] |
     except (KeyError, RuntimeError):  # binary, not text
         return "", None
     try:
-        message = json.loads(text)
-    except ValueError:
+        given = _TOKEN.validate_json(text)["token"]
+    except ValidationError:
         return "", None
-    if not isinstance(message, dict):
-        return "", None
-    found = cast("dict[str, Any]", message)
-    given = found.get("token")
-    return (given if isinstance(given, str) else ""), _cells(found)
+    try:
+        opening = _OPEN.validate_json(text)
+    except ValidationError:
+        return given, None
+    return given, (opening["columns"], opening["rows"])
