@@ -280,6 +280,12 @@ def test_a_run_that_leaves_a_process_running_fails(
     result.stdout.fnmatch_lines(["the guards failed this run:", f"left running: {pid} sleep 60"])
 
 
+def _aliased(path: str) -> str:
+    """Another name of the socket at `path`, through its folder and `..`."""
+    folder = Path(path).parent
+    return str(folder / ".." / folder.name / Path(path).name)
+
+
 ANOTHER = "another machine"
 DAEMON = "the port of the real daemon of hephaistos"
 PORT = guards.DAEMON_PORT
@@ -302,8 +308,9 @@ SENT: list[tuple[str, socket.AddressFamily, object, str, str]] = [
         ]
     ),
     *(
-        ("socket.connect", socket.AF_UNIX, path, path, "a real tmux server")
+        ("socket.connect", socket.AF_UNIX, address, path, "a real tmux server")
         for path in sorted(guards.PLACES.sockets)
+        for address in (path, os.fsencode(path), _aliased(path))
     ),
 ]
 
@@ -343,6 +350,11 @@ def test_the_audit_hook_lets_this_machine_through(tmp_path: Path) -> None:
         listening.listen()
         with socket.socket(socket.AF_UNIX) as client:
             client.connect(str(path))
+    with socket.socket(socket.AF_UNIX) as abstract:
+        abstract.bind(f"\0hephaistos-tests-{os.getpid()}")  # names no file (unix(7))
+        abstract.listen()
+        with socket.socket(socket.AF_UNIX) as client:
+            client.connect(abstract.getsockname())
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sent:
         sent.sendto(b"", ("127.0.0.1", port))
 

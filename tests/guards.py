@@ -88,8 +88,8 @@ def failing_tools() -> Path:
 @dataclass(frozen=True)
 class Places:
     """Where the files of hephaistos are, which the audit hook keeps from the tests: real paths;
-    the sockets of the real tmux servers, and the ports of the real Daemon, which no test
-    reaches."""
+    the sockets of the real tmux servers, also real paths, and the ports of the real Daemon,
+    which no test reaches."""
 
     folders: tuple[str, ...]  # nothing in them is written
     files: frozenset[str]  # nor are these
@@ -176,7 +176,7 @@ def real_places() -> Places:
         files=frozenset({_real(launcher.entry), _real(launcher.icon)}),
         databases=databases,
         sockets=frozenset(
-            str(_keeper(name).socket_path)
+            _real(_keeper(name).socket_path)
             for name in (DEFAULT_SOCKET, socket_name("auto"), TMUX_DEFAULT)
         ),
         ports=_ports(found),
@@ -345,7 +345,12 @@ def _sent(sock: object, address: object, places: Places) -> tuple[str, str] | No
     real Daemon on this one, or the socket of a real tmux server."""
     family = getattr(sock, "family", None)
     if family == socket.AF_UNIX:
-        if isinstance(address, str | bytes) and (path := os.fsdecode(address)) in places.sockets:
+        # An abstract address, which starts with a null byte (unix(7)), names no file.
+        if (
+            isinstance(address, str | bytes)
+            and address[:1] not in ("\0", b"\0")
+            and (path := _where(address)) in places.sockets
+        ):
             return path, "a real tmux server"
         return None
     if family not in (socket.AF_INET, socket.AF_INET6) or not isinstance(address, tuple):
