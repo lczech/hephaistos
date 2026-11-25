@@ -100,7 +100,10 @@ def detached(stream: Stream) -> bool:
 
 # The first screen.
 
-SGR = re.compile(r"\x1b\[([0-9;:]*)m")
+#: An SGR sequence, or SO or SI, which tmux puts around cells of line drawing.
+CODES = re.compile(r"\x1b\[([0-9;:]*)m|([\x0e\x0f])")
+#: The attribute of cells of line drawing, between SO and SI.
+DRAWING = "line drawing"
 
 
 Cells = list[list[tuple[str, tuple[tuple[str, object], ...]]]]
@@ -109,18 +112,28 @@ Cells = list[list[tuple[str, tuple[tuple[str, object], ...]]]]
 def cells(capture: str) -> Cells:
     """A capture with `-e -N` as rows of (character, attributes), the state carried across rows,
     without plain spaces at their ends: two captures of what looks the same compare equal,
-    however tmux placed the codes, while spaces that carry a background count."""
+    however tmux placed the codes, while spaces that carry a background count.
+
+    With `-N`, tmux gives the cells it allocated to a row, a quarter, a half or all of its width
+    at once (`grid_expand_line`), and SI before those after a cell of line drawing: so SO and SI
+    count as attributes, as SGR does, and those spaces look as none.
+    """
     state: dict[str, object] = {}
     rows: Cells = []
     for line in capture.split("\n"):
         row: list[tuple[str, tuple[tuple[str, object], ...]]] = []
         pos = 0
-        for match in [*SGR.finditer(line), None]:
+        for match in [*CODES.finditer(line), None]:
             end = match.start() if match else len(line)
             row.extend((ch, tuple(sorted(state.items()))) for ch in line[pos:end])
             if match is None:
                 break
-            styled(state, match[1].replace(":", ";").split(";"))
+            if match[2] == "\x0e":
+                state[DRAWING] = True
+            elif match[2]:
+                state.pop(DRAWING, None)
+            else:
+                styled(state, match[1].replace(":", ";").split(";"))
             pos = match.end()
         while row and row[-1] == (" ", ()):  # plain spaces at the end look as none
             row.pop()
@@ -148,8 +161,9 @@ def styled(state: dict[str, object], codes: list[str]) -> None:
         elif code in (22, *range(23, 30)):  # off: bold and dim, or the one 20 below
             for off in ("1", "2") if code == 22 else (str(code - 20),):
                 state.pop(off, None)
-        elif code == 0:
-            state.clear()
+        elif code == 0:  # which leaves line drawing on, as tmux has it (`GRID_ATTR_CHARSET`)
+            for key in [key for key in state if key != DRAWING]:
+                del state[key]
         else:
             state[str(code)] = True
         i += 1
