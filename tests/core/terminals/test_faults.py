@@ -23,6 +23,7 @@ from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils import scopes
 from hephaistos.core.utils.errors import DatabaseBusyError, HephaistosError
 from hephaistos.core.utils.paths import Paths
+from support import held
 
 pytestmark = pytest.mark.tmux
 
@@ -61,20 +62,17 @@ def script(tmp_path: Path, name: str, text: str) -> Path:
 
 @contextmanager
 def paused(keeper: TmuxKeeper) -> Generator[None]:
-    """The tmux server stopped, as if hung, then going on; held by a pidfd, so that no signal
-    reaches another process (pidfd_open(2))."""
+    """The tmux server stopped, as if hung, then going on; held by a pidfd once found to be of
+    this test, so that no signal reaches another process (`support.held`)."""
     command = [keeper.binary, "-L", keeper.socket, "display-message", "-p", "#{pid}"]
     server = int(subprocess.run(command, capture_output=True, text=True, check=True).stdout)
-    held = os.pidfd_open(server)
-    try:
+    with held(server) as found:
         assert Path(f"/proc/{server}/comm").read_text().strip() == "tmux: server"  # once held
-        signal.pidfd_send_signal(held, signal.SIGSTOP)
+        signal.pidfd_send_signal(found, signal.SIGSTOP)
         try:
             yield
         finally:
-            signal.pidfd_send_signal(held, signal.SIGCONT)
-    finally:
-        os.close(held)
+            signal.pidfd_send_signal(found, signal.SIGCONT)
 
 
 def test_tmux_hung_during_a_pass(set_up: Paths, keeper: TmuxKeeper, tmp_path: Path) -> None:

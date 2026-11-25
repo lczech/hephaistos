@@ -1,6 +1,7 @@
 """Helpers for tests: git repositories, running the CLI as its entry point does, free ports, a
 stand-in for the Watcher, the API's schema, systemd's answers, a checkout with a Desktop, the
-texts of tracked files, waiting for a condition, and the processes a test leaves behind."""
+texts of tracked files, waiting for a condition, signals to the processes of a test, and those
+it leaves behind."""
 
 import contextlib
 import functools
@@ -13,13 +14,14 @@ import socket
 import subprocess
 import time
 import uuid
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Self
 
 import pytest
 
+import guards
 from hephaistos.cli.main import run
 from hephaistos.core.db.sessions import write_session
 from hephaistos.core.db.tables import Table
@@ -28,7 +30,7 @@ from hephaistos.core.registry import clones, records, repositories
 from hephaistos.core.registry.clones import Clone
 from hephaistos.core.registry.filesystems import Filesystem
 from hephaistos.core.state import clones as clone_states
-from hephaistos.core.utils import logs
+from hephaistos.core.utils import logs, processes
 from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.scopes import Scopes
@@ -278,12 +280,67 @@ def kill_nothing(_: object, terminal_id: uuid.UUID, *, scoped: bool) -> bool:
 KILLED_END = 5.0
 
 
+def _ended(held: int) -> bool:
+    """Whether the process held by the pidfd `held` ended: it is readable then (pidfd_open(2))."""
+    ended = select.poll()
+    ended.register(held, select.POLLIN)
+    return bool(ended.poll(0))
+
+
+def _of_the_test(held: int, pid: int, run: str) -> bool:
+    """Whether the process `pid`, which the pidfd `held` holds, is of a test: a child of this
+    process, or one whose environment names the run `run` (`guards.RUN_VARIABLE`).
+
+    Its environment is read by its ID, so it counts only if it still runs once read: its ID is
+    its own until it ended and was reaped.
+    """
+    try:  # a child, not reaped: WNOWAIT leaves it so
+        os.waitid(os.P_PIDFD, held, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    except ChildProcessError:
+        return processes.has_variable(pid, guards.RUN_VARIABLE, run) and not _ended(held)
+    return True
+
+
+def _hold(pid: int, run: str | None = None) -> int | None:
+    """A pidfd (pidfd_open(2)) for the process `pid` of a test of the run `run`, this one by
+    default (`_of_the_test`); None for one that ended, or another, e.g. one that took its ID."""
+    try:
+        held = os.pidfd_open(pid)
+    except ProcessLookupError:
+        return None
+    if _of_the_test(held, pid, os.environ[guards.RUN_VARIABLE] if run is None else run):
+        return held
+    os.close(held)
+    return None
+
+
+@contextlib.contextmanager
+def held(pid: int) -> Iterator[int]:
+    """A pidfd for the process `pid` of this test, closed afterwards, so that no signal sent by
+    it reaches another (`_hold`); fails the test where `pid` names none of it."""
+    found = _hold(pid)
+    if found is None:
+        pytest.fail(f"process {pid} ended, or is not one of this test")
+    try:
+        yield found
+    finally:
+        os.close(found)
+
+
+def signal_own(pid: int, number: int) -> None:
+    """Sends the signal `number` to the process `pid` of this test, which it holds first (`held`):
+    never by its ID, which another may have taken."""
+    with held(pid) as found:
+        signal.pidfd_send_signal(found, number)
+
+
 class Reaped:
     """The processes a test leaves behind, killed once it ended, whatever it did (`__exit__`).
 
-    Each held by a pidfd (pidfd_open(2)) from the moment it is added, so that no signal reaches
-    a process that took its ID since it ended; on Linux. Killed, then waited for: reaped where
-    it is a child of this process, which no Popen waits for, else until it ended.
+    Each held by a pidfd from the moment it is added, once found to be of the test (`_hold`), so
+    that no signal reaches a process that took its ID since it ended; on Linux. Killed, then
+    waited for: reaped where it is a child of this process, which no Popen waits for, else until
+    it ended.
     """
 
     def __init__(self) -> None:
@@ -291,13 +348,10 @@ class Reaped:
         self._held: dict[int, int] = {}  # each pid, and its pidfd
         self._ending = contextlib.ExitStack()
 
-    def append(self, pid: int) -> None:
-        """Holds `pid`, to kill once the test ended; nothing for one that ended already."""
-        if pid in self._held:
-            return
-        try:
-            held = os.pidfd_open(pid)
-        except ProcessLookupError:
+    def append(self, pid: int, *, run: str | None = None) -> None:
+        """Holds `pid`, a process of a test of the run `run`, this one by default, to kill once
+        the test ended; nothing for one that ended already, or another (`_hold`)."""
+        if pid in self._held or (held := _hold(pid, run)) is None:
             return
         self._held[pid] = held
         self._ending.callback(self._end, held)  # each, whatever the others raise

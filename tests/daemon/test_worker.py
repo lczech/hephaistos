@@ -26,7 +26,7 @@ from hephaistos.daemon import status
 from hephaistos.daemon.status import Status
 from hephaistos.daemon.watcher import worker
 from hephaistos.daemon.watcher.worker import Done, PassFailed, Worker, WorkerDiedError
-from support import SlowGit, Spawn, git
+from support import SlowGit, Spawn, git, signal_own
 
 
 def _alive(pid: int) -> bool:
@@ -113,7 +113,7 @@ def test_a_killed_worker_is_reported(paths: Paths) -> None:
     async def killed() -> None:
         started = await Worker.started(paths)
         assert started.pid is not None
-        os.kill(started.pid, signal.SIGKILL)
+        signal_own(started.pid, signal.SIGKILL)
         try:
             with pytest.raises(WorkerDiedError, match="killed by SIGKILL"):
                 await started.run_pass()

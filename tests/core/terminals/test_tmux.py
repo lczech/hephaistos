@@ -38,7 +38,7 @@ from hephaistos.core.terminals.tmux import (
 from hephaistos.core.utils import processes
 from hephaistos.core.utils import scopes as scopes_module
 from hephaistos.core.utils.scopes import Scopes
-from support import Reaped, eventually
+from support import Reaped, eventually, signal_own
 
 pytestmark = pytest.mark.tmux
 
@@ -580,7 +580,7 @@ def test_a_shell_killed_has_the_shell_as_its_program(keeper: TmuxKeeper, tmp_pat
     """Ended by a signal, a shell stays, as a command does; e.g. killed before it was seen."""
     created = new(keeper, "api", tmp_path, SHELL="/bin/sh")
     assert created.pid is not None
-    os.kill(created.pid, signal.SIGKILL)
+    signal_own(created.pid, signal.SIGKILL)
     assert ending(keeper, "api").signal in (signal.SIGKILL, None)  # tmux before 3.3 says none
     assert keeper.session("api").program == "sh"
 
@@ -629,7 +629,7 @@ def test_one_a_signal_ended_stays(keeper: TmuxKeeper, tmp_path: Path, command: b
     run = ("sh", "-c", "exec sleep 600") if command else ()
     session = new(keeper, "victim", tmp_path, *run, SHELL="/bin/sh")
     assert session.pid is not None
-    os.kill(session.pid, signal.SIGKILL)
+    signal_own(session.pid, signal.SIGKILL)
     found = ending(keeper, "victim")
     assert found.status is None
     assert found.signal == (signal.SIGKILL if says_signals(keeper) else None)
@@ -778,7 +778,7 @@ def test_a_dead_pane_says_a_shell_ended_by_a_signal(keeper: TmuxKeeper, tmp_path
     new(keeper, "sh", tmp_path)
     pid = eventually(lambda: keeper.session("sh").pid)
     assert pid is not None
-    os.kill(pid, signal.SIGKILL)
+    signal_own(pid, signal.SIGKILL)
     check_last_line(keeper, last_line(keeper, "sh"), "Shell ended by signal 9", "")
 
 

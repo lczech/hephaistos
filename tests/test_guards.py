@@ -5,6 +5,7 @@ import signal
 import socket
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,7 @@ import guards
 from hephaistos.core import config
 from hephaistos.core.utils.paths import DATABASE_NAME, HOME_VARIABLE, machine_key
 from hephaistos.desktop import apparmor
-from support import Reaped, eventually
+from support import Reaped, eventually, signal_own
 
 TESTS = Path(__file__).parent
 
@@ -249,8 +250,10 @@ def test_a_test_that_reaches_or_leaves_its_files_fails_whatever_its_outcome(
     assert not list(pytester.path.rglob("caught"))
 
 
-#: A test that leaves a process running, an orphan of its shell, which names it in `pid`.
+#: A test that leaves a process running, an orphan of its shell, which names it in `pid`, and its
+#: run in `run`.
 LEAVING = """
+import os
 import subprocess
 
 import guards
@@ -263,6 +266,7 @@ def test_leaving(tmp_path_factory):
     started = "sleep 60 >/dev/null 2>&1 & echo $!"
     pid = subprocess.run(["sh", "-c", started], capture_output=True, text=True, check=True).stdout
     (tmp_path_factory.getbasetemp().parent / "pid").write_text(pid)
+    (tmp_path_factory.getbasetemp().parent / "run").write_text(os.environ[guards.RUN_VARIABLE])
 """
 
 
@@ -274,7 +278,7 @@ def test_a_run_that_leaves_a_process_running_fails(
     pytester.makepyfile(test_leaving=LEAVING)
     result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--import-mode=importlib")
     pid = int(next(pytester.path.rglob("pid")).read_text())
-    reaped.append(pid)
+    reaped.append(pid, run=next(pytester.path.rglob("run")).read_text())  # of that run
     result.assert_outcomes(passed=1)
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.stdout.fnmatch_lines(["the guards failed this run:", f"left running: {pid} sleep 60"])
@@ -412,9 +416,33 @@ def test_reaped_signals_each_process_by_the_pidfd_it_holds(monkeypatch: pytest.M
     eventually(lambda: not Path(f"/proc/{pid}").exists())  # ended, reaped by its new parent
 
 
-#: A test that leaves a child of pytest running, which names it in `pid`; and starts the resource
-#: tracker of multiprocessing, which ends with pytest.
+def test_a_signal_reaches_only_a_process_of_the_test(reaped: Reaped) -> None:
+    """A child, or one whose environment names the run; not another, e.g. one that took the ID
+    of a process of the test once it ended, which `Reaped` lets go too."""
+    other = f"other-{uuid.uuid4()}"
+    environment = {**os.environ, guards.RUN_VARIABLE: other}
+    orphan = "sleep 60 >/dev/null 2>&1 & echo $!"
+    started = subprocess.run(["sh", "-c", orphan], env=environment, capture_output=True, check=True)
+    pid = int(started.stdout)
+    reaped.append(pid, run=other)  # killed once this test ended
+    with pytest.raises(pytest.fail.Exception, match=f"process {pid} ended, or is not one of"):
+        signal_own(pid, signal.SIGKILL)
+    with Reaped() as others:
+        others.append(pid)
+    assert Path(f"/proc/{pid}").exists()
+    with subprocess.Popen(["sleep", "60"], env=environment) as child:
+        signal_own(child.pid, signal.SIGKILL)
+        assert child.wait() == -signal.SIGKILL
+    pid = int(subprocess.run(["sh", "-c", orphan], capture_output=True, check=True).stdout)
+    reaped.append(pid)
+    signal_own(pid, signal.SIGKILL)
+    eventually(lambda: not Path(f"/proc/{pid}").exists())
+
+
+#: A test that leaves a child of pytest running, which names it in `pid`, and its run in `run`; and
+#: starts the resource tracker of multiprocessing, which ends with pytest.
 LEAVING_A_CHILD = """
+import os
 import subprocess
 from multiprocessing import resource_tracker
 
@@ -427,6 +455,7 @@ def test_leaving_a_child(tmp_path_factory):
     resource_tracker.ensure_running()
     child = subprocess.Popen(["sleep", "60"])
     (tmp_path_factory.getbasetemp().parent / "pid").write_text(str(child.pid))
+    (tmp_path_factory.getbasetemp().parent / "run").write_text(os.environ[guards.RUN_VARIABLE])
 """
 
 
@@ -436,7 +465,7 @@ def test_a_run_that_leaves_a_child_running_fails(own_run: pytest.Pytester, reape
     pytester.makepyfile(test_leaving=LEAVING_A_CHILD)
     result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--import-mode=importlib")
     pid = int(next(pytester.path.rglob("pid")).read_text())
-    reaped.append(pid)
+    reaped.append(pid, run=next(pytester.path.rglob("run")).read_text())  # of that run
     result.assert_outcomes(passed=1)
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     left = [line for line in result.stdout.lines if line.startswith("left running:")]

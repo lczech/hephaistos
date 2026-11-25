@@ -26,7 +26,7 @@ from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import Timestamp, new_id
 from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.scopes import Scopes
-from support import Reaped, Spawn, eventually, kill_nothing, slow_scopes
+from support import Reaped, Spawn, eventually, kill_nothing, signal_own, slow_scopes
 
 pytestmark = pytest.mark.tmux
 
@@ -1021,7 +1021,7 @@ def test_a_shell_ended_by_a_signal_stays(set_up: Paths, keeper: TmuxKeeper, proj
     actions.create(set_up, proj, name="sh", environment={"SHELL": "/bin/sh"})
     pid = keeper.session("sh").pid
     assert pid is not None
-    os.kill(pid, signal.SIGKILL)
+    signal_own(pid, signal.SIGKILL)
     eventually(lambda: keeper.session("sh").ending)
     actions.observer.observe(set_up, keeper)
     state = stored(set_up)["sh"]

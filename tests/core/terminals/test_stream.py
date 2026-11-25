@@ -37,7 +37,7 @@ from hephaistos.core.terminals.keeper import (
     Stream,
 )
 from hephaistos.core.terminals.tmux import TmuxKeeper
-from support import eventually, running, silent_client
+from support import eventually, running, signal_own, silent_client
 
 pytestmark = pytest.mark.tmux
 
@@ -695,12 +695,12 @@ def test_another_client_used_last_resizes_the_pane(keeper: TmuxKeeper, tmp_path:
                 os.execvpe(keeper.binary, keeper.attach_command(session), env)  # noqa: S606
             try:
                 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
-                os.kill(pid, signal.SIGWINCH)
+                signal_own(pid, signal.SIGWINCH)
                 await asyncio.sleep(0.5)
                 os.write(fd, b" ")
                 return await collect(stream, lambda found: isinstance(found[-1], Resized))
             finally:
-                os.kill(pid, signal.SIGKILL)
+                signal_own(pid, signal.SIGKILL)
                 await asyncio.to_thread(os.waitpid, pid, 0)
                 os.close(fd)
 
@@ -729,7 +729,7 @@ def test_a_program_a_signal_ended_says_so(keeper: TmuxKeeper, tmp_path: Path) ->
     async def scenario() -> list[Event]:
         async with keeper.stream(session, SIZE) as stream:
             assert session.pid is not None
-            os.kill(session.pid, signal.SIGTERM)
+            signal_own(session.pid, signal.SIGTERM)
             return await collect(stream, lambda found: isinstance(found[-1], Ended))
 
     ended = run(scenario())[-1]
@@ -845,9 +845,9 @@ def test_another_pane_ending_leaves_the_stream_on(keeper: TmuxKeeper, tmp_path: 
     async def scenario() -> tuple[list[Event], list[Event]]:
         async with keeper.stream(session, SIZE) as stream:
             split = ["split-window", "-t", session.key, "-P", "-F", "#{pane_pid}", "sleep 600"]
-            os.kill(int(tmux(keeper, *split)), signal.SIGTERM)
+            signal_own(int(tmux(keeper, *split)), signal.SIGTERM)
             others = await for_a_while(stream, 2.5)  # tmux checks once a second
-            os.kill(int(shown_pane), signal.SIGTERM)
+            signal_own(int(shown_pane), signal.SIGTERM)
             return others, await collect(stream, lambda found: isinstance(found[-1], Ended))
 
     others, own = run(scenario())
@@ -1089,7 +1089,7 @@ def test_a_client_killed_leaves_the_terminal_running(keeper: TmuxKeeper, tmp_pat
     async def scenario() -> None:
         async with keeper.stream(session, SIZE):
             pid = int(tmux(keeper, "list-clients", "-t", "=t", "-F", "#{client_pid}"))
-            os.kill(pid, signal.SIGKILL)
+            signal_own(pid, signal.SIGKILL)
             eventually(lambda: keeper.session("t").attached == 0)
 
     run(scenario())
