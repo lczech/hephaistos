@@ -26,6 +26,7 @@ dev = [
     "httpx2>=2.13",
     "nodejs-wheel>=24.19.0",
     "hypothesis>=6.170",
+    "pytest-randomly>=5.1.0",
 ]
 
 [build-system]

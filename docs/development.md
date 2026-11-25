@@ -155,6 +155,7 @@ In a worktree, they show their work with `scripts/worktree_gui.sh start`, run ou
 
 pytest tests the Core, with fake plugins standing in for real tools.
 `scripts/test_git_versions.sh` runs them with several git versions.
+The tests run in a random order, by pytest-randomly, which names its seed in the header of pytest (hidden by `-q`): `--randomly-seed=<seed>` runs them again in that order.
 Tests never reach the files, services, desktop or Daemon of the user, nor other Machines, and end what they start in the teardown of their fixtures: `spawned` for processes, `reaped` for those they leave behind, `keeper` and `systemd_keeper` for Terminals and what is left of them.
 A fixture that reaches more on purpose, as `systemd_keeper` reaches the real systemd, does so through `monkeypatch`, which pytest undoes before the guards.
 The guards (`tests/conftest.py`, `tests/guards.py`) catch accidents, failing the test or the run; they are no sandbox, as an audit hook of Python can be bypassed, and are never loosened to let a test pass.

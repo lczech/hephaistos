@@ -30,7 +30,8 @@ for version in $versions; do
         fi
     fi
     echo "== $("$prefix/bin/tmux" -V)"
-    PATH="$prefix/bin:$PATH" uv run pytest -q -m tmux || failed="$failed $version"
+    # Not -q, which hides the header: it names the seed of the order (--randomly-seed).
+    PATH="$prefix/bin:$PATH" uv run pytest -m tmux || failed="$failed $version"
 done
 
 if [ -n "$failed" ]; then
