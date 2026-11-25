@@ -135,6 +135,7 @@ function serveTerminals(
     "GET /api/info": () => json(info()),
     "GET /api/terminals": () => json(listed),
     "POST /api/terminals": () => json(terminal("new"), 201),
+    "POST /api/observe": () => new Response(null, { status: 204 }),
     ...Object.fromEntries(each),
     ...Object.fromEntries(
       Object.entries(refusing).map(([route, error]) => [route, () => json({ error }, 400)]),
@@ -249,6 +250,26 @@ describe("the Terminals View", () => {
     expect(await screen.findByText("No terminals yet.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "New terminal" }));
     await waitFor(() => expect(changes(requests)).toEqual(["POST /api/terminals"]));
+  });
+
+  it("asks for a pass and the Terminals again on Refresh", async () => {
+    const requests = serveTerminals([AT_PROMPT]);
+    renderWithQueries(<Terminals />);
+    expect(await screen.findByText("api")).toBeInTheDocument();
+    const listings = () => requests.filter((r) => r.url.endsWith("/api/terminals")).length;
+    expect(listings()).toBe(1);
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(changes(requests)).toEqual(["POST /api/observe"]));
+    await waitFor(() => expect(listings()).toBe(2));
+  });
+
+  it("says when the pass of a Refresh failed", async () => {
+    serveTerminals([AT_PROMPT], { "POST /api/observe": "the pass failed: disk full" });
+    renderWithQueries(<Terminals />);
+    await userEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not observe the terminals: the pass failed: disk full",
+    );
   });
 
   it("closes one only at its prompt, and asks once the Core finds a program", async () => {

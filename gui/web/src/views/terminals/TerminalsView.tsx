@@ -1,15 +1,16 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { functionalUpdate } from "@tanstack/react-table";
 import { RotateCcwSquare, Skull, SquarePen, SquarePower } from "lucide-react";
 import { useState } from "react";
 import type { Schemas } from "../../api/client";
-import { useInfo, useTerminalActions, useTerminals } from "../../api/queries";
+import { KEYS, useInfo, useObserve, useTerminalActions, useTerminals } from "../../api/queries";
 import { IconButton } from "../../components/IconButton";
 import { useListLayout } from "../../components/list/kept";
 import { LayoutToggle } from "../../components/list/LayoutToggle";
 import { List } from "../../components/list/List";
 import type { RowAction } from "../../components/list/RowMenu";
 import { useList } from "../../components/list/table";
-import { BarEnd, BarGroup, ViewBar, ViewPage } from "../../components/ViewBar";
+import { BarEnd, BarGroup, Refresh, ViewBar, ViewPage } from "../../components/ViewBar";
 import { SquareTerminalPlus } from "../../drawnIcons";
 import { useNow } from "../../useNow";
 import { loadErrorText } from "../CheckoutError";
@@ -37,10 +38,13 @@ function failedText(what: string, error: unknown): string {
 /**
  * The Terminals of this Machine, as `hephaistos terminal list` shows them: the most recently
  * active first, filtered by status as its parameters say; with what can be done to each.
+ * They are as last observed, so Refresh asks for a pass, which observes them too.
  */
 export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
   const terminals = useTerminals();
   const actions = useTerminalActions();
+  const client = useQueryClient();
+  const observing = useObserve();
   const openView = useOpenView();
   const home = useInfo().data?.home;
   const [asked, setAsked] = useState<Asked | null>(null);
@@ -168,6 +172,15 @@ export function TerminalsView({ params, setParams, setTitle }: ViewProps) {
         <BarEnd>
           <BarGroup>
             <LayoutToggle layout={layout} onChange={setLayout} />
+          </BarGroup>
+          <BarGroup>
+            <Refresh
+              busy={terminals.isFetching || observing.isPending}
+              onClick={() => {
+                void client.invalidateQueries({ queryKey: KEYS.terminals });
+                observing.mutate(undefined, told("observe the terminals"));
+              }}
+            />
           </BarGroup>
         </BarEnd>
       </ViewBar>
