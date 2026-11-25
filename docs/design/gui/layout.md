@@ -9,7 +9,7 @@ dockview (`dockview-react`) provides Panels and Groups.
 Only `layout/` uses it; a lint rule rejects imports elsewhere.
 `views/` has a folder per kind of View; what several kinds share is beside them, e.g. `views/comparison/` for the Changes and Diff Views, whose folders never import each other, nor it them (a lint rule).
 Each kind is named, with its icon, in `views/kinds.ts`, and its component is in `views/index.ts`.
-A View gets its parameters as props, with ways to change them, its tab's title and the tooltip below it (`setTooltip`), and to close its Panel (`close`), e.g. a Terminal View once its Terminal closed by Ctrl+D.
+A View gets its parameters as props, with ways to change them, its tab's title and the tooltip below it (`setTooltip`), to close its Panel (`close`), e.g. a Terminal View once its Terminal closed by Ctrl+D, and to tell what closing it would lose (`setLoss`, [closing](#closing)).
 Views open other Views through `useOpenView` (`views/opening.ts`), which `layout/` provides with our `openView`, never dockview's API.
 From within a Panel, a View opens from that Panel's Group.
 From elsewhere, e.g. the status bar, it opens from the active Group (`layout/ViewOpener.tsx`).
@@ -99,6 +99,18 @@ An empty Group offers the Views at hand.
 An empty Group other than the last offers to close; so does Ctrl+W.
 Ctrl+W closes the active Panel, or the active empty Group, and so does Ctrl+Shift+W, also in a Terminal View, where Ctrl+W goes to the program.
 Only the Desktop passes them to the page; browsers close their tab.
+
+## Closing
+
+Every way of closing a Panel goes through one function of `layout/` (`closeAsked` and `mayClose` in `layout/tabs.ts`): its close button and a middle click on its tab (`closeActionOverride` of dockview), Ctrl+W and Ctrl+Shift+W, and another View shown in its place, back or forward; a View closing its own Panel (`close`), e.g. as its Terminal closed elsewhere, does not.
+A View tells what closing it would lose while it would (`setLoss` of its `ViewProps`), e.g. a Terminal View while its stream is live, and the Layout knows nothing of what it is about; what a View told goes as another View shows in its Panel, or the Panel closes.
+Such a View keeps its preview, so that the next preview opens beside it rather than replacing it.
+Before closing such a Panel, the Layout asks its View, which lets go of what it holds where that loses nothing, e.g. closes a Terminal at its prompt, or says what would be lost, or keeps its Panel, e.g. as the close failed, which the View shows itself.
+What would be lost is asked about in a question, a modal dialog (`components/Dialog.tsx`, on `ModalOverlay`, `Modal` and `Dialog` of `react-aria-components`), mounted once by the Workbench (`layout/CloseDialog.tsx`): it keeps the focus within, Escape cancels, a click outside does nothing, and no key of the Workbench runs behind it, as the GUI is `inert` meanwhile and the focus outside it.
+The question and its answers are those of the kind of loss, which the View gives (`CloseQuestion`), e.g. Close terminal, Keep running and Cancel for programs running, Enter taking Cancel (`autoFocus`).
+Closing several Panels at once asks one question for each kind of loss, in turn, each with the text and buttons of its kind, listing all of that kind, each answer applying to all of it; Cancel keeps those asked about and asks no further; no way of closing several is offered yet.
+A single Panel asked about is shown meanwhile, e.g. one behind another closed by a middle click, but not one that is to show another View, which would be a step of its Group.
+A question asked while another is open is cancelled.
 
 ## Building and keeping Views
 

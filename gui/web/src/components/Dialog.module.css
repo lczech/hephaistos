@@ -1,0 +1,35 @@
+/* A modal question, over the dimmed page. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: var(--scrim);
+}
+
+.modal {
+  composes: popover from "./popover.module.css";
+  max-width: min(var(--picker-width), 90vw);
+}
+
+.dialog {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  outline: none;
+}
+
+.dialog > * {
+  margin: 0;
+}
+
+.title {
+  font-size: var(--text-large);
+}
+
+.buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

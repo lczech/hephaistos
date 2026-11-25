@@ -31,6 +31,17 @@
   font-style: italic;
 }
 
+/* What the question before closing lists: what would be lost (`CloseDialog`). */
+.questionList {
+  max-height: var(--menu-height);
+  padding-left: var(--space-3);
+  overflow-y: auto;
+}
+
+.questionDetail {
+  color: var(--text-muted);
+}
+
 .actions {
   display: flex;
   align-items: center;

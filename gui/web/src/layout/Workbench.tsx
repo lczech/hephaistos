@@ -1,18 +1,20 @@
 import "dockview-react/dist/styles/dockview.css";
 import "./dock.css";
 import { type DockviewApi, DockviewReact, type DockviewReadyEvent } from "dockview-react";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { letterOf } from "../../../desktop/src/letters";
 import { useSetting } from "../api/queries";
 import { useLayoutRestored } from "../views";
 import { type Address, asAddress, viewKey } from "../views/address";
 import { ShownContext } from "../views/opening";
+import { CloseDialog } from "./CloseDialog";
 import { evenOutByDoubleClick } from "./dividers";
 import { defaultLayout, keep, keyTarget, PANEL, THEME } from "./dock";
 import { GroupActions } from "./GroupActions";
 import { PanelView } from "./PanelView";
 import { Placeholder } from "./Placeholder";
 import { savedLayout, saveLayout } from "./saved";
+import { closeAsked } from "./tabs";
 import { useDockRegistry } from "./ViewOpener";
 import { ViewTab } from "./ViewTab";
 import { keepVisits, type Visits, VisitsContext } from "./visits";
@@ -44,17 +46,48 @@ function keepSaved(api: DockviewApi): { dispose: () => void } {
 }
 
 /**
- * Ctrl+W closes the active Panel, or the active Group once empty, unless it is the last; only
- * the Desktop passes it on, as browsers close their tab. So does Ctrl+Shift+W, which a Terminal
- * View passes on too, where Ctrl+W goes to the program, as xterm.js stops the keys it takes.
+ * The part of the page that is the GUI: the child of the body holding the Workbench, with the
+ * title bar and the status bar (`#root`). React Aria portals its overlays to the body, beside it.
  */
-function closeByKey(api: DockviewApi): { dispose: () => void } {
+function pageOf(element: HTMLElement): HTMLElement {
+  const body = element.ownerDocument.body;
+  let page = element;
+  while (page.parentElement && page.parentElement !== body) page = page.parentElement;
+  return page;
+}
+
+/**
+ * Whether the focus is where the keys of the GUI run: in the GUI, or on nothing, e.g. once the
+ * tab holding it closed; not in an overlay, a dialog, a menu or a popover, which keeps its keys.
+ * Never while one is modal: React Aria makes the GUI `inert` then (`ariaHideOutside`), also while
+ * the focus is on nothing for a moment, e.g. after a click on the dimmed page, until it puts the
+ * focus back in the dialog at the next frame.
+ */
+function focusedIn(page: HTMLElement): boolean {
+  if (page.inert) return false;
+  const focused = page.ownerDocument.activeElement;
+  return focused === null || focused === page.ownerDocument.body || page.contains(focused);
+}
+
+/**
+ * Ctrl+W closes the active Panel, asking first where its View would lose something
+ * (`closeAsked`), or the active Group once empty, unless it is the last; only the Desktop passes
+ * it on, as browsers close their tab. So does Ctrl+Shift+W, which a Terminal View passes on too,
+ * where Ctrl+W goes to the program, as xterm.js stops the keys it takes. Only with the focus in
+ * the GUI holding `element`, that of the Workbench, or on nothing (`focusedIn`): not behind the
+ * question before closing.
+ */
+function closeByKey(
+  api: DockviewApi,
+  element: RefObject<HTMLElement | null>,
+): { dispose: () => void } {
   const onKey = (event: KeyboardEvent) => {
     const plain = !event.altKey && !event.metaKey;
     if (letterOf(event) !== "w" || !event.ctrlKey || !plain) return;
     event.preventDefault();
+    if (element.current && !focusedIn(pageOf(element.current))) return;
     const group = api.activeGroup;
-    if (api.activePanel) api.activePanel.api.close();
+    if (api.activePanel) closeAsked(api, api.activePanel);
     else if (group && group.panels.length === 0 && api.groups.length > 1) group.api.close();
   };
   window.addEventListener("keydown", onKey);
@@ -143,6 +176,7 @@ export function Workbench() {
   const keepEmpty = useSetting("gui.keep_empty_groups") === true;
   const attached = useRef<{ dispose: () => void }[]>([]);
   const visits = useRef<Visits | null>(null);
+  const element = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   const [restored, setRestored] = useState<readonly Address[] | null>(null);
   useLayoutRestored(restored);
@@ -158,7 +192,7 @@ export function Workbench() {
     for (const part of attached.current) part.dispose();
     attached.current = [
       keepSaved(api),
-      closeByKey(api),
+      closeByKey(api, element),
       searchByKey(api),
       keepMoved(api),
       keepShown(api, setShown),
@@ -173,6 +207,7 @@ export function Workbench() {
     <ShownContext value={shown}>
       <VisitsContext value={visits}>
         <DockviewReact
+          ref={element}
           components={{ [PANEL]: PanelView }}
           defaultTabComponent={ViewTab}
           rightHeaderActionsComponent={GroupActions}
@@ -183,6 +218,7 @@ export function Workbench() {
           theme={THEME}
           onReady={ready}
         />
+        <CloseDialog />
       </VisitsContext>
     </ShownContext>
   );

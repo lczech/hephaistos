@@ -36,6 +36,40 @@ export interface ViewProps {
   // How to focus it, e.g. where it takes keys, once what holds it becomes active or shown;
   // `undefined` once that is gone. Unless given, the focus stays where it is.
   focusWith?: (focus: (() => void) | undefined) => void;
+  // What closing it would lose, while it would, else null: what holds it asks it before closing
+  // it, or showing another View in its place, and keeps it from being replaced as a preview
+  // (`layout/tabs.ts`); the same function while it is held.
+  setLoss?: (loss: Loss | null) => void;
+}
+
+/** What closing a View would lose, as what holds it asks before closing it. */
+export interface Loss {
+  /**
+   * Asked as it is about to close: lets go of what it holds where that loses nothing, e.g.
+   * closes a Terminal at its prompt, and says so (`closed`); else what closing would lose, to ask
+   * about; or `kept`, so that it stays, e.g. as the close failed, which the View shows itself.
+   */
+  closing: () => Promise<"closed" | "kept" | Lost>;
+}
+
+/** What closing a View would lose, as the question before closing names it. */
+export interface Lost {
+  question: CloseQuestion; // the same for all of a kind: one question for each
+  key: string; // e.g. the ID of a Terminal
+  label: string; // what the question names, e.g. the name of a Terminal
+  detail?: string; // e.g. the program running in it
+  /** Does what the user chose, one of `question.answers`: whether it may close then. */
+  answer: (answer: string) => Promise<boolean>;
+}
+
+/** The question before closing, for one kind of loss, e.g. programs running in Terminals. */
+export interface CloseQuestion {
+  title: (lost: readonly Lost[]) => string;
+  text: (lost: readonly Lost[]) => string; // below what it lists, e.g. what each answer does
+  // The answers besides Cancel, which closes nothing, in their order: an ID, and the text of its
+  // button, for one and for several.
+  answers: readonly { id: string; label: string; several: string }[];
+  focused: string; // the answer Enter takes, or "cancel"
 }
 
 type View = ComponentType<ViewProps>;

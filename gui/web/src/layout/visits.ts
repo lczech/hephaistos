@@ -2,6 +2,7 @@ import type { DockviewApi, IDockviewGroupPanel } from "dockview-react";
 import { createContext, type MouseEvent, type RefObject, useContext } from "react";
 import { type Address, addressText, asAddress } from "../views/address";
 import { noteTyped, openView, showIn, typingRun } from "./dock";
+import { holdsLoss, mayClose } from "./tabs";
 
 /** A View a Group showed: its Panel, its address as last seen, and the run of keys typed into it. */
 interface Visit {
@@ -100,24 +101,51 @@ export function keepVisits(api: DockviewApi): Visits {
     for (const id of trails.keys()) if (!groups.has(id)) trails.delete(id);
   };
 
-  /** Shows the View before (or after) the one shown, which goes after (or before) it. */
+  /** The address of a visit, as text, and whether a Panel shows it. */
+  const showingOf = (target: Visit) => {
+    const text = addressText(target.address);
+    return (panel: { params?: Record<string, unknown> }) => {
+      const address = asAddress(panel.params);
+      return address !== null && addressText(address) === text;
+    };
+  };
+
+  /** The Panel a visit goes to: its own, or one of its Group showing its address. */
+  const panelOf = (group: IDockviewGroupPanel, target: Visit) =>
+    group.panels.find((panel) => panel.id === target.panel) ?? group.panels.find(showingOf(target));
+
+  /**
+   * Shows the View before (or after) the one shown, which goes after (or before) it; once its
+   * Panel may show another View, if its View would lose something by closing (`tabs.ts`).
+   */
   const go = (group: IDockviewGroupPanel, back: boolean) => {
     note(); // the View shown as it is now, e.g. filtered
     const trail = trailOf(group);
-    const [from, to] = back ? [trail.past, trail.future] : [trail.future, trail.past];
-    const target = from.pop();
+    const target = (back ? trail.past : trail.future).at(-1);
     if (target === undefined) return;
+    const replaced = panelOf(group, target);
+    if (replaced && !showingOf(target)(replaced) && holdsLoss(replaced)) {
+      void mayClose([replaced]).then((may) => {
+        if (may.includes(replaced)) step(group, back, target);
+      });
+      return;
+    }
+    step(group, back, target);
+  };
+
+  /** Goes to `target`, the step before (or after): only while it still is, e.g. not once
+   * another View showed while the question was asked. */
+  const step = (group: IDockviewGroupPanel, back: boolean, target: Visit) => {
+    const trail = trailOf(group);
+    const [from, to] = back ? [trail.past, trail.future] : [trail.future, trail.past];
+    if (from.at(-1) !== target) return;
+    from.pop();
     const was = trail.now;
     if (was) to.push(was);
     moving = true;
     try {
-      const text = addressText(target.address);
-      const showing = (panel: { params?: Record<string, unknown> }) => {
-        const address = asAddress(panel.params);
-        return address !== null && addressText(address) === text;
-      };
-      const panel =
-        group.panels.find((panel) => panel.id === target.panel) ?? group.panels.find(showing);
+      const showing = showingOf(target);
+      const panel = panelOf(group, target);
       if (panel) {
         if (!showing(panel)) showIn(panel, target.address);
         noteTyped(panel, false); // typing again is another step

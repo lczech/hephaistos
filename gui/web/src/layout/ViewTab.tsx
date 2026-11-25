@@ -6,13 +6,16 @@ import { viewIconClass } from "../views/families";
 import { viewIcon, viewKind } from "../views/kinds";
 import { isPreview, keep, noteTab } from "./dock";
 import styles from "./layout.module.css";
+import { closeAsked } from "./tabs";
 import { useTooltip } from "./tooltips";
 import { useSideButtons } from "./visits";
 
 /**
  * A Panel's tab: its View's icon, then dockview's own tab with the title, cut off if long, and
  * close button; the whole title as its tooltip. A preview's is in italics; a double-click
- * keeps it. It fills dockview's tab (`dock.css`), so that a flash marks all of it.
+ * keeps it. Its close button and a middle click close it as every way of closing does, asking
+ * first where its View would lose something (`closeAsked`, by `closeActionOverride` of
+ * dockview). It fills dockview's tab (`dock.css`), so that a flash marks all of it.
  */
 export function ViewTab(props: IDockviewPanelHeaderProps) {
   const address = asAddress(props.params);
@@ -46,7 +49,13 @@ export function ViewTab(props: IDockviewPanelHeaderProps) {
       ) : (
         Icon && <TextIcon icon={Icon} className={viewIconClass(address.kind)} />
       )}
-      <DockviewDefaultTab {...props} />
+      <DockviewDefaultTab
+        {...props}
+        closeActionOverride={() => {
+          const panel = props.containerApi.getPanel(props.api.id);
+          if (panel) closeAsked(props.containerApi, panel);
+        }}
+      />
     </div>
   );
 }

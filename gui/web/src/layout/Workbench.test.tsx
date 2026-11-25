@@ -7,7 +7,7 @@ import { SearchField } from "../components/SearchField";
 import { noticeAtom } from "../notice";
 import { saveViews as save, saveGrid } from "../test/layout";
 import { daemon, info, json, renderWithQueries, serve, setting, status } from "../test/server";
-import { VIEWS, type ViewProps } from "../views";
+import { type CloseQuestion, VIEWS, type ViewProps } from "../views";
 import { addressText } from "../views/address";
 import { useKeyTarget } from "../views/keys";
 import { useIsShown } from "../views/opening";
@@ -67,6 +67,61 @@ function Linker() {
       <p>shown: {shown.join(", ")}</p>
     </>
   );
+}
+
+/** What closing a Holder loses, by its `n`, as it closes: `lost` asks; and what was done. */
+const holding = {
+  found: {} as Record<string, "closed" | "kept" | "lost">,
+  closings: [] as string[],
+  answers: [] as string[],
+};
+const RUNS: CloseQuestion = {
+  title: (lost) => `Close ${lost.map(({ label }) => label).join(", ")}?`,
+  text: () => "Closing ends what runs.",
+  answers: [{ id: "keep", label: "Keep running", several: "Keep running" }],
+  focused: "cancel",
+};
+
+/** A View that tells what closing it would lose, as a Terminal View does, and links to Probe 1. */
+function Holder({ params, setLoss }: ViewProps) {
+  const n = String(params.n);
+  useEffect(() => {
+    setLoss?.({
+      closing: async () => {
+        holding.closings.push(n);
+        const found = holding.found[n] ?? "lost";
+        if (found !== "lost") return found;
+        const answer = async (chosen: string) => {
+          holding.answers.push(`${n} ${chosen}`);
+          return true;
+        };
+        return { question: RUNS, key: n, label: `holder ${n}`, answer };
+      },
+    });
+  }, [n, setLoss]);
+  return (
+    <>
+      <p>holder {n}</p>
+      <ViewLink address={{ kind: "probe", params: { n: "1" } }} label="Probe 1" />
+    </>
+  );
+}
+
+/** A View linking to Probe 1 and Holder 2, as previews. */
+function HolderLinker() {
+  return (
+    <>
+      <ViewLink address={{ kind: "probe", params: { n: "1" } }} label="Probe 1" />
+      <ViewLink address={{ kind: "holder", params: { n: "2" } }} label="Holder 2" />
+    </>
+  );
+}
+
+/** Ctrl+Shift+W, as a Terminal View passes it on. */
+function pressCtrlShiftW(): void {
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "W", ctrlKey: true, shiftKey: true }));
+  });
 }
 
 /** Ctrl+F, as the window gets it; returns the event, to tell whether it was taken. */
@@ -959,5 +1014,97 @@ describe("the Workbench", () => {
     ]);
     await userEvent.click(suggested[0] as HTMLElement);
     expect(tabs()).toEqual(["Repositories"]);
+  });
+
+  describe("closing a View that would lose something", () => {
+    beforeEach(() => {
+      VIEWS.holder = Holder;
+      VIEWS.probe = Probe;
+      holding.found = {};
+      holding.closings = [];
+      holding.answers = [];
+    });
+    afterEach(() => {
+      delete VIEWS.holder;
+      delete VIEWS.probe;
+    });
+
+    /** A Layout of Repositories, then a Holder, active. */
+    async function renderHolding() {
+      saveGrid([{ tabs: ["repositories", "holder"] }], "HORIZONTAL");
+      const panels = JSON.parse(localStorage.getItem("hephaistos.layout") ?? "{}");
+      for (const saved of Object.values(panels.dock.panels) as { params: object }[]) {
+        if ((saved.params as { kind: string }).kind === "holder") {
+          saved.params = { kind: "holder", params: { n: "1" } };
+        }
+      }
+      panels.dock.grid.root.data[0].data.activeView = Object.keys(panels.dock.panels)[1];
+      localStorage.setItem("hephaistos.layout", JSON.stringify(panels));
+      await renderWorkbench();
+      expect(await screen.findByText("holder 1")).toBeInTheDocument();
+    }
+
+    const holderTab = () => screen.getByRole("tab", { name: "holder" });
+
+    it("asks by its close button, a middle click and Ctrl+Shift+W, Enter taking Cancel", async () => {
+      await renderHolding();
+      await userEvent.click(within(holderTab()).getByRole("button", { name: "Close tab" }));
+      const dialog = await screen.findByRole("alertdialog", { name: "Close holder 1?" });
+      await waitFor(() =>
+        expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus(),
+      );
+      pressCtrlShiftW(); // behind the question: nothing
+      await userEvent.keyboard("{Enter}");
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(holding.closings).toEqual(["1"]);
+      expect(tabs()).toEqual(["repositories", "holder"]);
+      const title = within(holderTab()).getByText("holder"); // in the tab of dockview
+      await userEvent.pointer({ keys: "[MouseMiddle]", target: title });
+      await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      pressCtrlShiftW();
+      await userEvent.click(await screen.findByRole("button", { name: "Keep running" }));
+      await waitFor(() => expect(tabs()).toEqual(["repositories"]));
+      expect(holding.closings).toEqual(["1", "1", "1"]);
+      expect(holding.answers).toEqual(["1 keep"]);
+    });
+
+    it("closes without asking where its View finds nothing to lose, else stays", async () => {
+      await renderHolding();
+      holding.found["1"] = "kept";
+      await userEvent.click(within(holderTab()).getByRole("button", { name: "Close tab" }));
+      await waitFor(() => expect(holding.closings).toEqual(["1"]));
+      expect(tabs()).toEqual(["repositories", "holder"]);
+      holding.found["1"] = "closed";
+      await userEvent.click(within(holderTab()).getByRole("button", { name: "Close tab" }));
+      await waitFor(() => expect(tabs()).toEqual(["repositories"]));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("keeps its preview, and asks before another View shows in its place", async () => {
+      VIEWS.linker = HolderLinker;
+      try {
+        save("linker");
+        await renderWorkbench();
+        const go = () => userEvent.keyboard("{Alt>}{ArrowLeft}{/Alt}");
+        await userEvent.click(screen.getByRole("button", { name: "Probe 1" }));
+        await userEvent.click(screen.getByRole("tab", { name: "linker" })); // a frame later
+        await userEvent.click(await screen.findByRole("button", { name: "Holder 2" }));
+        expect(await screen.findByText("holder 2")).toBeInTheDocument();
+        expect(groups()).toEqual([["linker", "holder"]]); // in the preview, kept
+        await go(); // to the linker, in its own Panel
+        expect(await screen.findByRole("button", { name: "Holder 2" })).toBeVisible();
+        await go(); // to Probe 1, in the place of the Holder: asked
+        await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+        await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+        expect(groups()).toEqual([["linker", "holder"]]);
+        await go();
+        await userEvent.click(await screen.findByRole("button", { name: "Keep running" }));
+        expect(await screen.findByRole("button", { name: "probe?n=1" })).toBeInTheDocument();
+        expect(holding.answers).toEqual(["2 keep"]);
+      } finally {
+        delete VIEWS.linker;
+      }
+    });
   });
 });
