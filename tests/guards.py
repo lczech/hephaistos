@@ -10,12 +10,12 @@ import sys
 import time
 import urllib.parse
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from multiprocessing import resource_tracker
 from pathlib import Path
 from types import MappingProxyType
-from typing import NamedTuple, cast
+from typing import NamedTuple, cast, override
 
 import pytest
 
@@ -406,6 +406,37 @@ def fail(report: pytest.TestReport, why: str) -> None:
 RUN_VARIABLE = "PYTEST_HEPHAISTOS_RUN"
 #: Seconds the processes a run leaves get to end, as one killed last may not have ended yet.
 LEFTOVERS_END = 5.0
+
+
+#: What each process a test starts takes from the environment of the test, whatever else its
+#: environment holds: where the files are, and the name of the run.
+TESTED = (*HOMES, *XDG, RUN_VARIABLE)
+
+
+class Tested(Mapping[str, str]):
+    """An environment of its own, e.g. that of the systemd user manager, with the variables of
+    TESTED as this process has them as each is read, so as the test has them as it starts a
+    process; those it does not set are left out."""
+
+    def __init__(self, base: Mapping[str, str]) -> None:
+        """`base`, without the variables of TESTED."""
+        self._base = {name: value for name, value in base.items() if name not in TESTED}
+
+    @override
+    def __getitem__(self, name: str) -> str:
+        """The value of `name`: of this process, for those of TESTED."""
+        return os.environ[name] if name in TESTED else self._base[name]
+
+    @override
+    def __iter__(self) -> Iterator[str]:
+        """The names set."""
+        yield from self._base
+        yield from (name for name in TESTED if name in os.environ)
+
+    @override
+    def __len__(self) -> int:
+        """How many are set."""
+        return len(self._base) + sum(name in os.environ for name in TESTED)
 
 
 def start_run() -> str:

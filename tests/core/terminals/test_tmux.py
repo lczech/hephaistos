@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+import guards
 from hephaistos.core import config
 from hephaistos.core.terminals.keeper import (
     Ending,
@@ -943,6 +944,24 @@ def test_the_server_has_no_session_bus(systemd_keeper: TmuxKeeper, tmp_path: Pat
     pid = tmux(systemd_keeper, "display-message", "-p", "#{pid}").strip()
     variables = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
     assert f"{BUS_VARIABLE}={NO_BUS}".encode() in variables
+
+
+def test_the_server_and_terminals_with_systemd_have_the_files_and_run_of_the_test(
+    systemd_keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    """Not the homes of the manager, the real ones (`systemd_keeper`)."""
+    created = new(systemd_keeper, "api", tmp_path, "sleep", "60")
+    server = tmux(systemd_keeper, "display-message", "-p", "#{pid}").strip()
+    assert created.pid is not None
+    for pid in (server, created.pid):
+        variables = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+        found: dict[str, str] = {}
+        for variable in filter(None, variables):
+            name, _, value = os.fsdecode(variable).partition("=")
+            found[name] = value
+        assert {name: found.get(name) for name in guards.TESTED} == {
+            name: os.environ.get(name) for name in guards.TESTED
+        }
 
 
 def test_a_terminal_has_the_session_bus_of_its_creator(

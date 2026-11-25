@@ -1,4 +1,5 @@
 import contextlib
+import dataclasses
 import functools
 import os
 import subprocess
@@ -18,7 +19,7 @@ from hephaistos.core.registry import machines
 from hephaistos.core.state import terminals as terminal_states
 from hephaistos.core.terminals.keeper import KeeperError, Session
 from hephaistos.core.terminals.tmux import TERMINAL_UNIT, TmuxKeeper, scope_of
-from hephaistos.core.utils import commit_graph, scopes
+from hephaistos.core.utils import commit_graph, processes, scopes
 from hephaistos.core.utils.paths import HOME_VARIABLE, PATH_VARIABLES, Paths
 from hephaistos.desktop import apparmor
 from support import Reaped, Spawn, eventually, hostnamectl
@@ -283,10 +284,29 @@ def keeper(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> Iterator[TmuxKeeper
         yield found
 
 
+def tested_server(keeper: TmuxKeeper) -> None:
+    """Fails unless the server of `keeper`, if it runs, has the name of this run in its
+    environment, as each process started in the test has."""
+    if not keeper.running():
+        return
+    command = [keeper.binary, "-L", keeper.socket, "display-message", "-p", "#{pid}"]
+    server = int(subprocess.run(command, capture_output=True, text=True, check=True).stdout)
+    if not processes.has_variable(server, guards.RUN_VARIABLE, os.environ[guards.RUN_VARIABLE]):
+        pytest.fail("the tmux server of this test runs without the environment of the test")
+
+
 @pytest.fixture
 def systemd_keeper(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> Iterator[TmuxKeeper]:
     """A Keeper with the real systemd user manager; skips the test where there is none. Its
-    Terminals are ended afterwards (`ending_terminals`), and the empty scopes stopped."""
+    Terminals are ended afterwards (`ending_terminals`), and the empty scopes stopped.
+
+    What it starts in a scope takes the environment of the manager, as for users, but for the
+    homes and the name of the run, which it takes from the test (`guards.Tested`): so its tmux
+    server and Terminals reach no real file, and the check at the end of the run finds them.
+    systemd-run, starting a scope, runs its command in the environment it was given itself.
+    Another Keeper, e.g. one that a command makes, takes that of the manager: the test fails
+    where one started the server so (`tested_server`).
+    """
     fake = guards.failing_tools()
     monkeypatch.setenv("PATH", os.environ["PATH"].removeprefix(f"{fake}{os.pathsep}"))
     if USER_BUS is None:
@@ -299,7 +319,9 @@ def systemd_keeper(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> Iterator[Tm
         manager = None
     if manager is None:
         pytest.skip("needs the systemd user manager")
+    manager = dataclasses.replace(manager, environment=guards.Tested(manager.environment))
     found = TmuxKeeper.from_settings(paths)
+    monkeypatch.setattr(found, "scopes", manager)
 
     # A Terminal ended while systemd starts its scope can leave the scope behind, empty, until
     # logout: so the server ends once each has its scope, and empty scopes are stopped.
@@ -312,5 +334,6 @@ def systemd_keeper(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> Iterator[Tm
             for session in found.sessions() if found.running() else []:
                 if session.terminal_id is not None and session.pid is not None:
                     eventually(functools.partial(settled, session.pid))
+            tested_server(found)
     finally:
         manager.stop_empty(f"{TERMINAL_UNIT}-*.scope")
