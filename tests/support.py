@@ -280,17 +280,37 @@ def kill_nothing(_: object, terminal_id: uuid.UUID, *, scoped: bool) -> bool:
 KILLED_END = 5.0
 
 
+def _names_run(held: int, pid: int, run: str) -> tuple[bool] | None:
+    """Whether the environment of the process `pid`, which the pidfd `held` holds, names the run
+    `run` (`guards.RUN_VARIABLE`), in a tuple; None while that cannot be told, as it execs.
+
+    It reads empty from the moment the new program replaced the old until the kernel set up the
+    arguments and environment of the new; a process that tmux or a shell just started execs so,
+    often more than once, e.g. a wrapper, then the program: so it is judged by what one read
+    gives. It counts only if it still runs once read: its ID is its own until it ended and was
+    reaped.
+    """
+    if processes.ended(held):
+        return (False,)
+    try:
+        environment = (processes.PROC / str(pid) / "environ").read_bytes()
+    except OSError:  # gone, or of another user
+        return (False,)
+    if not environment:
+        return None
+    pair = os.fsencode(f"{guards.RUN_VARIABLE}={run}")
+    return (pair in environment.split(b"\0") and not processes.ended(held),)
+
+
 def _of_the_test(held: int, pid: int, run: str) -> bool:
     """Whether the process `pid`, which the pidfd `held` holds, is of a test: a child of this
-    process, or one whose environment names the run `run` (`guards.RUN_VARIABLE`).
-
-    Its environment is read by its ID, so it counts only if it still runs once read: its ID is
-    its own until it ended and was reaped.
+    process, or one whose environment names the run `run`, once that can be told (`_names_run`).
     """
     try:  # a child, not reaped: WNOWAIT leaves it so
         os.waitid(os.P_PIDFD, held, os.WEXITED | os.WNOHANG | os.WNOWAIT)
     except ChildProcessError:
-        return processes.has_variable(pid, guards.RUN_VARIABLE, run) and not processes.ended(held)
+        told = eventually(lambda: _names_run(held, pid, run))
+        return told is not None and told[0]
     return True
 
 

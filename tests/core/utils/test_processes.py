@@ -85,6 +85,10 @@ def tagged(reaped: Reaped) -> tuple[str, int]:
     )
     pid = int(started.stdout)
     reaped.append(pid)
+    # Its sleep runs once named so and its environment can be read: while it execs, it has the
+    # name the kernel keeps of sleep already, but its environment reads empty (`support._readable`).
+    eventually(lambda: processes.named([pid]) == [processes.Process(pid, "sleep")])
+    eventually(lambda: has_tag(pid, value))
     return value, pid
 
 
