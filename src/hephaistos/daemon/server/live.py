@@ -328,7 +328,9 @@ class Live:
             finally:
                 # Before the next await: a client joining while this one closes starts its own.
                 self._loop = None
-                await loop.run_in_executor(thread, looker.close)
+                # Shielded, so that the database closes in its thread also when cancelled while
+                # it waits for that, e.g. as the event loop ends: the executor finishes it first.
+                await asyncio.shield(loop.run_in_executor(thread, looker.close))
 
 
 async def _token(websocket: WebSocket) -> str | None:

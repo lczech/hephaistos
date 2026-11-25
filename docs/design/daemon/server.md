@@ -180,6 +180,7 @@ The schema declares this shape as every endpoint's `default` answer.
 Hints never carry the data; GUIs ask the endpoints again.
 While any connection is open, one loop looks every second, and at once after `POST /api/observe`.
 It looks at the `data_version` of the database, at the status of the Daemon except its counts (which asking again changes), and at the size of the log.
+It reads the database in a thread of its own, as SQLite requires, and closes it there once no connection is open, also when cancelled, e.g. as the Server stops.
 A `data` hint also has the Daemon look at the Terminals that close ([daemon](daemon.md#running)), as another process, e.g. `terminal close`, may have left one closing; a hint does not say what changed, and a look that finds none closing only reads.
 A heartbeat every 10 s lets GUIs notice a Server that hangs, or a connection that stalls without closing, e.g. half open after a suspend; streams send it too.
 With each heartbeat, the loop checks that the clock did not move without a `data` hint; it logs a change it missed, and hints it.
