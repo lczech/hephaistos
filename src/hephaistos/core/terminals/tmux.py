@@ -350,10 +350,10 @@ def config_text(history: int, *, reaping: bool = False, hinting: bool = False) -
     """Our tmux config, ending with the marker that names it by its hash.
 
     The defaults of tmux, with only what the server needs on top; never the config of the user.
-    The look and the keys stay those of tmux, but for Ctrl+D in a dead pane, so that attaching
-    from the CLI is plain tmux; a client in control mode, as the GUI uses, shows no status bar and
-    runs no key bindings. The server outlives its last session, so that no server means it crashed
-    or was killed.
+    The look and the keys stay those of tmux, but for Ctrl+D in a dead pane and the keys that make
+    panes or windows (`ONE_PANE_KEYS`), so that attaching from the CLI is plain tmux; a client in
+    control mode, as the GUI uses, shows no status bar and runs no key bindings. The server
+    outlives its last session, so that no server means it crashed or was killed.
 
     A pane whose program ended stays, showing its last screen, unless it is not that of a command
     and its program exited: then the hook closes it at once, as a terminal emulator closes the tab
@@ -386,6 +386,8 @@ set -g remain-on-exit on
 set-hook -g pane-died {{ if-shell -F "{_CLOSED}" kill-pane "set-option -p {ENDED_OPTION} 1" }}
 bind -n C-d if-shell -F "{DEAD}" kill-pane "send-keys C-d"
 """
+    for key in ONE_PANE_KEYS:
+        body += f'bind {key} display-message -d {ONE_PANE_SHOWN_MS} "{ONE_PANE_MESSAGE}"\n'
     if hinting:
         body += f'set -g remain-on-exit-format "{_DEAD_LINE}"\n'
     if reaping:  # once per server: sourced again, the config finds the job running
@@ -394,6 +396,21 @@ bind -n C-d if-shell -F "{DEAD}" kill-pane "send-keys C-d"
     digest = hashlib.sha256(body.encode()).hexdigest()[:12]
     return f"{body}set -g {CONFIG_OPTION} {digest}\n"
 
+
+#: The keys of the prefix table that tmux binds to make a pane or a window, which our config binds
+#: to `ONE_PANE_MESSAGE` instead, as a Terminal has one pane: `"` and `%` split, `c` makes a
+#: window, `!` breaks a pane out into one; from tmux 3.7, `*` makes a pane (`new-pane`); from 3.8,
+#: `Tab` and `BTab` make a floating one, and `@` joins a floating one or breaks one out. Those a
+#: version does not bind show the message too. The prompt of tmux and its CLI still split; so do
+#: the items of the default menus, `<` and `>`, and, from 3.8, which turns the mouse on, its
+#: bindings: Ctrl and a drag make a floating pane, a right click opens those menus.
+ONE_PANE_KEYS = ("'\"'", "%", "c", "!", "*", "Tab", "BTab", "@")
+ONE_PANE_MESSAGE = (
+    "one pane per terminal; open another with `hephaistos terminal create` or the GUI"
+)
+#: How long the message shows, unless a key closes it: `display-time` of tmux, 750 ms, is too
+#: short to read a sentence.
+ONE_PANE_SHOWN_MS = 4000
 
 #: The line tmux shows in a dead pane, with `hinting`: what ended, how and when, and that Ctrl+D
 #: closes it, e.g. `Command exited with status 1 at 2026-11-16 18:03; press Ctrl+D to close it`.

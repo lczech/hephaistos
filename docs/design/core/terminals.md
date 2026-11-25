@@ -33,7 +33,7 @@ With `HEPHAISTOS_HOME` set, the socket gets a name unique to that directory, so 
 
 Every command passes our config with `-f`, so `~/.tmux.conf` never applies on our socket: a config of the user could change what the GUI shows, e.g. the terminal programs see, or restore sessions of its own by a plugin.
 The config is generated from the settings and written to the state directory.
-It keeps the defaults of tmux, its status bar and keys included, so that attaching from the CLI is plain tmux, but for Ctrl+D in a dead pane ([ends](#ends)); a client in control mode, as the GUI uses, shows no status bar and runs no key bindings.
+It keeps the defaults of tmux, its status bar and keys included, so that attaching from the CLI is plain tmux, but for Ctrl+D in a dead pane ([ends](#ends)) and the keys that make panes or windows ([one pane](#one-pane)); a client in control mode, as the GUI uses, shows no status bar and runs no key bindings.
 On top, only what the server needs:
 - `xterm-256color`, with 24-bit colour (`COLORTERM=truecolor`), as in GNOME Terminal: in the GUI, programs write to xterm.js and get its keys, and `ssh` from a Terminal finds the terminfo on any host, unlike that of `tmux-256color`;
   attached from the CLI, tmux draws and sends keys as itself, e.g. Home and End as `\E[1~` and `\E[4~`, not as `xterm-256color` says (`\EOH`, `\EOF`), so a program that takes them from terminfo alone misses them there;
@@ -46,6 +46,18 @@ On top, only what the server needs:
 
 It ends with a marker, `@hephaistos_config`, the hash of its text.
 Listing the sessions finds a server whose marker differs, e.g. one started by hand or before a settings change, and loads our config into it.
+
+### One pane
+
+A Terminal has one pane, as far as keys go: our config binds the keys of the prefix table that tmux binds to make a pane or a window to a message instead, "one pane per terminal; open another with `hephaistos terminal create` or the GUI", shown for 4 s, as `display-time` of tmux, 750 ms, is too short to read it.
+These are `"` and `%`, which split, `c`, which makes a window, and `!`, which breaks a pane out into one; from tmux 3.7, `*`, which makes a pane (`new-pane`); from 3.8, `Tab` and `BTab`, which make a floating pane, and `@`, which joins a floating pane or breaks one out.
+A version that binds none of the later ones shows the message for them too, so the config is the same for each.
+The keys that only arrange the panes there are, e.g. the layouts (`Space`, `M-1` to `M-7`), swapping and rotating them, stay those of tmux, as do those that kill them.
+The prompt of tmux (`:`) and its CLI still split, and so do the items of the default menus (`<`, `>`), which our config leaves as they are.
+So does the mouse from tmux 3.8, which turns it on by default: Ctrl and a drag make a floating pane (`new-pane -M`), a click on control range 7 joins a floating pane or breaks one out, and a right click opens menus with splits and new windows; before 3.8, the mouse is off, and its bindings never run.
+So a Terminal may still have several panes, which the Keeper copes with: a listing counts them and reads the first.
+tmux has no hook that runs before a split, nor an option against one; a hook after it, closing the new pane, would resize the program to half its width and back, which can erase its output, and on tmux 3.8 runs for a split by `-W` once its pane has closed.
+A server loaded before with a config without these bindings gets them once its marker differs, as for any change of the config: `source-file` binds each key again.
 
 ### Ends
 

@@ -27,6 +27,9 @@ from hephaistos.core.terminals.tmux import (
     CONFIG_OPTION,
     ID_OPTION,
     NO_BUS,
+    ONE_PANE_KEYS,
+    ONE_PANE_MESSAGE,
+    ONE_PANE_SHOWN_MS,
     Installation,
     TmuxKeeper,
     config_digest,
@@ -111,10 +114,15 @@ def test_socket_names(tmp_path: Path) -> None:
 def test_config_names_itself_by_its_hash() -> None:
     text = config_text(1234)
     assert "set -g history-limit 1234\n" in text
-    # The look and the keys of tmux stay as they are, but for Ctrl+D in a dead pane.
+    # The look and the keys of tmux stay as they are, but for Ctrl+D in a dead pane and the keys
+    # that make panes or windows.
     assert not re.search(r"\bstatus\b", text)
     assert [line for line in text.splitlines() if "bind" in line] == [
-        'bind -n C-d if-shell -F "#{pane_dead}" kill-pane "send-keys C-d"'
+        'bind -n C-d if-shell -F "#{pane_dead}" kill-pane "send-keys C-d"',
+        *(
+            f'bind {key} display-message -d {ONE_PANE_SHOWN_MS} "{ONE_PANE_MESSAGE}"'
+            for key in ONE_PANE_KEYS
+        ),
     ]
     assert text.endswith(f"set -g {CONFIG_OPTION} {config_digest(text)}\n")
     assert config_digest(text) == config_digest(config_text(1234))
@@ -384,7 +392,7 @@ def test_our_config_reaches_a_server_started_by_hand(keeper: TmuxKeeper, tmp_pat
 
 
 def test_the_look_and_keys_of_tmux_stay(keeper: TmuxKeeper, tmp_path: Path) -> None:
-    """Attaching from the CLI is plain tmux: its status bar and every key it binds."""
+    """Attaching from the CLI is plain tmux: its status bar and the keys it binds."""
     new(keeper, "api", tmp_path)
     assert option(keeper, "status") == "on"
     assert option(keeper, "prefix") == "C-b"
@@ -394,6 +402,44 @@ def test_the_look_and_keys_of_tmux_stay(keeper: TmuxKeeper, tmp_path: Path) -> N
     keeper.sessions()  # loads it again, which changes nothing else
     assert option(keeper, CONFIG_OPTION) == config_digest(keeper.config)
     assert tmux(keeper, "list-keys", "-T", "prefix").splitlines() == keys
+
+
+def prefix_bindings(keeper: TmuxKeeper) -> dict[str, str]:
+    """The commands of the prefix table by key, the key as our config writes it."""
+    bound = {}
+    for line in tmux(keeper, "list-keys", "-T", "prefix").splitlines():
+        _, _, _, key, command = line.split(maxsplit=4)
+        bound[key.removeprefix("\\")] = command
+    return bound
+
+
+def one_pane(key: str) -> str:
+    """A key of `ONE_PANE_KEYS` as tmux lists it, e.g. `"` for `'"'`."""
+    return key.strip("'")
+
+
+def test_keys_that_make_panes_or_windows_say_a_terminal_has_one(
+    keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    """The CLI still splits, and the other keys stay those of tmux, e.g. `x` kills a pane."""
+    new(keeper, "api", tmp_path)
+    bound = prefix_bindings(keeper)
+    for key in map(one_pane, ONE_PANE_KEYS):
+        assert bound[key].startswith("display-message"), (key, bound[key])
+        assert ONE_PANE_MESSAGE in bound[key], (key, bound[key])
+    assert "kill-pane" in bound["x"]
+    tmux(keeper, "split-window", "-d", "-t", "api")
+    assert keeper.session("api").panes == 2
+
+
+def test_a_running_server_gets_the_keys_once_our_config_loads_again(
+    keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    new(keeper, "api", tmp_path)
+    tmux(keeper, "bind-key", '"', "split-window")  # as in a server loaded with an older config
+    tmux(keeper, "set-option", "-g", CONFIG_OPTION, "outdated")
+    keeper.sessions()  # loads it again
+    assert ONE_PANE_MESSAGE in prefix_bindings(keeper)['"']
 
 
 def test_the_users_tmux_config_stays_out(keeper: TmuxKeeper, tmp_path: Path) -> None:

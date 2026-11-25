@@ -224,7 +224,8 @@ Decided with the user on 2026-11-24, after trying the Desktop (paste, Ctrl+R and
 - [ ] 21 Closing the Panel closes the Terminal, asking when a program runs, detaching while another client shows it; the bar without Close; after the file-view branch merges, on its question before closing, made general.
 - [x] 22 The preload script of the Desktop, with `pathForFile` for dropped files.
   Found: with Electron 44.7.2, a sandboxed preload has `webUtils` and requires nothing but `electron` (`require("fs")` fails), and a drop carrying only files, as from Nautilus, gives their paths through it, checked by a run under Xvfb (`.agents/scratch/terminal-view/step22/`); it runs as a plain script, so it is CommonJS (`preload.cts`), its one declaration shared by the GUI; the URIs of a drag still come first.
-- [ ] 23 One pane by keys: the split and window keys of our tmux bound to a message.
+- [x] 23 One pane by keys: the split and window keys of our tmux bound to a message.
+  Found: tmux binds `"`, `%`, `c` and `!` in the prefix table of each version from 3.2a, `*` (`new-pane`) from 3.7, and `Tab`, `BTab` and `@` (floating panes) in 3.8, all now bound to the message, which a plain client attached in a pty shows with each version (`.agents/scratch/terminal-view/step23/attached.py`); `display-message -d` sets how long it shows, as `display-time`, 750 ms, is too short; the menus of `<` and `>` keep their splits and new windows, and tmux 3.8 turns the mouse on by default, with Ctrl and a drag making a floating pane, a click on control range 7 joining or breaking one out, and right-click menus with splits and new windows: left as they are, for the user to decide.
 
 Each with tests; to test across them:
 - keys (e.g. Home, End) and colours reach programs as xterm.js sends them;
