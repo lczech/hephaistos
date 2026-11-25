@@ -82,7 +82,7 @@ class Session:
     """A Terminal as its Keeper sees it at one moment."""
 
     key: str  # the ID the Keeper itself gives it, e.g. `$3` in tmux
-    terminal_id: uuid.UUID | None  # ours; None until adopted, or if `id_text` is not one
+    terminal_id: uuid.UUID | None  # ours; None until adopted, or if `id_text` is not as we write it
     id_text: str  # as the Keeper holds it: empty until adopted
     name: str
     directory: Path  # where it started

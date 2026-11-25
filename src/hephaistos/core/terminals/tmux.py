@@ -463,11 +463,16 @@ _UNNAMED: set[tuple[str, str]] = set()
 
 
 def _id(text: str) -> uuid.UUID | None:
-    """The ID of a Terminal as tmux holds it; None if none, or not one."""
+    """The ID of a Terminal as tmux holds it; None if none, or not one.
+
+    Only as we write it, `str(uuid.UUID)`: other spellings `uuid.UUID` reads, e.g. in upper case,
+    are not one, so that the text tmux holds and compares names one ID only.
+    """
     try:
-        return uuid.UUID(text) if text else None
+        found = uuid.UUID(text)
     except ValueError:
         return None
+    return found if str(found) == text else None
 
 
 class TmuxKeeper:
@@ -659,11 +664,9 @@ class TmuxKeeper:
                 log.warning("left tmux session %s alone: it has no name; rename it to see it", key)
             found = _id(terminal_id)
             return None if found is None else _Unread(found, f"its tmux session {key} has no name")
-        try:
-            parsed_id = uuid.UUID(terminal_id) if terminal_id else None
-        except ValueError:
+        parsed_id = _id(terminal_id)
+        if terminal_id and parsed_id is None:
             log.warning("tmux session %s has an ID that is not one: %r", name, terminal_id)
-            parsed_id = None
         try:
             session = Session(
                 key=key,
@@ -703,12 +706,11 @@ class TmuxKeeper:
     def session_of(self, terminal_id: uuid.UUID) -> Session | None:
         """The session of a Terminal, as `sessions` lists it, if tmux lists it alone by its ID.
 
-        None also where several hold the ID, or one holds it spelled otherwise, as `uuid.UUID`
-        reads it too, e.g. in upper case: which session is that of the Terminal, or whether one
-        is, only an observation tells, which compares the IDs read from all sessions.
+        None also where several hold the ID: which is that of the Terminal only an observation
+        tells, which gives the others IDs of their own.
         """
         found = self._listing(programs=False, only=terminal_id).sessions
-        return found[0] if len(found) == 1 and found[0].id_text == str(terminal_id) else None
+        return found[0] if len(found) == 1 else None
 
     def _listing(self, *, programs: bool, only: uuid.UUID | None = None) -> Listing:
         """All sessions, or that of the Terminal `only`; what runs in them only with `programs`.
@@ -886,10 +888,7 @@ class TmuxKeeper:
         key, _, found = result.stdout.strip().partition(" ")
         if key != session.key:  # gone: tmux showed another session instead
             return None
-        try:
-            return uuid.UUID(found)
-        except ValueError:
-            return None
+        return _id(found)
 
     def rename(self, name: str, new_name: str) -> None:
         r"""Renames a session; see `Keeper.rename`.

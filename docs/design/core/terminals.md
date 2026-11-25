@@ -262,6 +262,7 @@ Terminals record no Events ([ADR 001](../../decisions/001-data-ownership.md)).
 
 A session without an ID, e.g. one started by hand on our socket, is adopted: it gets one and a row.
 So does one whose ID is not valid, or is that of another session.
+An ID is valid only as hephaistos writes it, in lower case with hyphens (`str` of `uuid.UUID`), as tmux compares it as text: another spelling, e.g. in upper case or in braces, is not.
 One named like a Terminal whose session is gone, lost or ended, takes the ID of that one, so that `tmux -L hephaistos new -s api` after a reboot brings `api` back.
 tmux compares and sets the ID in one command, so two processes adopting at once agree on it.
 

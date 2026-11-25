@@ -229,15 +229,12 @@ def test_the_session_of_a_terminal_is_listed_by_its_id(keeper: TmuxKeeper, tmp_p
     assert keeper.session_of(uuid.uuid4()) is None
 
 
-def test_the_session_of_a_terminal_is_none_unless_listed_alone_as_written(
+def test_the_session_of_a_terminal_is_none_unless_listed_alone(
     keeper: TmuxKeeper, tmp_path: Path
 ) -> None:
-    """Which of several holds the ID, or one spelled otherwise, an observation tells."""
+    """Which of several holds the ID, an observation tells."""
     web = new(keeper, "web", tmp_path)
     assert web.terminal_id is not None
-    tmux(keeper, "set-option", "-t", "=web:", ID_OPTION, str(web.terminal_id).upper())
-    assert keeper.session_of(web.terminal_id) is None
-    tmux(keeper, "set-option", "-t", "=web:", ID_OPTION, str(web.terminal_id))
     copy = new(keeper, "copy", tmp_path)
     tmux(keeper, "set-option", "-t", "=copy:", ID_OPTION, str(web.terminal_id))
     assert keeper.session_of(web.terminal_id) is None
@@ -359,7 +356,22 @@ def test_adopting_agrees_with_another_adopter(keeper: TmuxKeeper, tmp_path: Path
     assert keeper.adopt(listed, second) == first  # the other got there first
 
 
-@pytest.mark.parametrize("text", ["not-an-id", 'it\'s "odd" #{x}', "a b;c"])
+#: An ID as we write it, for spellings of it that `uuid.UUID` reads too.
+_WRITTEN = "12345678-9abc-4def-8123-456789abcdef"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "not-an-id",
+        'it\'s "odd" #{x}',
+        "a b;c",
+        _WRITTEN.upper(),
+        uuid.UUID(_WRITTEN).hex,
+        f"{{{_WRITTEN}}}",
+        f"urn:uuid:{_WRITTEN}",
+    ],
+)
 def test_adopting_replaces_an_id_that_isnt_one(
     keeper: TmuxKeeper, tmp_path: Path, text: str
 ) -> None:

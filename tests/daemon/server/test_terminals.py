@@ -472,20 +472,23 @@ def test_a_stream_shows_the_terminal_whose_id_a_session_by_hand_copied(
     [str.upper, lambda text: uuid.UUID(text).hex, lambda text: f"{{{text}}}"],
     ids=["upper", "hex", "braced"],
 )
-def test_a_stream_shows_a_terminal_whose_id_is_spelled_otherwise(
+def test_a_stream_shows_no_session_whose_id_is_spelled_otherwise(
     client: TestClient,
     paths: Paths,
     keeper: TmuxKeeper,
     tmp_path: Path,
     spelling: Callable[[str], str],
 ) -> None:
-    """E.g. set by hand: tmux holds it as text, read as the same ID."""
+    """E.g. set by hand: an ID is one only as we write it, so observing gives the session another.
+
+    The Terminal has no session then, with its programs left: it ended.
+    """
     terminal = created(client, tmp_path, name="web", command=["sleep", "600"])
     tmux(keeper, "set-option", "-t", "=web:", ID_OPTION, spelling(terminal["id"]))
     with connect(client, terminal["id"]) as socket:
         opened(socket, paths)
-        until(socket, "screen")
-        assert keeper.session("web").attached == 1
+        assert json.loads(until(socket, "gone")[-1]) == {"gone": "ended"}
+    assert keeper.session("web").terminal_id not in (None, uuid.UUID(terminal["id"]))
 
 
 def test_a_stream_is_refused_without_the_token_or_a_size(
