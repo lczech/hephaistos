@@ -111,6 +111,7 @@ These stayed after a look, each for its reason; they are not to be proposed agai
 - The count of Find (`useFound` in `Diff.tsx`): `isLineRenderable` in Pierre is asked only once the diff has drawn `[data-line]` elements, since before its first render, and as a placeholder far out of view, it says that every line shows; Pierre has no public "rendered" status nor a callback on expanding.
   `UNCOLLAPSED` is passed as `collapsedContextThreshold`, so that our counting and heights follow the rule of Pierre.
 - Line heights in px, holding the height of a diff until drawn, the narrow check by `ResizeObserver`, `unsafeCSS`, and paging by `IntersectionObserver`: the API of Pierre offers no other way.
+- Evening out a split by double-clicking its divider (`layout/dividers.ts`) reads the elements of dockview, its dividers and how its grid nests them: dockview has no event for it, nor a way to name the split of a divider; `gui/lint/dock-elements.grit` keeps the rest of the GUI to the API of dockview.
 - The `--icon-lift` translation of icons: the native `text-box: trim-both cap alphabetic` lacks Firefox.
 - Reconnecting live updates, and the main process of the Desktop: ours by nature.
 - Black patches when dragging the scrollbar of the stacked Diff fast (Electron, dark): content that Chromium has not painted; a background on the scroller, also with `background-attachment: local`, did not help (2026-10-23). Accepted.
