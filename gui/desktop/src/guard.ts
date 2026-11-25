@@ -35,12 +35,17 @@ export interface Guarding {
 
 /** Keeps the page to the Server and our keys; other web pages open in the user's browser. */
 export function guard(contents: WebContents, { server, openExternal, act, reconnect }: Guarding) {
-  contents.on("will-navigate", (event) => {
+  // The main frame goes to the Server only, whether the page navigates or a response redirects it,
+  // so that our preload script never runs on a page elsewhere.
+  const navigating = (event: { url: string; isMainFrame: boolean; preventDefault: () => void }) => {
+    if (!event.isMainFrame) return;
     const where = destination(event.url, server());
     if (where === "window") return;
     event.preventDefault();
     if (where === "browser") openExternal(event.url);
-  });
+  };
+  contents.on("will-navigate", navigating);
+  contents.on("will-redirect", navigating);
   contents.setWindowOpenHandler(({ url }) => {
     if (destination(url, server()) !== "none") openExternal(url);
     return { action: "deny" };

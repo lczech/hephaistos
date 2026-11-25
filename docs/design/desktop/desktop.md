@@ -14,7 +14,7 @@ It follows a renewed token by watching its file.
 
 ## The window
 
-The page stays on the Server; other web pages open in the browser.
+The page stays on the Server, whether it navigates or a response redirects it (`will-navigate` and `will-redirect` of Electron); other web pages open in the browser.
 The page gets no Node, and is refused permission requests, except two for the page of its own Server: writing to the clipboard, for copying, e.g. About in the Status View, and reading it, for Paste in the right-click menu of the Terminal View.
 Its one preload script (`src/preload.cts`) gives the page what the Desktop adds, as one object of named functions, `window.hephaistosDesktop` (`src/exposed.ts`), by `contextBridge` of Electron, each added with the feature that needs it, never Node or raw IPC.
 So far it holds `pathForFile`, the path of a file by `webUtils.getPathForFile` of Electron, for files dropped onto a Terminal View ([Terminal](../gui/views.md#terminal)).

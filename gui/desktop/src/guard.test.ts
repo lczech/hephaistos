@@ -37,11 +37,34 @@ describe("the guard of the window", () => {
       ["vscode://file/x", true, false],
     ] as const) {
       deps.openExternal.mockClear();
-      const navigating = event({ url });
+      const navigating = event({ url, isMainFrame: true });
       contents.emit("will-navigate", navigating);
       expect(navigating.preventDefault).toHaveBeenCalledTimes(prevented ? 1 : 0);
       expect(deps.openExternal.mock.calls).toEqual(external ? [[url]] : []);
     }
+  });
+
+  it("keeps the page to its Server when a response redirects it, as when it navigates", () => {
+    const { contents, deps, event } = guarded();
+    for (const [url, prevented, external] of [
+      [`${SERVER}/elsewhere`, false, false],
+      ["https://example.org/", true, true],
+      ["file:///etc/passwd", true, false],
+    ] as const) {
+      deps.openExternal.mockClear();
+      const redirecting = event({ url, isMainFrame: true });
+      contents.emit("will-redirect", redirecting);
+      expect(redirecting.preventDefault).toHaveBeenCalledTimes(prevented ? 1 : 0);
+      expect(deps.openExternal.mock.calls).toEqual(external ? [[url]] : []);
+    }
+  });
+
+  it("leaves the redirects of a frame within the page to its own rules", () => {
+    const { contents, deps, event } = guarded();
+    const redirecting = event({ url: "https://example.org/", isMainFrame: false });
+    contents.emit("will-redirect", redirecting);
+    expect(redirecting.preventDefault).not.toHaveBeenCalled();
+    expect(deps.openExternal).not.toHaveBeenCalled();
   });
 
   it("opens no window: web pages, its Server too, go to the browser", () => {
