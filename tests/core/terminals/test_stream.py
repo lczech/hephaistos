@@ -1076,6 +1076,65 @@ def silent_stream(
     return tmux_stream.TmuxStream(command, (3, 4), session, SIZE)
 
 
+#: A client of tmux in control mode that writes the lines it reads to the file `$LOG`, and `EOF`
+#: there at the end of its input; it leaves on `detach-client`, as tmux does, and answers nothing
+#: else. It begins a reply at once, so that there is output to read.
+LEAVING = (
+    'echo "%begin 0 0 0"; while IFS= read -r line; do echo "$line" >> "$LOG";'
+    ' if [ "$line" = detach-client ]; then echo %exit; exit 0; fi; done; echo EOF >> "$LOG"'
+)
+
+
+def leaving_stream(log: Path) -> tmux_stream.TmuxStream:
+    """A stream of a client that leaves on `detach-client` (`LEAVING`), logging to `log`."""
+    stream = silent_stream(log.parent)
+    stream.command = ["env", f"LOG={log}", "sh", "-c", LEAVING]
+    return stream
+
+
+def test_closing_detaches_the_client_before_its_input_ends(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The end of the input of a client while its output is queued can make tmux up to 3.8 exit
+    (tmux issue 5905): closing asks the client to detach, and closes its input only after."""
+    monkeypatch.setattr(tmux_stream, "FIRST_TIMEOUT", 0.5)
+    log = tmp_path / "log"
+    stream = leaving_stream(log)
+
+    async def scenario() -> None:
+        with pytest.raises(KeeperError):
+            await stream.__aenter__()  # gives up on the first Screen, and closes
+
+    run(scenario())
+    lines = log.read_text().splitlines()
+    assert lines[-1] == "detach-client"
+    assert "EOF" not in lines
+    assert stream.detached
+
+
+def test_a_failure_reading_detaches_the_client_before_its_input_ends(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As closing does, without waiting for a close."""
+
+    def failing(*_: object) -> None:
+        raise ValueError("output the stream cannot read")
+
+    monkeypatch.setattr(tmux_stream.TmuxStream, "_take", failing)
+    log = tmp_path / "log"
+    stream = leaving_stream(log)
+
+    async def scenario() -> None:
+        with pytest.raises(NoSuchSessionError, match=r"^cannot read terminal silent$"):
+            await stream.__aenter__()
+
+    run(scenario())
+    lines = log.read_text().splitlines()
+    assert "detach-client" in lines
+    assert "EOF" not in lines
+    assert stream.detached
+
+
 @pytest.mark.parametrize("ignoring_sigterm", [False, True], ids=["plain", "ignoring SIGTERM"])
 def test_a_client_that_never_shows_the_first_screen_is_given_up_on(
     tmp_path: Path,
@@ -1083,7 +1142,7 @@ def test_a_client_that_never_shows_the_first_screen_is_given_up_on(
     ignoring_sigterm: bool,  # noqa: FBT001
 ) -> None:
     """After `FIRST_TIMEOUT`, for a pane without history, and ended within `CLOSE_TIMEOUT` of
-    each of the end of its input, SIGTERM and SIGKILL, which it cannot ignore; so nothing of it
+    each of `detach-client`, SIGTERM and SIGKILL, which it cannot ignore; so nothing of it
     stays."""
     monkeypatch.setattr(tmux_stream, "FIRST_TIMEOUT", 0.5)
     monkeypatch.setattr(tmux_stream, "CLOSE_TIMEOUT", 0.3)
@@ -1140,7 +1199,7 @@ def test_a_client_that_leaves_before_the_first_screen_leaves_nothing(
 
 
 def test_a_client_killed_leaves_the_terminal_running(keeper: TmuxKeeper, tmp_path: Path) -> None:
-    """As closing does, where the client ignores the end of its input and SIGTERM: a client of
+    """As closing does, where the client ignores `detach-client` and SIGTERM: a client of
     tmux that ends detaches, whatever ends it."""
     session = new(keeper, tmp_path, ["sleep", "600"])
 

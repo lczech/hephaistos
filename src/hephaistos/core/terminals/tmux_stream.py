@@ -57,9 +57,9 @@ PADDED_BEFORE = (3, 3)
 #: The name of the subscription of a client (`refresh-client -B`) by which tmux tells it how the
 #: program of its pane ended.
 SUBSCRIPTION = "hephaistos-ended"
-#: Seconds that closing waits for the client to end, after SIGTERM and after SIGKILL as well,
-#: then for its reader, and that a command run beside the client may take; past them it gives
-#: up on it.
+#: Seconds that closing waits for the client to end after `detach-client`, after SIGTERM and
+#: after SIGKILL, then for its reader, and that a command run beside the client may take; past
+#: them it gives up on it.
 CLOSE_TIMEOUT = 5.0
 #: Seconds the first Screen may take, and `FIRST_PER_LINE` for each line of the history limit of
 #: the pane (`first_timeout`); a client still silent after that hangs, e.g. as its server is
@@ -966,9 +966,10 @@ class TmuxStream:
     async def _read(self) -> None:
         """Reads to the end of the pipe, which closes it, also once the events ended.
 
-        Once handling what tmux sent fails, the events end and the client detaches.
+        Once handling what tmux sent fails, the events end and the client detaches, as on a
+        close (`_detach`).
         """
-        stdin, stdout = self._pipes()
+        _, stdout = self._pipes()
         failed = False
         try:
             while chunk := await stdout.read(READ_SIZE):
@@ -981,7 +982,7 @@ class TmuxStream:
                     failed = True
                     self._fail_first(f"cannot read terminal {self.session.name}")
                     self.backlog.end()
-                    stdin.close()
+                    self._detach()
         finally:
             self._fail_first(f"no terminal named {self.session.name}")
             self.backlog.end()
@@ -1063,7 +1064,7 @@ class TmuxStream:
         return bool(process and process.returncode is not None and reader and reader.done())
 
     async def close(self) -> None:
-        """See `Stream.close`: ends the client by the end of its input.
+        """See `Stream.close`: ends the client by `detach-client`.
 
         In a task of its own, which goes on if this is cancelled, so that nothing stays; a
         second call waits for the end the first began.
@@ -1076,21 +1077,34 @@ class TmuxStream:
             self._closing = asyncio.ensure_future(self._close(process))
         await asyncio.shield(self._closing)
 
+    def _detach(self) -> None:
+        """Asks the client to detach, which ends it once tmux answered.
+
+        The ordinary way to end a client in control mode, rather than the end of its input: up
+        to tmux 3.8, the end of the input, or an empty line, while output of the pane is queued
+        for the client, can make the server exit with "fatal: not enough data" (tmux issue
+        5905, fixed by commit 608f3078).
+        """
+        self._send("detach-client")
+
     async def _close(self, process: asyncio.subprocess.Process) -> None:
-        """Ends the client by the end of its input, else SIGTERM, else SIGKILL.
+        """Ends the client by `detach-client`, else SIGTERM, else SIGKILL; then its input.
 
         Each is given `CLOSE_TIMEOUT`. The client is ours, so killing it detaches it, as any
-        client of tmux that ends: its session runs on.
+        client of tmux that ends: its session runs on. Its input closes once its output was
+        read to the end, so that tmux never sees the end of the input of a client it serves.
         """
-        if process.stdin and not process.stdin.is_closing():
-            process.stdin.close()
-        ends = (("", None), ("SIGTERM", process.terminate), ("SIGKILL", process.kill))
+        ends = (
+            ("detach-client", self._detach),
+            ("SIGTERM", process.terminate),
+            ("SIGKILL", process.kill),
+        )
         for name, end in ends:
-            if end is not None:
+            if name != "detach-client":
                 terminal = self.session.name
                 log.warning("the client of terminal %s did not end; sending %s", terminal, name)
-                with contextlib.suppress(ProcessLookupError):  # it ended meanwhile
-                    end()
+            with contextlib.suppress(ProcessLookupError):  # it ended meanwhile
+                end()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(process.wait(), CLOSE_TIMEOUT)
                 break
@@ -1101,6 +1115,8 @@ class TmuxStream:
                 await asyncio.wait_for(self._reader, CLOSE_TIMEOUT)
             except TimeoutError:
                 log.warning("the stream of terminal %s did not end", self.session.name)
+        if process.stdin:
+            process.stdin.close()
         if self.version is not None and self.version < REPORTS and self.state.pane:
             await self._unstyle()
 

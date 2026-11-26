@@ -209,7 +209,9 @@ They end too once the pane is, e.g. killed by hand beside another split off, so 
 A stream gives up on a first Screen that has not come within 10 s (`FIRST_TIMEOUT`), and 100 µs for each line of the history limit of the pane (`FIRST_PER_LINE`), e.g. as its server is stopped; it detaches first, as it does when cancelled while it waits.
 The Screen captures the history twice, as it is and joined, which took tmux 3.4 about 18 µs a line, 1000000 lines of colours in 18 s (10.7 s by `-N`, 7.3 s by `-J`); the time for each line is five times that, as a margin.
 The limit is that of the first pane of the session as listed (`#{history_limit}`), known before the stream asks for its Screen.
-Closing ends the client by the end of its input, then by SIGTERM, then by SIGKILL, each after 5 s (`CLOSE_TIMEOUT`), so that a client that hangs never holds the Daemon; the client is ours, so killing it detaches it, as any client of tmux that ends, and its session runs on.
+Closing ends the client by `detach-client` on its input, then by SIGTERM, then by SIGKILL, each after 5 s (`CLOSE_TIMEOUT`), so that a client that hangs never holds the Daemon; the client is ours, so killing it detaches it, as any client of tmux that ends, and its session runs on.
+A stream that fails to read what tmux sent detaches its client by `detach-client` as well.
+The input of the client closes only once its output was read to the end: up to tmux 3.8, the end of the input of a client in control mode, or an empty line, while output of the pane is queued for it, can make the server exit with "fatal: not enough data" ([tmux issue 5905](https://github.com/tmux/tmux/issues/5905), fixed by commit 608f3078).
 
 ### Versions
 
