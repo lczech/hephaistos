@@ -93,6 +93,19 @@ export function scrollbackFor(history: number): number {
   return history + Math.ceil(history / 10);
 }
 
+/**
+ * A colour `#rrggbb` seen through as much as a share of theme.css says, e.g. `25%`, as `#rrggbbaa`,
+ * as `color-mix(in srgb, colour share, transparent)` shows it: the one form of a colour seen
+ * through that xterm.js takes besides rgba() (`css.toColor`). None for another colour or share,
+ * xterm.js keeping its own.
+ */
+export function seenThrough(colour: string, share: string): string | undefined {
+  const percent = share.endsWith("%") ? Number(share.slice(0, -1)) : Number.NaN;
+  if (!COLOUR.test(colour) || !(percent >= 0 && percent <= 100)) return undefined;
+  const alpha = Math.round((percent / 100) * 255);
+  return `${colour}${alpha.toString(16).padStart(2, "0")}`.toLowerCase();
+}
+
 /** What a setting of [gui.terminal] says to take the look of the GUI, or of code, as
  * src/hephaistos/core/defaults.toml documents. */
 const AUTO = "auto";
@@ -116,10 +129,16 @@ const PALETTE = [
   "brightWhite",
 ] as const satisfies (keyof ITheme)[];
 const CURSORS: ITerminalOptions["cursorStyle"][] = ["block", "bar", "underline"];
+/** The line the overview ruler of xterm.js draws along its left edge: hidden, as it is drawn
+ * whenever the ruler is there, even without decorations. */
+const NO_RULER_LINE = "#00000000";
 
-/** Only the options known, as xterm.js would take an undefined one as the value of it. */
-function known(options: ITerminalOptions): ITerminalOptions {
-  return Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined));
+/** Only the options, or colours, known, as xterm.js would take an undefined one as the value of
+ * it. */
+function known<Options extends ITerminalOptions | ITheme>(options: Options): Options {
+  return Object.fromEntries(
+    Object.entries(options).filter(([, value]) => value !== undefined),
+  ) as Options;
 }
 
 /**
@@ -149,7 +168,7 @@ function lookOf(element: Element, look: Look): ITerminalOptions & { theme: IThem
   const colours = (ofScheme("palette") ?? chosen("palette_light"))?.split(/\s+/) ?? [];
   const background = ofScheme("background") ?? themed(element, "--background");
   const foreground = ofScheme("foreground") ?? themed(element, "--text");
-  const options = known({
+  const options = known<ITerminalOptions>({
     fontFamily: family || undefined,
     fontSize: size > 0 ? size : undefined,
     fontWeight: number("font_weight"),
@@ -161,7 +180,16 @@ function lookOf(element: Element, look: Look): ITerminalOptions & { theme: IThem
     drawBoldTextInBrightColors: flag("bold_is_bright"),
     minimumContrastRatio: number("minimum_contrast"),
   });
-  const theme: ITheme = {
+  // The overview ruler only for the width of the scrollbar, that of the other Views: xterm.js 6
+  // takes it from the ruler (`Viewport._getChangeOptions`); its line is hidden, and it shows no
+  // decorations, as none are added.
+  const scrollbar = Number.parseFloat(themed(element, "--scrollbar-size"));
+  if (scrollbar > 0) options.overviewRuler = { width: scrollbar };
+  // Its thumb as those of the other Views (`--fill-scrollbar-*`), in the text colour of the
+  // Terminal, which stands out from its background, not that of the GUI. xterm.js shows it only
+  // while the pointer is over the Terminal or it scrolls, so at rest it is as theirs are then.
+  const thumb = (share: string) => seenThrough(foreground, themed(element, share));
+  const theme = known<ITheme>({
     ...(colours.length === PALETTE.length &&
       Object.fromEntries(PALETTE.map((name, index) => [name, colours[index]]))),
     background,
@@ -169,7 +197,11 @@ function lookOf(element: Element, look: Look): ITerminalOptions & { theme: IThem
     cursor: ofScheme("cursor_colour") ?? foreground,
     cursorAccent: background,
     selectionBackground: ofScheme("selection") ?? themed(element, "--terminal-selection"),
-  };
+    overviewRulerBorder: NO_RULER_LINE,
+    scrollbarSliderBackground: thumb("--scrollbar-share-over"),
+    scrollbarSliderHoverBackground: thumb("--scrollbar-share-hover"),
+    scrollbarSliderActiveBackground: thumb("--scrollbar-share-active"),
+  });
   return { ...options, theme };
 }
 

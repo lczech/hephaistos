@@ -78,6 +78,8 @@ A Terminal View takes the colours of the theme unless `[gui.terminal]` sets them
 
 Scrollbars are as VS Code's (`scrollbars.css`): no track, a quiet thumb (`--fill-scrollbar`), lighter while the pointer is over what scrolls, lighter again over the thumb, and most while dragged.
 The diffs keep their renderer's own, whose layout counts on their size, in the same shades; Firefox shows only the thumb's colour.
+A Terminal View has the scrollbar of xterm.js, as wide as the others (`--scrollbar-size`), which xterm.js 6 takes from its overview ruler, whose line is hidden.
+It shows only while the pointer is over the Terminal or it scrolls, so its thumb at rest is as the others are while the pointer is over what scrolls; its thumb is in the text colour of the Terminal, which stands out from its background, seen through by the same shares (`--scrollbar-share-*`).
 
 ## The title bar
 

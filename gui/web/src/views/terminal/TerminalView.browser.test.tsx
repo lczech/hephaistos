@@ -149,3 +149,54 @@ describe("the note of a Terminal View", () => {
     );
   });
 });
+
+describe("the scrollbar of a Terminal View", () => {
+  it("is as those of the other Views, the ruler drawing nothing, and drags", async () => {
+    const view = await renderTerminalRight();
+    const socket = FakeStreamSocket.opened.at(-1) as FakeStreamSocket;
+    act(() => socket.open());
+    const lines = Array.from({ length: 300 }, (_, i) => `line ${i}\r\n`).join("");
+    act(() => socket.screen({ columns: 80, rows: 24, history: 500 }, lines));
+    const bar = view.querySelector<HTMLElement>(".xterm-scrollable-element > .scrollbar.vertical");
+    const slider = bar?.querySelector<HTMLElement>(".slider");
+    if (!bar || !slider) throw new Error("xterm.js drew no scrollbar");
+    // At the end of what it keeps, the thumb at the bottom of a track much higher than it.
+    await waitFor(() => expect(slider.offsetTop).toBeGreaterThan(bar.clientHeight / 2));
+    const size = getComputedStyle(document.documentElement).getPropertyValue("--scrollbar-size");
+    expect(`${bar.getBoundingClientRect().width}px`).toBe(size.trim());
+    expect(`${slider.getBoundingClientRect().width}px`).toBe(size.trim());
+    // At rest, in the text colour of the Terminal as the other Views' thumbs are while the
+    // pointer is over what scrolls (`--fill-scrollbar-over`).
+    const page = getComputedStyle(document.documentElement);
+    const share = Number.parseFloat(page.getPropertyValue("--scrollbar-share-over")) / 100;
+    const [red, green, blue] = (
+      page
+        .getPropertyValue("--text")
+        .trim()
+        .match(/[0-9a-f]{2}/gi) ?? []
+    ).map((pair) => Number.parseInt(pair, 16));
+    const alpha = Math.round(share * 255) / 255;
+    const shown =
+      getComputedStyle(slider)
+        .backgroundColor.match(/[\d.]+/g)
+        ?.map(Number) ?? [];
+    expect(shown.slice(0, 3)).toEqual([red, green, blue]);
+    expect(shown[3]).toBeCloseTo(alpha, 2);
+
+    // The overview ruler, there only for that width, draws nothing, not even its line.
+    const ruler = view.querySelector<HTMLCanvasElement>("canvas.xterm-decoration-overview-ruler");
+    if (!ruler) throw new Error("xterm.js drew no overview ruler");
+    expect(getComputedStyle(ruler).pointerEvents).toBe("none");
+    const pixels = ruler.getContext("2d")?.getImageData(0, 0, ruler.width, ruler.height).data ?? [];
+    expect(pixels.length).toBeGreaterThan(0);
+    expect(pixels.some((value, index) => index % 4 === 3 && value > 0)).toBe(false);
+
+    // Shown while the pointer is over the Terminal, the thumb dragged to the top scrolls there.
+    await userEvent.hover(view.querySelector("[class*=terminal]") as Element);
+    await userEvent.dragAndDrop(slider, bar, {
+      sourcePosition: { x: slider.clientWidth / 2, y: slider.clientHeight / 2 },
+      targetPosition: { x: bar.clientWidth / 2, y: 1 },
+    });
+    await waitFor(() => expect(slider.offsetTop).toBe(0));
+  });
+});

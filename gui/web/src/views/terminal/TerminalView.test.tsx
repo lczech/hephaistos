@@ -14,6 +14,7 @@ import {
   droppedPaths,
   quoted,
   scrollbackFor,
+  seenThrough,
   TerminalView,
   UnshownTerminalView,
 } from "./TerminalView";
@@ -1567,5 +1568,22 @@ describe("the rows above the screen", () => {
     expect(scrollbackFor(500)).toBe(550);
     expect(scrollbackFor(0)).toBe(0);
     expect(scrollbackFor(10_000)).toBe(11_000);
+  });
+});
+
+describe("a colour seen through, for the thumb of the scrollbar", () => {
+  it("is its colour with the share as alpha, as xterm.js takes it", () => {
+    expect(seenThrough("#3B3B3B", "25%")).toBe("#3b3b3b40");
+    expect(seenThrough("#ffffff", "0%")).toBe("#ffffff00");
+    expect(seenThrough("#ffffff", "100%")).toBe("#ffffffff");
+    expect(seenThrough("#000000", "15%")).toBe("#00000026");
+  });
+
+  it("is none for another colour or share, xterm.js keeping its own", () => {
+    expect(seenThrough("white", "25%")).toBeUndefined();
+    expect(seenThrough("#fff", "25%")).toBeUndefined();
+    expect(seenThrough("#ffffff", "")).toBeUndefined();
+    expect(seenThrough("#ffffff", "0.25")).toBeUndefined();
+    expect(seenThrough("#ffffff", "150%")).toBeUndefined();
   });
 });
