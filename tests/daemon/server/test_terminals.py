@@ -480,11 +480,15 @@ def test_a_stream_shows_the_terminal_whose_id_a_session_by_hand_copied(
     assert keeper.session("a-copy").terminal_id not in (None, uuid.UUID(terminal["id"]))
 
 
-@pytest.mark.parametrize(
-    "spelling",
-    [str.upper, lambda text: uuid.UUID(text).hex, lambda text: f"{{{text}}}"],
-    ids=["upper", "hex", "braced"],
-)
+# Other spellings of an ID that `uuid.UUID` reads too.
+SPELLINGS: list[Callable[[str], str]] = [
+    str.upper,
+    lambda text: uuid.UUID(text).hex,
+    lambda text: f"{{{text}}}",
+]
+
+
+@pytest.mark.parametrize("spelling", SPELLINGS, ids=["upper", "hex", "braced"])
 def test_a_stream_shows_no_session_whose_id_is_spelled_otherwise(
     client: TestClient,
     paths: Paths,

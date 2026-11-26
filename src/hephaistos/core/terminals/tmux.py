@@ -264,7 +264,24 @@ def tmux_path(text: str) -> Path:
     if "\\" not in text:
         return printed
     decoded = Path(os.fsdecode(_ESCAPE.sub(_unescaped, os.fsencode(text))))
-    return decoded if decoded != printed and decoded.exists() and not printed.exists() else printed
+    return decoded if decoded != printed and _exists(decoded) and not _exists(printed) else printed
+
+
+# What `Path.exists` of Python 3.12 counts as missing; that of 3.14 counts every OSError so.
+_MISSING = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOOP})
+
+
+def _exists(path: Path) -> bool:
+    """Whether something is at `path`; raises OSError where that cannot be told, as stat does."""
+    try:
+        path.stat()
+    except OSError as error:
+        if error.errno not in _MISSING:
+            raise
+        return False
+    except ValueError:  # e.g. a null byte, as an escape `\000` gives
+        return False
+    return True
 
 
 def scope_of(pid: int | None) -> str | None:

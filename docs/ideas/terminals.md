@@ -32,7 +32,7 @@ The user wants these (2026-11-05):
   At least the last screen of an ended Terminal, which no longer changes, saved once as it ends: now a reboot loses it, and its row only says how it ended (2026-11-13).
 - `alert-bell` and `monitor-silence` as hints for attention, with [Agents](agents.md).
 - Shell integration (OSC 133) for the commands run inside shells.
-- Live status of Terminals from tmux itself (prototyped 2026-11-25, `.agents/scratch/terminal-view/live-status/REPORT.md` of the terminals worktree), for when many Terminals or a delay of seconds matter; until then a Terminals-only observation every few seconds while a GUI is connected.
+- Live status of Terminals from tmux itself (prototyped 2026-11-25), for when many Terminals or a delay of seconds matter; until then a Terminals-only observation every few seconds while a GUI is connected.
   A control client the Daemon runs, subscribed (`refresh-client -B`, tmux 3.2+) to one format looping over all sessions and panes, hears a program start or end within 1 s, at 0.2 % of a core for 30 sessions.
   tmux lets a client exist only attached to a session, and one attached to a Terminal would count as a viewer of it (its size, last active), so it needs a session of its own, which the Keeper skips.
   The same client would give more, as one step ("tmux events"), the extra session costing the same for all (2026-11-25):
@@ -59,9 +59,10 @@ Costs: one more binary on every Machine, clusters included; a young API; the tmu
 
 Accepted by the user (2026-11-26), with the fix in mind:
 
-- A stale observation can write back a Terminal closed or killed meanwhile: one that listed tmux before the close and writes after it, seen 1 to 4.5 s later with about 24 requests at once, stores it as open again, shown so until the next observation finds it gone; if its tmux server ended meanwhile, it stays lost until removed (`update` in `core/state/terminals.py`; evidence and a sketch of the fix in `.agents/scratch/terminal-view/night/stale/`).
+- A stale observation can write back a Terminal closed or killed meanwhile: one that listed tmux before the close and writes after it, seen 1 to 4.5 s later with about 24 requests at once, stores it as open again, shown so until the next observation finds it gone; if its tmux server ended meanwhile, it stays lost until removed (`update` in `core/state/terminals.py`).
 - A close during a restore, with an observation between the two, leaves the new shell running, listed as open: the observation adds its row back from the session the restore made, which carries the ID (`_restore` in `core/terminals/actions.py`).
 - Both would be prevented by a record of the IDs of closed Terminals, which observations and restores check, e.g. a marker of the last one deleted in `meta`, and sessions without a row skipped in `update`.
-- A second crash of tmux before 3.7, with many clients attaching and detaching at once: with four workers, tmux 3.2a to 3.6b died after 9 to 16 cycles whatever ended the client, SIGKILL included, while 3.7c ran on for 3490 (`.agents/scratch/terminal-view/night/verify/REPORT.md`).
+- A second crash of tmux before 3.7, with many clients attaching and detaching at once: with four workers, tmux 3.2a to 3.6b died after 9 to 16 cycles whatever ended the client, SIGKILL included, while 3.7c ran on for 3490.
   The cause is plausible, not proven: notifications to a client in control mode not yet set up, as one attaches while another detaches, which tmux 3.7 fixed ([tmux 4980](https://github.com/tmux/tmux/issues/4980)).
   The likely answer is to recommend tmux 3.7 or later, e.g. in `hephaistos status`.
+  On CI, 2026-11-26, `test_a_stream_says_when_the_program_ends_and_when_the_terminal_closes` once saw the tmux 3.2a server end as its program ended ("1 terminal lost"), not reproduced locally in 9 runs nor with the tests in the same order: maybe the same crash, unproven.

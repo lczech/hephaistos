@@ -319,12 +319,18 @@ def test_a_daemon_started_in_a_terminal_is_left_of_none(
     spawned: Spawn,
 ) -> None:
     """Its Watcher, a process of its own, started where `HEPHAISTOS_TERMINAL` names a Terminal,
-    as the Daemon was, counts neither itself nor the Daemon, which its status file names."""
+    as the Daemon was, counts neither itself nor the Daemon, which its status file names, nor
+    what the Daemon started.
+
+    This process runs the Worker, as the Daemon does, so the status file names it.
+    Its children carry the variable, e.g. the resource tracker of `multiprocessing`; `sleep` stands
+    for another that the Daemon started, e.g. a tmux client.
+    """
     api = actions.create(paths, repo, name="api", keeper=keeper)
     actions.create(paths, repo, name="web", keeper=keeper)  # so that its server runs on
     named = {**os.environ, TERMINAL_VARIABLE: str(api.id)}
-    daemon = spawned(["sleep", "60"], env=named)  # stands in for the Daemon
-    status.write(paths.state_dir, Status(daemon.pid, "0.1.0", datetime.now(UTC)))
+    spawned(["sleep", "60"], env=named)
+    status.write(paths.state_dir, Status(os.getpid(), "0.1.0", datetime.now(UTC)))
     monkeypatch.setenv(TERMINAL_VARIABLE, str(api.id))
     subprocess.run([keeper.binary, "-L", keeper.socket, "kill-session", "-t", "api"], check=True)
 

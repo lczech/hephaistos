@@ -457,7 +457,7 @@ def test_the_look_and_keys_of_tmux_stay(keeper: TmuxKeeper, tmp_path: Path) -> N
 
 def prefix_bindings(keeper: TmuxKeeper) -> dict[str, str]:
     """The commands of the prefix table by key, the key as our config writes it."""
-    bound = {}
+    bound: dict[str, str] = {}
     for line in tmux(keeper, "list-keys", "-T", "prefix").splitlines():
         _, _, _, key, command = line.split(maxsplit=4)
         bound[key.removeprefix("\\")] = command

@@ -18,7 +18,7 @@ A separate live Worktree on master as the source of the installed tool, so that 
 ## Native ways
 
 Found 2026-11-24 by an audit on the terminal-view branch: mechanisms of our own where a library has its own way.
-Each is checked against the source again before its change, as the files may have moved; the audit is in `.agents/scratch/terminal-view/native-audit.md` of the terminals worktree.
+Each is checked against the source again before its change, as the files may have moved.
 
 - TanStack Query: most query functions ignore the `signal` they get, the page loop of `useDiffs` in `gui/web/src/api/queries.ts` too; passing it to `api.GET` cancels what is no longer wanted.
 - systemd: the unit (`daemon/unit.py`), `cli/browse.py` and the Desktop (`gui/desktop/src/connecting.ts`) poll until the Daemon or the Server answers; `Type=notify` with `READY=1` once the Server listens would tell them, on the systemd path only.
