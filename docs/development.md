@@ -167,6 +167,7 @@ They miss what a subprocess does but by its environment, writes through a file d
 A process started with an environment of its own escapes them: build that environment on `os.environ`.
 Tests marked `tmux` run real tmux, each on a socket of its own, its server ended afterwards; `scripts/test_tmux_versions.sh` runs them with every tmux minor version since 3.2a, installed from conda-forge by micromamba.
 tmux needs its socket, which the Claude Code sandbox blocks: run them outside it.
+`scripts/tmux_control_race.py` checks whether a tmux server survives clients in control mode that end while it writes to them, for each new release of tmux: the crashes it shows are why a stream ends its client by `detach-client`, and why tmux 3.7 or later is better.
 Hypothesis generates names, paths, arguments and values, and checks that they reach tmux and the program intact and come back so, with each tmux version.
 Tests marked `stress` race processes against each other, e.g. a soak test creating, renaming and killing Terminals at random while another process observes; races show under load, so `scripts/test_under_load.sh` runs them in a loop while the whole suite runs beside them, and CI does so on every push.
 Where the systemd user manager answers, a few of them also check the scopes of the Terminals; elsewhere those skip.

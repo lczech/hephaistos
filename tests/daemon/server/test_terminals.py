@@ -17,6 +17,8 @@ from typing import Any, cast, override
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
+from hypothesis import given
+from hypothesis import strategies as st
 from starlette.testclient import WebSocketTestSession
 from starlette.websockets import WebSocket, WebSocketDisconnect
 from websockets.client import ClientProtocol
@@ -1169,6 +1171,45 @@ def test_a_screen_is_asked_for_once_the_client_caught_up_after_a_drop() -> None:
     assert (stream.repaints, flow.pending) == (1, 0)
     flow.dropped()  # caught up already
     assert stream.repaints == 2
+
+
+#: Steps of a flow, at the bounds of HIGH and LOW.
+FLOW_STEPS = st.one_of(
+    st.tuples(
+        st.just("sent"),
+        st.sampled_from([0, 1, streams.LOW, streams.LOW + 1, streams.HIGH, streams.HIGH + 1]),
+    ),
+    st.tuples(
+        st.just("ack"), st.sampled_from([0, 1, streams.LOW, streams.HIGH, 10 * streams.HIGH])
+    ),
+    st.just(("dropped", 0)),
+)
+
+
+@given(st.lists(FLOW_STEPS, max_size=60))
+def test_a_flow_counts_what_is_pending_and_asks_a_screen_once_caught_up(
+    steps: list[tuple[str, int]],
+) -> None:
+    """As a model: room goes past HIGH and comes back at LOW; a drop asks one Screen, at LOW."""
+    stream = FakeStream()
+    flow = streams.Flow(stream)
+    pending, room, due, repaints = 0, True, False, 0
+    for step, count in steps:
+        if step == "sent":
+            flow.sent(count)
+            pending += count
+            room &= pending <= streams.HIGH
+        elif step == "ack":
+            flow.acknowledged(count)
+            pending = max(0, pending - count)
+            room |= pending <= streams.LOW
+        else:
+            flow.dropped()
+            due = True
+        if due and pending <= streams.LOW:
+            due, repaints = False, repaints + 1
+        assert (flow.pending, stream.repaints) == (pending, repaints)
+        assert flow._room.is_set() == room  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
 
 
 class AckingSocket(FakeSocket):

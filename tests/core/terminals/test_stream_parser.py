@@ -104,6 +104,60 @@ def test_chunks_parse_as_the_whole(cuts: list[int]) -> None:
     assert parsed == Parser().feed(STREAM)
 
 
+#: A line of a reply: any bytes but the newline.
+LINE = st.binary(max_size=40).filter(lambda line: b"\n" not in line)
+OUTPUT_STARTS = {"output": b"%%output %s ", "extended": b"%%extended-output %s 12 : "}
+NOTICES = [b"%window-add @1", b"%session-changed $1 x", b"%exit", b"%layout-change @1 x"]
+Parsed = Reply | PaneOutput | Notice
+
+
+@st.composite
+def transcripts(draw: st.DrawFn) -> tuple[bytes, list[Parsed]]:
+    """What control mode writes, of replies (ours and those of tmux), output and notices, with
+    what the parser gives of it."""
+    lines: list[bytes] = []
+    made: list[Parsed] = []
+    for number in range(draw(st.integers(0, 12))):
+        kind = draw(st.sampled_from(["ours", "of tmux", "output", "extended", "notice"]))
+        if kind in ("ours", "of tmux"):
+            stamp = b"1795653521 %d" % number
+            flag = b" 1" if kind == "ours" else b" 0"
+            body = [
+                line
+                for line in draw(st.lists(LINE, max_size=4))
+                if not line.startswith((b"%end " + stamp, b"%error " + stamp))
+            ]
+            if draw(st.booleans()):  # the end of another block, as a capture of a screen holds
+                body.append(b"%%end 1795653521 %d 1" % (number + 1000))
+            end = b"%end " if draw(st.booleans()) else b"%error "
+            lines += [b"%begin " + stamp + flag, *body, end + stamp + flag]
+            if kind == "ours":
+                made.append(Reply(ok=end == b"%end ", lines=body))
+        elif kind in ("output", "extended"):
+            raw = draw(st.binary(max_size=60))
+            pane = b"%%%d" % draw(st.integers(0, 9))
+            lines.append(OUTPUT_STARTS[kind] % pane + escaped(raw))
+            made.append(PaneOutput(pane, raw))
+        else:
+            notice = draw(st.sampled_from(NOTICES))
+            lines.append(notice)
+            made.append(Notice(notice))
+    return b"".join(line + b"\n" for line in lines), made
+
+
+@settings(deadline=None)  # the escaping here is slow, more so beside the tests with tmux
+@given(transcripts(), st.lists(st.integers(0, 10_000), max_size=10))
+def test_transcripts_cut_anywhere_parse_as_made(
+    transcript: tuple[bytes, list[Parsed]], cuts: list[int]
+) -> None:
+    """Also cut into empty chunks, or through a line, an escape or a UTF-8 character."""
+    data, made = transcript
+    parser = Parser()
+    bounds = [0, *sorted(min(cut, len(data)) for cut in cuts), len(data)]
+    parsed = [item for a, b in itertools.pairwise(bounds) for item in parser.feed(data[a:b])]
+    assert parsed == made
+
+
 def test_layout_size_of_a_pane() -> None:
     assert layout_size(b"a87d,100x30,0,0,0", b"%0") == (100, 30)
     split = b"b25f,80x24,0,0{40x24,0,0,1,39x24,41,0[39x12,41,0,2,39x11,41,13,3]}"
@@ -471,3 +525,58 @@ def test_a_backlog_ended_dropping_gives_nothing_more() -> None:
     backlog.end(dropping=True)
     backlog.put(Output(b"2"))
     assert taken(backlog) == []
+
+
+ENDED = Ended(Ending(status=0, signal=None, at=datetime(2026, 1, 1, tzinfo=UTC)))
+#: What a backlog is asked to do: put an event, resume, end (dropping or not), or give one.
+BACKLOG_STEPS = st.one_of(
+    st.integers(0, 2 * 1024 * 1024).map(lambda size: ("put", Output(b"o" * size))),
+    st.integers(0, 1024 * 1024).map(lambda size: ("put", Screen(b"s" * size, 80, 24, history=0))),
+    st.just(("put", Resized(80, 24))),
+    st.just(("put", ENDED)),
+    st.just(("resume", None)),
+    st.just(("end", False)),
+    st.just(("end", True)),
+    st.just(("take", None)),
+)
+
+
+def held(backlog: Backlog) -> list[Event]:
+    """The events `backlog` holds, not taken."""
+    return list(backlog._events)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+
+@given(st.lists(BACKLOG_STEPS, max_size=40), st.sampled_from([0, 1, 1 << 20]))
+def test_a_backlog_keeps_its_limit_and_its_end_whatever_it_is_asked(
+    steps: list[tuple[str, Event | bool | None]], least: int
+) -> None:
+    """It counts the output it holds, within its limit; holds at most one Dropped, and a Screen
+    only first; and loses no Ended put until taken or ended dropping."""
+
+    async def scenario() -> None:
+        backlog = Backlog(least)
+        ended = ending_held = False
+        for step, argument in steps:
+            if step == "put":
+                assert isinstance(argument, Event)
+                backlog.put(argument)
+                ending_held |= isinstance(argument, Ended) and not ended
+            elif step == "resume":
+                backlog.resume()
+            elif step == "end":
+                backlog.end(dropping=bool(argument))
+                ending_held &= not argument
+                ended = True
+            elif held(backlog) or ended:  # else take would wait
+                ending_held &= not isinstance(await backlog.take(), Ended)
+            events = held(backlog)
+            output = sum(len(event.data) for event in events if isinstance(event, Output))
+            assert backlog._bytes == output <= backlog.limit  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            assert sum(isinstance(event, Dropped) for event in events) <= 1
+            assert not ending_held or any(isinstance(event, Ended) for event in events)
+            assert [i for i, event in enumerate(events) if isinstance(event, Screen)] in ([], [0])
+        backlog.end()
+        left = held(backlog)
+        assert await until_end(backlog) == left  # then None, as ended
+
+    asyncio.run(scenario())

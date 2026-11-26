@@ -64,5 +64,6 @@ Accepted by the user (2026-11-26), with the fix in mind:
 - Both would be prevented by a record of the IDs of closed Terminals, which observations and restores check, e.g. a marker of the last one deleted in `meta`, and sessions without a row skipped in `update`.
 - A second crash of tmux before 3.7, with many clients attaching and detaching at once: with four workers, tmux 3.2a to 3.6b died after 9 to 16 cycles whatever ended the client, SIGKILL included, while 3.7c ran on for 3490.
   The cause is plausible, not proven: notifications to a client in control mode not yet set up, as one attaches while another detaches, which tmux 3.7 fixed ([tmux 4980](https://github.com/tmux/tmux/issues/4980)).
+  `scripts/tmux_control_race.py --tmux <tmux> --ending sigkill` shows it, with four workers by default.
   The likely answer is to recommend tmux 3.7 or later, e.g. in `hephaistos status`.
   On CI, 2026-11-26, `test_a_stream_says_when_the_program_ends_and_when_the_terminal_closes` once saw the tmux 3.2a server end as its program ended ("1 terminal lost"), not reproduced locally in 9 runs nor with the tests in the same order: maybe the same crash, unproven.
