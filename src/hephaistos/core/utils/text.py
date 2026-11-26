@@ -29,7 +29,10 @@ def escaped(text: str) -> str:
 
 
 def program_text(program: str) -> str:
-    """A program as messages name it: in single quotes, escaped, `'vim'`."""
+    """A program as messages name it: in single quotes, escaped, `'vim'`.
+
+    A program named in what users read goes in single quotes, through this helper.
+    """
     return f"'{escaped(program)}'"
 
 
