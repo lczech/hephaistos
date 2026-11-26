@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from hypothesis import HealthCheck, example, given, settings
+from hypothesis import HealthCheck, assume, example, given, settings
 from hypothesis import strategies as st
 
 from hephaistos.core.terminals import tmux_stream
@@ -184,22 +184,35 @@ SAVED = "#{?alternate_on,saved=#{alternate_saved_x}/#{alternate_saved_y},}"
 def shown(keeper: TmuxKeeper, target: str) -> tuple[Cells, str]:
     """The cells of a pane, its history too, and its cursor and modes."""
     screen = tmux(keeper, "capture-pane", "-p", "-e", "-N", "-S", "-", "-t", target)
-    state = tmux(keeper, "display-message", "-p", "-t", target, f"{STATE} {SAVED}")
+    state = shown_state(keeper, target)
     shown_cells = cells(screen)
     if "saved=" in state:  # the main screen under the alternate one too
         saved = tmux(keeper, "capture-pane", "-p", "-e", "-N", "-a", "-q", "-t", target)
         shown_cells += [[("saved under it:", ())], *cells(saved)]
-    return shown_cells, state.strip()
+    return shown_cells, state
 
 
-def assert_same(
-    keeper: TmuxKeeper, replay: str, pane: str, uncoloured: int = 2, oldest: int = 0
+def shown_state(keeper: TmuxKeeper, target: str) -> str:
+    """The cursor and modes of a pane (`STATE`), and the cursor saved under the alternate screen."""
+    return tmux(keeper, "display-message", "-p", "-t", target, f"{STATE} {SAVED}").strip()
+
+
+def assert_same(  # noqa: PLR0913 - the panes, then what may differ
+    keeper: TmuxKeeper,
+    replay: str,
+    pane: str,
+    uncoloured: int = 2,
+    oldest: int = 0,
+    *,
+    outside: bool = False,
 ) -> None:
     """Fails naming the first row where the screens of two panes differ, history included, but
     for the `oldest` rows of the history, and with tmux 3.2a rows without text.
 
     But for the colours the program set just before the capture, which `Screen` loses: on at
     most `uncoloured` rows, the text written after the capture in them may show without them.
+    And for a cursor `outside` the scroll region at the capture, with origin mode, which the
+    Screen places in the region (`in_region`).
     """
     (got, got_state), (want, want_state) = shown(keeper, replay), shown(keeper, pane)
     keeper.check()
@@ -226,7 +239,18 @@ def assert_same(
             ]
             around = [capture.split("\n")[max(0, row - 2) : row + 1] for capture in captures]
             pytest.fail(f"row {row} differs:\n replayed {around[0]!r}\n pane     {around[1]!r}")
-    assert got_state == want_state
+    assert got_state == (in_region(want_state) if outside else want_state)
+
+
+def in_region(state: str) -> str:
+    """`state` of a pane with the cursor where origin mode keeps it, in the scroll region, as the
+    Screen places one tmux has outside it (see `Screen`)."""
+    values = dict(re.findall(r"(\w+)=(\S*)", state))
+    if values["origin_flag"] != "1":
+        return state
+    upper, lower = int(values["scroll_region_upper"]), int(values["scroll_region_lower"])
+    row = min(max(int(values["cursor_y"]), upper), lower)
+    return re.sub(r"\bcursor_y=\d+", f"cursor_y={row}", state)
 
 
 def oldest(keeper: TmuxKeeper, pane: str) -> int:
@@ -237,7 +261,9 @@ def oldest(keeper: TmuxKeeper, pane: str) -> int:
     return limit // 10 + 200 if size + SIZE[1] >= limit * 9 // 10 else 0
 
 
-def assert_same_narrower(keeper: TmuxKeeper, replay: str, pane: str, uncoloured: int = 2) -> None:
+def assert_same_narrower(
+    keeper: TmuxKeeper, replay: str, pane: str, uncoloured: int = 2, *, outside: bool = False
+) -> None:
     """As `assert_same`, once both are narrower: rows wrapped by the program join again and
     wrap anew, those it broke stay broken.
 
@@ -251,7 +277,7 @@ def assert_same_narrower(keeper: TmuxKeeper, replay: str, pane: str, uncoloured:
         return
     for target in (replay, pane):
         tmux(keeper, "resize-window", "-t", target, "-x", "50", "-y", str(SIZE[1]))
-    assert_same(keeper, replay, pane, uncoloured)
+    assert_same(keeper, replay, pane, uncoloured, outside=outside)
 
 
 def replayed(keeper: TmuxKeeper, tmp_path: Path, data: bytes, size: tuple[int, int]) -> str:
@@ -393,21 +419,24 @@ WRITERS = {
 }
 
 
-def attached_midway(keeper: TmuxKeeper, session: Session, stop: Path) -> tuple[Screen, bytes]:
+def attached_midway(keeper: TmuxKeeper, session: Session, stop: Path) -> tuple[Screen, str, bytes]:
     """The first screen of a stream attached to the program of `session`, which writes until
-    `stop` appears, then `done` as its title; and the output after it, up to that title."""
+    `stop` appears, then `done` as its title; the state of the pane then (`STATE`); and the
+    output after it, up to that title."""
 
-    async def scenario() -> list[Event]:
+    async def scenario() -> tuple[str, list[Event]]:
         await asyncio.sleep(0.3)
         async with keeper.stream(session, SIZE) as stream:
+            state = await asyncio.to_thread(shown_state, keeper, session.key)
             await asyncio.to_thread(stop.touch)
-            return await collect(stream, lambda found: b"\x1b]0;done\x07" in output(found))
+            found = await collect(stream, lambda found: b"\x1b]0;done\x07" in output(found))
+            return state, found
 
-    events = run(scenario())
+    state, events = run(scenario())
     first = events[0]
     assert isinstance(first, Screen)
     assert (first.columns, first.rows) == SIZE
-    return first, output(events)
+    return first, state, output(events)
 
 
 #: Writers whose screens a terminal cannot be given so that it wraps them again as tmux does: a
@@ -426,7 +455,7 @@ def test_the_first_screen_and_the_output_after_it_show_the_pane(
     stop = tmp_path / "stop"
     command = [*program(tmp_path / "writer.py", WRITERS[kind]), str(stop)]
     session = new(keeper, tmp_path, command)
-    first, after = attached_midway(keeper, session, stop)
+    first, _, after = attached_midway(keeper, session, stop)
     target = replayed(keeper, tmp_path, first.data + after, SIZE)
     assert_same(keeper, target, session.key, oldest=oldest(keeper, session.key))
     if kind not in UNREFLOWED:
@@ -501,6 +530,11 @@ AFTER_NOT = frozenset((b"\x1b[2J", b"\t", b"\x1b8"))
     after=b"\x1b[1K\x1b[12;25H\x1b(B\x1b[18E\x1b[19F",
 )
 @example(before=b"y" * SIZE[0] + b"\x1b[?1049hALT", after=b"")  # waiting to wrap, alternate
+@example(  # origin mode on as the scroll region is set, which tmux puts the cursor above
+    before=b"\x1b[4L\r\n\x1b[11A\x1b[10L\r\n\x1b[?6h\x1b[4Mword\x1b[4@\r\n\r\n\x1b[28E\x1b[4S"
+    b"\r\n\x1b[15C\x1b[28A\r\n\r\n" + b"word" * 13 + b"\x1b[15;24r",
+    after=b"",
+)
 @given(
     before=st.lists(PIECES, max_size=60).map(b"".join),
     after=st.lists(PIECES.filter(lambda piece: piece not in AFTER_NOT), max_size=30).map(b"".join),
@@ -517,11 +551,15 @@ def test_any_output_shows_the_same_after_the_first_screen(
     second.write_bytes(b"\x1b[0m\x1b(B\x0f" + after)
     command = [*program(tmp_path / "written.py", WRITTEN), *map(str, (stop, first, second))]
     session = new(keeper, tmp_path, command, name)
-    first, later = attached_midway(keeper, session, stop)
+    first, state, later = attached_midway(keeper, session, stop)
+    # Origin mode would keep the cursor in the scroll region, where the Screen places it: what
+    # the program writes next, at the cursor, would show elsewhere.
+    outside = in_region(state) != state
+    assume(not (outside and after))
     target = replayed(keeper, tmp_path, first.data + later, SIZE)
     try:
-        assert_same(keeper, target, session.key, uncoloured=0)
-        assert_same_narrower(keeper, target, f"{session.key}:", uncoloured=0)
+        assert_same(keeper, target, session.key, uncoloured=0, outside=outside)
+        assert_same_narrower(keeper, target, f"{session.key}:", uncoloured=0, outside=outside)
     finally:  # the next example starts afresh
         for pane in (target, session.key):
             tmux(keeper, "kill-session", "-t", pane)
@@ -538,6 +576,32 @@ def first_screen(keeper: TmuxKeeper, session: Session) -> Screen:
         raise AssertionError
 
     return run(scenario())
+
+
+def test_the_first_screen_keeps_the_cursor_in_the_scroll_region(
+    keeper: TmuxKeeper, tmp_path: Path
+) -> None:
+    """With origin mode, where it keeps the cursor: tmux puts it at the top of the screen as a
+    scroll region is set, above the region, which a terminal shows at the top of the region."""
+    command = program(tmp_path / "origin.py", f"""
+        import os, time
+        while os.get_terminal_size(1).lines != {SIZE[1]}:  # set, as the region counts from it
+            time.sleep(0.01)
+        os.write(1, b"\\x1b[?6h\\x1b[15;{SIZE[1]}rready")
+        time.sleep(600)
+    """)  # fmt: skip
+    session = new(keeper, tmp_path, command)
+    # tmux 3.2a starts a detached session at its default size, whatever -x and -y say.
+    tmux(keeper, "resize-window", "-t", f"{session.key}:", "-x", str(SIZE[0]), "-y", str(SIZE[1]))
+    eventually(lambda: "ready" in tmux(keeper, "capture-pane", "-p", "-t", session.key))
+    target = replayed(keeper, tmp_path, first_screen(keeper, session).data, SIZE)
+    cursor = "#{cursor_x} #{cursor_y} #{scroll_region_upper} #{origin_flag}"
+    assert tmux(keeper, "display-message", "-p", "-t", session.key, cursor).split() == [
+        "5", "0", "14", "1",
+    ]  # fmt: skip
+    assert tmux(keeper, "display-message", "-p", "-t", target, cursor).split() == [
+        "5", "14", "14", "1",
+    ]  # fmt: skip
 
 
 def test_the_first_screen_holds_the_history(keeper: TmuxKeeper, tmp_path: Path) -> None:

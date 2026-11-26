@@ -177,7 +177,8 @@ A cursor past the last cell, waiting to wrap, is so again by its row written onc
 tmux answers each command of a line in a block of its own; the output before the last of those blocks is in the capture, that after it is not, so the stream cuts there, by the position in what it reads.
 The colours the program set last, at the cursor, are not in it, as tmux gives no format for them: the text the program writes next in them shows without them, mostly a line, until it sets colours again.
 Nor are, for the same reason, line drawing left on, the cursor a program saved (`ESC 7`, but for the one the alternate screen saves), tab stops it set, modes such as focus events, and before tmux 3.8 bracketed paste and the shape of the cursor: programs mostly set them again before they use them, e.g. a shell at each prompt.
-A link that goes on into the next row keeps its link only in its first, as tmux writes it once; a cursor that origin mode would keep in the scroll region but that was restored outside it (`ESC 8`) is placed at its top.
+A link that goes on into the next row keeps its link only in its first, as tmux writes it once.
+With origin mode, tmux can have the cursor outside the scroll region: restored there (`ESC 8`), or at the top of the screen, where it puts the cursor as a region is set; the Screen places it at the nearest row of the region, where origin mode keeps it, as in xterm.js, and what the program writes next at the cursor shows there.
 The stream ends a block of reply only with the `%end` or `%error` of the time and number of its `%begin`, as a program can print a line like those, which a capture then holds.
 
 Keys go by `send-keys -H`, at most 256 bytes a command: it passes every byte as it is, with each version and keyboard mode.
