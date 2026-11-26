@@ -137,6 +137,7 @@ A stream of one that closed by itself with programs of it left says it `ended`, 
 `restore` starts a lost Terminal again, as attaching from the CLI does; one open or ended stays as it is, and one closing is refused, as nothing of it is left to show; so is one lost while processes of it are left, with 400 and the message of the CLI ("'make' is still running in terminal api; kill it first, or open a new terminal").
 
 `/api/terminals/{id}/stream` is a WebSocket per Terminal View, which shows the Terminal until either side closes ([streaming](../core/terminals.md#streaming)).
+It streams only the Terminals of its own Machine, and never relays the stream of another: a Terminal of another Machine is to be shown through the Server of that Machine, as live actions on another Machine go to that Machine ([ADR 001](../../decisions/001-data-ownership.md)).
 It is admitted as a live connection is, its first message giving the size of the View besides the token, else it closes with 1008; a renewed token closes it within a second, as it does live connections.
 It receives and checks the token from the start, also while the stream starts, so that a View that leaves, or a renewed token, ends the stream before its first Screen; what the View sends meanwhile, e.g. its colours, is held and passed to the stream once it started, in order; past 64 messages, the Server reads no more until then, so that nothing is dropped.
 A first Screen that does not come within the time the stream gives it closes the connection with 1011 ([streaming](../core/terminals.md#streaming)).

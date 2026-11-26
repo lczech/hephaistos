@@ -67,6 +67,8 @@ A row opens its Terminal View, so it has no chevron, which in lists opens what i
 
 The Terminal View shows a Terminal by its ID (`terminal?id=…`) in xterm.js, from its stream ([Server](../daemon/server.md#terminals)), with WebGL where it can, else the DOM renderer of xterm.js, the widths of Unicode 11, and as many rows above the screen as tmux keeps of the pane, as each Screen says, and a tenth more, as tmux drops a tenth of a full history at once (`scrollbackFor`), set before the Screen is written: xterm.js would else cut it to its own 1000.
 So it connects at once, without waiting for the settings.
+Its address is the ID of its Terminal alone, as for other entities, so that its Machine can come from the State of Terminals once Sync copies it; for now its stream goes to the Server of the page.
+Opened again in the same GUI, it focuses its Panel ([layout](layout.md#opening)); another GUI, e.g. the phone, shows the Terminal by a stream of its own, and so a client of tmux of its own.
 It sends the size of its Panel, and keeps the size of the pane, which the output was written for.
 A Screen resets it, then shows all again.
 tmux answers the queries of programs, so xterm.js answers none (`views/terminal/queries.ts`): device attributes, reports of the cursor, the size, modes and settings, colours asked for, and the clipboard, which is never read.

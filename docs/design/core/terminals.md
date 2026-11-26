@@ -162,6 +162,11 @@ It gives events, as the reader takes them: first a Screen, all the session shows
 It knows nothing of tmux, so that another Keeper gives the same.
 With tmux, each stream is a client in control mode (`tmux -C attach`), a child of the process that opens it (`core/terminals/tmux_stream.py`).
 Control mode passes the bytes a program writes as they are, before tmux parses them, so the terminal emulator keeps its own scrollback.
+Terminal emulators that keep their sessions are built of the same parts: a process holding the pty and a screen to repaint from (Orca: a daemon with a headless xterm.js; VS Code: its pty host), a transport, flow control, and xterm.js; here, tmux holds the pty.
+
+In the prototype (2026-11-20, each tmux from 3.2a to 3.8), a key took 1.5 to 1.6 ms to its echo (median; 2.0 ms at p99) through a client in control mode, a relay on Starlette and uvicorn and a WebSocket, against 0.5 ms with `tmux attach` in a pty: far below a frame of the screen (16 ms).
+Heavy output is bound by tmux, which takes a whole core to parse it for its own screen: `cat` of 32 MiB passed the whole stream at 14 MiB/s with tmux 3.2a, 11 with 3.5a and 23 with 3.8, but at 4 to 6 with 3.4, which is as slow for `tmux attach`.
+The relay took 1 to 3.5 s of CPU for those 32 MiB, unescaping by the C decoder of Python, three times faster than a regular expression.
 
 The Screen comes from one line of commands, so that no output falls between them: the state of the pane (size, cursor and from tmux 3.8 its shape, scroll region, modes such as application keys and the mouse), the rows of the history up to the history limit of the pane (`#{history_limit}`), which the Screen says, so that a terminal emulator keeps as many, and of the screen, each to its last cell (`-N`), the same joined where they wrapped (`-J`), the main screen saved under the alternate one, also joined, with the cursor saved there, and the input tmux holds of a sequence not yet complete.
 It starts with the title a program set last (OSC 0 or 2), which tmux keeps (`#{pane_title}`): a shell sets it as it draws its prompt, so a stream that starts after that would show none until the next prompt; without control characters, which would end its sequence or start another.
@@ -176,6 +181,7 @@ tmux marks line drawing in a capture by shifting to G1, so the Screen makes G1 d
 A cursor past the last cell, waiting to wrap, is so again by its row written once more; with origin mode, its row counts from the scroll region.
 tmux answers each command of a line in a block of its own; the output before the last of those blocks is in the capture, that after it is not, so the stream cuts there, by the position in what it reads.
 The colours the program set last, at the cursor, are not in it, as tmux gives no format for them: the text the program writes next in them shows without them, mostly a line, until it sets colours again.
+Losing them is accepted, as iTerm2 loses them too: keeping them would take a terminal emulator of our own in the Daemon for each Terminal shown, as Orca has.
 Nor are, for the same reason, line drawing left on, the cursor a program saved (`ESC 7`, but for the one the alternate screen saves), tab stops it set, modes such as focus events, and before tmux 3.8 bracketed paste and the shape of the cursor: programs mostly set them again before they use them, e.g. a shell at each prompt.
 A link that goes on into the next row keeps its link only in its first, as tmux writes it once.
 With origin mode, tmux can have the cursor outside the scroll region: restored there (`ESC 8`), or at the top of the screen, where it puts the cursor as a region is set; the Screen places it at the nearest row of the region, where origin mode keeps it, as in xterm.js, and what the program writes next at the cursor shows there.

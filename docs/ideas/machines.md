@@ -35,3 +35,9 @@ Then the Machines View, with Mounts in the details of a Machine and a Filesystem
 - Paths on other Machines as SSH targets (`gaia:~/…`), and short host names.
 - The logs of other Machines as `log?machine=…`.
 - Staleness per View or per row (see [live updates](gui.md#live-updates)).
+
+## Terminals
+
+Terminals on other Machines come with this step (decided with the user, 2026-11-20).
+A Terminal View is addressed by the ID of its Terminal alone, its Machine to come from the State of Terminals that Sync copies, and a Server never relays the stream of another Machine ([server](../design/daemon/server.md#terminals)).
+The stream of a Terminal View goes to the Server of the page for now (`views/terminal/stream.ts`): it is to be handed the Server of the Machine of its Terminal.

@@ -1,6 +1,6 @@
 // tmux answers the queries of programs itself, as their terminal, also while no View is attached;
 // they reach the View too, in the output. A second answer would reach the program as typed input,
-// e.g. junk at a prompt, so xterm.js answers none of them (docs/plans/terminal-view.md).
+// e.g. junk at a prompt, so xterm.js answers none of them (docs/design/gui/views.md#terminal).
 // Window reports (`CSI … t`) need no handler: xterm.js answers them only as its `windowOptions`
 // allow, and by default none.
 

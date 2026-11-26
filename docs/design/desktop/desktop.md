@@ -20,6 +20,7 @@ Its one preload script (`src/preload.cts`) gives the page what the Desktop adds,
 So far it holds `pathForFile`, the path of a file by `webUtils.getPathForFile` of Electron, for files dropped onto a Terminal View ([Terminal](../gui/views.md#terminal)).
 The page stays sandboxed: such a preload runs as one plain script that may require only `electron` ("Process Sandboxing" in the docs of Electron), so it is CommonJS, built to `dist/preload.cjs`, and imports no other file of ours.
 It runs in the main frame of the window only, whose page stays on the Server, or is the waiting page of the Desktop; the window opens no other window and attaches no webview.
+It has no menu (`Menu.setApplicationMenu(null)`), which also drops the accelerators of the default menu of Electron, so its keys are only those that follow (`keyAction`).
 The window keeps one key for each of its commands, the same in every View: reload Ctrl+Shift+R, quit Ctrl+Shift+Q, developer tools Ctrl+Shift+I, full screen F11, zoom Ctrl+= or Ctrl++ (with Shift where + needs it), Ctrl+- and Ctrl+0 (`src/rules.ts`).
 All others reach the page, Ctrl+R, F5 and Ctrl+Q too, e.g. for the reverse search of bash in a Terminal View; elsewhere they do nothing.
 It takes their letters as the page does ([keys](../gui/interaction.md#keys)): the one typed, or, where that is not Latin, the one at the place of the key.
