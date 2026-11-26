@@ -493,6 +493,32 @@ def test_only_a_listing_asks_the_os_what_runs(
     assert (listed.panes, listed.program_pid, listed.in_foreground) == (2, listed.pid, True)
 
 
+@pytest.mark.parametrize("meanwhile", ["closed", "nothing"])
+def test_kill_only_at_its_prompt_looks_again_where_nothing_was_found_running(
+    keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, meanwhile: str
+) -> None:
+    """As its shell ended between tmux listing its pane and ps, e.g. closed by another client:
+    one gone then counts as closed as asked; one still there, as found then."""
+    new(keeper, "api", tmp_path, SHELL="/bin/sh")
+    eventually(lambda: keeper.listing().sessions[0].in_foreground)
+    session = keeper.session("api")
+    groups = processes.foreground_groups
+
+    def missed_once(_: set[int]) -> dict[int, int]:
+        monkeypatch.setattr(processes, "foreground_groups", groups)
+        if meanwhile == "closed":
+            tmux(keeper, "kill-session", "-t", session.key)
+        return {}
+
+    monkeypatch.setattr(processes, "foreground_groups", missed_once)
+    if meanwhile == "closed":
+        with pytest.raises(NoSuchSessionError):
+            keeper.kill(session, only_at_prompt=True)
+    else:
+        keeper.kill(session, only_at_prompt=True)
+    assert keeper.sessions() == []
+
+
 def test_kill_only_at_its_prompt_by_what_runs_right_then(
     keeper: TmuxKeeper, tmp_path: Path
 ) -> None:

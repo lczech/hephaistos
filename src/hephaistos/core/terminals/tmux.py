@@ -340,6 +340,11 @@ def _with_programs(panes: Mapping[str, Sequence[tuple[Session, bool]]]) -> dict[
     return found
 
 
+def _at_prompt(session: Session) -> bool:
+    """Whether a session listed with what runs is at its prompt, as `kill` asks: or ended."""
+    return session.ending is not None or session.in_foreground
+
+
 def socket_name(setting: str, env: Mapping[str, str] = os.environ) -> str:
     """The name of the socket for the setting `terminals.tmux.socket`.
 
@@ -973,19 +978,19 @@ class TmuxKeeper:
         With `only_at_prompt` or `only_detached`, what runs and the clients attached are read from
         a listing right before ending it; a program started or a client attached in between still
         ends with it. tmux counts clients in control mode among those attached
-        (`#{session_attached}`), e.g. the stream of a Terminal View.
+        (`#{session_attached}`), e.g. the stream of a Terminal View. One not at its prompt where
+        nothing was found running is listed once more, as its shell may have ended between tmux
+        listing its pane and ps, e.g. closed by another client: gone then, it ended as asked.
         """
         self.check()
         gone = NoSuchSessionError(f"no terminal named {session.name}")
         if only_at_prompt or only_detached:
-            listing = self._listing(programs=only_at_prompt)
-            listed = [s for s in listing.sessions if s.key == session.key]
-            if not listed:
-                raise gone
-            session = listed[0]
+            session = self._listed_now(session, gone, programs=only_at_prompt)
+            if only_at_prompt and not _at_prompt(session) and not session.running:
+                session = self._listed_now(session, gone, programs=True)
             if only_detached and session.attached > 0:
                 raise AttachedElsewhereError(session.name)
-            if only_at_prompt and session.ending is None and not session.in_foreground:
+            if only_at_prompt and not _at_prompt(session):
                 raise ProgramRunningError(
                     session.name, session.running, session.terminal_id, title=session.title
                 )
@@ -999,6 +1004,13 @@ class TmuxKeeper:
             if not force:  # ended meanwhile
                 raise gone
             # With `force`: gone with its processes, as it should.
+
+    def _listed_now(self, session: Session, gone: NoSuchSessionError, *, programs: bool) -> Session:
+        """`session` as listed now, with what runs in it if `programs`; raises `gone` if gone."""
+        listed = [s for s in self._listing(programs=programs).sessions if s.key == session.key]
+        if not listed:
+            raise gone
+        return listed[0]
 
     def _spared(self) -> set[int]:
         """The processes of no Terminal, nor what they start, besides the one asking: the Daemon.
