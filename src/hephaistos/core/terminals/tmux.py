@@ -73,7 +73,12 @@ HIDDEN = ("TMUX", "TMUX_PANE")
 #: `systemd-run` reaches the manager without that bus. Each Terminal gets the real one again.
 NO_BUS = "unix:path=/nonexistent/hephaistos/bus"
 BUS_VARIABLE = "DBUS_SESSION_BUS_ADDRESS"
-TERMINAL_UNIT = "hephaistos-terminal"  # with systemd, each Terminal runs in `<it>-<ID>.scope`
+#: With systemd, each Terminal runs in `<socket>-terminal-<ID>.scope` (`terminal_unit`): named by
+#: the socket of its Keeper, which is unique to its HEPHAISTOS_HOME (`socket_name`).
+TERMINAL_UNIT = "terminal"
+#: An ID as `str(uuid.UUID)` writes it, in a glob of systemctl (fnmatch(3), systemctl(1)): so that
+#: a glob of the scopes of one socket matches none of another, whose name may begin as the first.
+_ID_GLOB = "-".join("[0-9a-f]" * length for length in (8, 4, 4, 4, 12))
 #: What we start a program with, each running until it executes the program: what tmux gives as
 #: the program of a pane while it starts, and of a dead pane. Not that of the Terminal: the
 #: Keeper gives what the pane started instead, from `STARTED_OPTION`.
@@ -277,10 +282,29 @@ def scope_of(pid: int | None) -> str | None:
     return None
 
 
-def _own_scope(session: Session) -> bool:
-    """Whether the process of a session runs in the scope hephaistos starts its Terminal in."""
-    unit = f"{TERMINAL_UNIT}-{session.terminal_id}.scope"
-    return session.alive and session.terminal_id is not None and scope_of(session.pid) == unit
+def terminal_unit(socket: str, terminal_id: uuid.UUID) -> str:
+    """The scope a Terminal on `socket` runs in with systemd, without `.scope`.
+
+    `hephaistos-terminal-<ID>` for the default socket, of the default home.
+    """
+    return f"{socket}-{TERMINAL_UNIT}-{terminal_id}"
+
+
+def terminal_scopes(socket: str) -> str:
+    """A glob of systemctl that matches the scopes of Terminals on `socket`, and only those.
+
+    What `socket` holds of the glob's own characters (`*`, `?`, `[`) matches only itself, as the
+    setting takes any name.
+    """
+    literal = re.sub(r"[*?[]", r"[\g<0>]", socket)
+    return f"{literal}-{TERMINAL_UNIT}-{_ID_GLOB}.scope"
+
+
+def _own_scope(socket: str, session: Session) -> bool:
+    """Whether the process of a session on `socket` runs in the scope we start its Terminal in."""
+    if not session.alive or session.terminal_id is None:
+        return False
+    return scope_of(session.pid) == f"{terminal_unit(socket, session.terminal_id)}.scope"
 
 
 def daemon_pid(status_file: Path) -> int | None:
@@ -300,7 +324,9 @@ def daemon_pid(status_file: Path) -> int | None:
     return pid if running and isinstance(pid, int) and pid > 0 else None
 
 
-def _with_programs(panes: Mapping[str, Sequence[tuple[Session, bool]]]) -> dict[str, Session]:
+def _with_programs(
+    socket: str, panes: Mapping[str, Sequence[tuple[Session, bool]]]
+) -> dict[str, Session]:
     """The first pane of each session, by key, with what runs in its panes, from one ps for all.
 
     Each pane comes with whether it was started with a command of its own: one split off so runs
@@ -310,7 +336,7 @@ def _with_programs(panes: Mapping[str, Sequence[tuple[Session, bool]]]) -> dict[
     `program_pid` is that of the first pane; `in_foreground` and `running` count every pane, as
     closing ends them all. A dead pane has no group, as its process is gone: tmux before 3.8
     keeps its ID, which another may have by then. `scoped` is that of the first pane, from its
-    cgroup.
+    cgroup, as a scope of a Terminal on `socket`.
     """
     pids = {pane.pid for each in panes.values() for pane, _ in each if pane.alive and pane.pid}
     groups = processes.foreground_groups(pids)
@@ -335,7 +361,7 @@ def _with_programs(panes: Mapping[str, Sequence[tuple[Session, bool]]]) -> dict[
             program_pid=groups.get(first.pid) if first.alive and first.pid else None,
             in_foreground=bool(waiting) and all(waiting),
             running=running,
-            scoped=_own_scope(first),
+            scoped=_own_scope(socket, first),
         )
     return found
 
@@ -759,7 +785,9 @@ class TmuxKeeper:
         if markers - {config_digest(self.config)}:
             self._load_config()
         found = (
-            _with_programs(panes) if programs else {key: each[0][0] for key, each in panes.items()}
+            _with_programs(self.socket, panes)
+            if programs
+            else {key: each[0][0] for key, each in panes.items()}
         )
         sessions = [dataclasses.replace(found[key], panes=len(each)) for key, each in panes.items()]
         # A pane read, of a session with another pane that is not, still lists it.
@@ -835,7 +863,7 @@ class TmuxKeeper:
         Its ID is set by the same command list, so nobody sees it without one, and so is the
         marker of a command, which keeps its pane once ended, also one that ends at once.
 
-        With systemd, its process runs in a scope of its own, `hephaistos-terminal-<id>.scope`;
+        With systemd, its process runs in a scope of its own, `<socket>-terminal-<id>.scope`;
         the server makes none, as it has no session bus (`NO_BUS`), so the Terminal gets the bus
         of its creator, else that of the manager, else none.
         """
@@ -860,7 +888,7 @@ class TmuxKeeper:
         if self.scopes:
             program = self.scopes.command(
                 program,
-                unit=f"{TERMINAL_UNIT}-{terminal_id}",
+                unit=terminal_unit(self.socket, terminal_id),
                 description=f"hephaistos terminal {name}",
             )
         args = [
@@ -1030,7 +1058,7 @@ class TmuxKeeper:
         """
         if not scoped:
             return None
-        unit = f"{TERMINAL_UNIT}-{terminal_id}.scope"
+        unit = f"{terminal_unit(self.socket, terminal_id)}.scope"
         try:
             cgroup = self._scopes_of(terminal_id).cgroup(unit)
         except scopes_module.UnansweredError:
@@ -1118,11 +1146,12 @@ class TmuxKeeper:
     def _stop_empty_scopes(self) -> None:
         """Stops the scopes of Terminals that systemd keeps with no process, see `scopes`.
 
-        E.g. that of one closed as it started, of any HEPHAISTOS_HOME. Called where a Terminal
-        starts or ends, rare enough for the call to systemctl it takes.
+        E.g. that of one closed as it started; only those of its own socket, so of its own
+        HEPHAISTOS_HOME (`terminal_scopes`). Called where a Terminal starts or ends, rare enough
+        for the call to systemctl it takes.
         """
         if self.scopes:
-            self.scopes.stop_empty(f"{TERMINAL_UNIT}-*.scope")
+            self.scopes.stop_empty(terminal_scopes(self.socket))
 
     def _kill_hard(self, session: Session) -> None:
         """SIGKILL for the processes of a session: in its scope, and in the session of its pane.

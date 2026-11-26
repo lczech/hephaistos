@@ -1,4 +1,5 @@
 import dataclasses
+import fnmatch
 import logging
 import os
 import signal
@@ -20,7 +21,7 @@ from hephaistos.core.state import terminals
 from hephaistos.core.state.terminals import NoSuchTerminalError, TerminalState, TerminalStatus
 from hephaistos.core.terminals import actions
 from hephaistos.core.terminals.keeper import KeeperError, LeftoversUnknownError, Session
-from hephaistos.core.terminals.tmux import TERMINAL_UNIT, TmuxKeeper, scope_of
+from hephaistos.core.terminals.tmux import TmuxKeeper, scope_of, terminal_scopes, terminal_unit
 from hephaistos.core.utils import processes, scopes
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import Timestamp, new_id
@@ -1650,7 +1651,8 @@ def test_the_process_asking_is_left_of_no_terminal(
     command = [sys.executable, "-c", LEFTOVERS_OF_ITSELF, str(said), "scoped" if scoped else "-"]
     created = actions.create(set_up, proj, name="asks", command=command, keeper=keeper)
     if scoped:
-        assert scope_of(keeper.session("asks").pid) == f"{TERMINAL_UNIT}-{created.id}.scope"
+        unit = f"{terminal_unit(keeper.socket, created.id)}.scope"
+        assert scope_of(keeper.session("asks").pid) == unit
     assert eventually(said.exists)
     assert said.read_text() == "-"
 
@@ -1670,7 +1672,7 @@ def test_one_started_in_another_scope_from_inside_is_left_of_none(
     eventually(started.exists)
     pid = int(started.read_text())
     reaped.append(pid)
-    found = eventually(lambda: tmux_scope_of(pid))
+    found = eventually(lambda: moved_scope_of(keeper, pid))
     assert found is not None
     assert found.startswith("run-")
     observed = observed_running(set_up, keeper, "out", "sleep")
@@ -1685,7 +1687,7 @@ def test_one_started_in_another_scope_from_inside_is_left_of_none(
     assert alive(pid)
     assert keeper.scopes is not None
     manager = keeper.scopes
-    unit = f"{TERMINAL_UNIT}-{observed.id}.scope"
+    unit = f"{terminal_unit(keeper.socket, observed.id)}.scope"
     assert eventually(lambda: manager.cgroup(unit) is None)  # collected
     assert keeper.leftovers(observed.id, scoped=True) == []
     assert keeper.leftovers(observed.id, scoped=False) == ["sleep"]  # by its variable
@@ -1734,10 +1736,11 @@ def test_one_whose_remains_cannot_be_told_keeps_its_row_and_the_others_go_on(
     assert stored(set_up)["web"].status is TerminalStatus.OPEN
 
 
-def tmux_scope_of(pid: int) -> str | None:
-    """The scope a process runs in, once systemd moved it there."""
+def moved_scope_of(keeper: TmuxKeeper, pid: int) -> str | None:
+    """The scope a process runs in, once systemd moved it out of that of its Terminal."""
     unit = scope_of(pid)
-    return unit if unit is not None and not unit.startswith(TERMINAL_UNIT) else None
+    ours = unit is not None and fnmatch.fnmatchcase(unit, terminal_scopes(keeper.socket))
+    return unit if unit is not None and not ours else None
 
 
 def test_a_scope_systemd_does_not_answer_about_keeps_its_terminal(

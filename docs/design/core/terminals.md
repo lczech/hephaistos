@@ -88,11 +88,12 @@ So for those versions, our config starts one job in the server, guarded by `@hep
 
 systemd stops a unit by killing its whole cgroup, and systemd-oomd kills whole cgroups under memory pressure.
 A process stays in the cgroup of the process that forked it, however it detaches.
-So where the systemd user manager answers, the tmux server starts in a scope of its own (`systemd-run --user --scope`), and the process of each Terminal in another, `hephaistos-terminal-<id>.scope`.
+So where the systemd user manager answers, the tmux server starts in a scope of its own (`systemd-run --user --scope`), and the process of each Terminal in another, `<socket>-terminal-<id>.scope`, named by the socket of the Keeper: `hephaistos-terminal-<id>.scope` for the default home.
 From systemd 258, `systemd-run` expands `$VARIABLE` in the command of a scope, as in a unit's `ExecStart=`; from systemd 254, which `systemd-run --version` tells, it gets `--expand-environment=no`, so the command keeps each `$` for its shell.
 A tmux built with systemd support, e.g. that of Ubuntu, asks the manager over the D-Bus session bus for a scope for each new pane, `tmux-spawn-*.scope`, which stays, empty, until logout where the program of the pane ends at once.
 So the server we start in a scope starts without that bus (`DBUS_SESSION_BUS_ADDRESS` set to a path that does not exist), and makes none; `systemd-run` and `systemctl` reach the manager through its own socket, without the bus.
-systemd 255 also keeps a scope of ours, empty, where its Terminal ends while the scope starts, e.g. closed at once; so where a Terminal is created or closed, the Keeper stops each active `hephaistos-terminal-*.scope` that holds no process, which none joins again.
+systemd 255 also keeps a scope of ours, empty, where its Terminal ends while the scope starts, e.g. closed at once; so where a Terminal is created or closed, the Keeper stops each active scope of a Terminal on its socket that holds no process, which none joins again.
+The pattern names the socket and an ID in full, `<socket>-terminal-` and a glob of each hex digit of a UUID, so that the Keeper of one home stops no scope of another, also where the name of one socket begins as the other.
 It finds them by one `systemctl show` of that pattern, which matches the units systemd holds, as how systemd lays out its cgroups is no API of it: a scope holds none where its `TasksCurrent`, which the pids controller counts, is 0, or where systemd counts none (`[not set]`), as the `cgroup.events` of its `ControlGroup` says (`populated 0`, [cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)).
 Stopping the Daemon, or an out-of-memory kill of one Terminal, ends no other.
 Elsewhere, e.g. on clusters, both start as plain processes.
@@ -137,7 +138,7 @@ Closing a Terminal ends its session (`Keeper.kill`), and its processes get SIGHU
 The session is found by the ID of the Terminal and ended by its own ID in tmux (`$3`), so that a rename by hand meanwhile changes nothing.
 tmux removes the session at once, also while a process ignores SIGHUP; that one runs on, its parent gone.
 So the Keeper finds what is left of a Terminal, its leftovers (`Keeper.leftovers`), by its ID.
-One that ran in a scope of its own, `hephaistos-terminal-<id>.scope` with systemd, as the State records while it is open (`scoped`, by the cgroup of its process), has the processes in that scope, and none once it is gone: systemd collects it once empty (`--collect`), and shows no cgroup for it then.
+One that ran in a scope of its own, `<socket>-terminal-<id>.scope` with systemd, as the State records while it is open (`scoped`, by the cgroup of its process), has the processes in that scope, and none once it is gone: systemd collects it once empty (`--collect`), and shows no cgroup for it then.
 One started in another scope from inside, e.g. by `systemd-run --user --scope`, is no longer of it, though it keeps the environment of the Terminal.
 One that never ran in a scope, e.g. without systemd, or adopted, has the processes of the user whose environment sets `HEPHAISTOS_TERMINAL` to its ID, as Jenkins finds what a build left by `BUILD_ID`.
 Where systemd cannot be asked about the scope of one that ran in a scope, e.g. as systemctl fails, what is left of it is unknown, as a process in its scope may have removed that variable: the Keeper raises KeeperError rather than find nothing (`LeftoversUnknownError`), which names the Terminal and states the fact, as what to do depends on where it is asked: "cannot tell what is left of terminal api, as the systemd user manager does not answer here", or "… did not answer within 5 s", or "… as systemctl failed".

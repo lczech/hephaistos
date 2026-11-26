@@ -1,4 +1,5 @@
 import asyncio
+import fnmatch
 import os
 import re
 import shlex
@@ -9,6 +10,7 @@ import uuid
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -40,6 +42,8 @@ from hephaistos.core.terminals.tmux import (
     parse_version,
     scope_of,
     socket_name,
+    terminal_scopes,
+    terminal_unit,
 )
 from hephaistos.core.utils import processes
 from hephaistos.core.utils import scopes as scopes_module
@@ -111,6 +115,39 @@ def test_socket_names(tmp_path: Path) -> None:
     assert own.startswith("hephaistos-")
     assert own == socket_name("auto", {"HEPHAISTOS_HOME": f"{tmp_path}/."})
     assert own != socket_name("auto", {"HEPHAISTOS_HOME": str(tmp_path / "other")})
+
+
+def test_the_scopes_of_terminals_are_named_by_their_socket(tmp_path: Path) -> None:
+    """`hephaistos-terminal-<ID>` for the default home, as before there were others; a glob of
+    the scopes of one socket matches none of another, also one whose name begins as the first, or
+    holds the glob's own characters."""
+    terminal = uuid.uuid4()
+    assert terminal_unit("hephaistos", terminal) == f"hephaistos-terminal-{terminal}"
+    other = socket_name("auto", {"HEPHAISTOS_HOME": str(tmp_path)})
+    sockets = ["hephaistos", other, "hephaistos-terminal", "hephaistos-terminal-x", "mine"]
+    sockets += ["mine*", "mine-other", "m?ne", "[m]ine"]  # the glob's characters, as written
+    names = {socket: f"{terminal_unit(socket, terminal)}.scope" for socket in sockets}
+    for socket, name in names.items():
+        glob = terminal_scopes(socket)
+        assert [each for each in names.values() if fnmatch.fnmatchcase(each, glob)] == [name]
+
+
+def test_only_empty_scopes_of_its_own_socket_are_stopped(
+    keeper: TmuxKeeper, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+
+    class Recording(Scopes):
+        @override
+        def stop_empty(self, pattern: str) -> list[str]:
+            asked.append(pattern)
+            return []
+
+    monkeypatch.setattr(keeper, "scopes", Recording("systemd-run", {}))
+    # As `create` and `kill` call it.
+    keeper._stop_empty_scopes()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    assert asked == [terminal_scopes(keeper.socket)]
+    assert keeper.socket != "hephaistos"  # a home of its own
 
 
 def test_config_names_itself_by_its_hash() -> None:
@@ -1084,7 +1121,7 @@ def test_scopes_of_their_own(systemd_keeper: TmuxKeeper, tmp_path: Path) -> None
 
     # Never one that tmux makes, as on Ubuntu, see `NO_BUS`.
     unit = eventually(own)
-    assert unit == f"hephaistos-terminal-{created.terminal_id}.scope"
+    assert unit == f"{systemd_keeper.socket}-terminal-{created.terminal_id}.scope"
     systemd_keeper.kill(systemd_keeper.session("api"))
 
     def ended() -> bool:

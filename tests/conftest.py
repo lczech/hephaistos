@@ -1,5 +1,6 @@
 import contextlib
 import dataclasses
+import fnmatch
 import functools
 import os
 import subprocess
@@ -18,7 +19,7 @@ from hephaistos.core.db.sessions import read_session
 from hephaistos.core.registry import machines
 from hephaistos.core.state import terminals as terminal_states
 from hephaistos.core.terminals.keeper import KeeperError, Session
-from hephaistos.core.terminals.tmux import TERMINAL_UNIT, TmuxKeeper, scope_of
+from hephaistos.core.terminals.tmux import TmuxKeeper, scope_of, terminal_scopes
 from hephaistos.core.utils import commit_graph, processes, scopes
 from hephaistos.core.utils.paths import HOME_VARIABLE, PATH_VARIABLES, Paths
 from hephaistos.desktop import apparmor
@@ -329,7 +330,8 @@ def systemd_keeper(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> Iterator[Tm
     # A Terminal ended while systemd starts its scope can leave the scope behind, empty, until
     # logout: so the server ends once each has its scope, and empty scopes are stopped.
     def settled(pid: int) -> bool:  # in its scope, or ended
-        return (scope_of(pid) or TERMINAL_UNIT).startswith(TERMINAL_UNIT)
+        unit = scope_of(pid)
+        return unit is None or fnmatch.fnmatchcase(unit, terminal_scopes(found.socket))
 
     try:
         with ending_terminals(found, paths, monkeypatch):
@@ -339,4 +341,4 @@ def systemd_keeper(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> Iterator[Tm
                     eventually(functools.partial(settled, session.pid))
             tested_server(found)
     finally:
-        manager.stop_empty(f"{TERMINAL_UNIT}-*.scope")
+        manager.stop_empty(terminal_scopes(found.socket))

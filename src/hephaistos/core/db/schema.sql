@@ -135,7 +135,7 @@ CREATE TABLE state_terminals (
     program_pid       INTEGER CHECK (program_pid > 0),  -- its foreground process group; likewise
     -- 1 while in each pane the process started there is in the foreground, as `pid` of the first
     in_foreground     INTEGER NOT NULL DEFAULT 0 CHECK (in_foreground IN (0, 1)),
-    -- 1 once its process ran in a scope of its own, `hephaistos-terminal-<id>.scope`, with systemd
+    -- 1 once its process ran in a scope of its own, `<socket>-terminal-<id>.scope`, with systemd
     scoped            INTEGER NOT NULL DEFAULT 0 CHECK (scoped IN (0, 1)),
     attached          INTEGER NOT NULL CHECK (attached >= 0),  -- clients, e.g. Terminal emulators
     panes             INTEGER NOT NULL CHECK (panes >= 1),  -- more if split outside hephaistos
