@@ -788,6 +788,9 @@ def update(  # noqa: PLR0913 - keyword-only after the first two: what one observ
             # Stored first by another process, which cannot know what it runs: its creator does.
             known[terminal_id] = replace(old, command=run, observed_at=observed_at)
             _write(session, known[terminal_id])
+    # A row deleted after `found` was listed leaves nothing newer: a session listed before its
+    # Terminal was closed or killed comes back as open, until the next observation finds it gone.
+    # Rare, and only shown wrongly meanwhile; a record of the IDs closed would prevent it.
     newer = {state.id for state in known.values() if state.observed_at > started}
     seen = {item.terminal_id: item for item in found if item.terminal_id is not None}
     missing = [

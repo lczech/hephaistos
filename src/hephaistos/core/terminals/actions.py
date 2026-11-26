@@ -262,6 +262,9 @@ def _restore(
         ) from None
     with write_session(paths) as session:
         still = state.restored(session, lost)
+    # An observation between the two, e.g. of the Watcher, adds the row back from the session
+    # made, which carries the ID: a close meanwhile then goes unseen, and the new shell stays,
+    # listed as open. Rare; a record of the IDs closed would prevent it, as in `state.update`.
     if not still:  # closed by another process meanwhile: what it asked for stands
         _end_made(keeper, made, lost)
 
