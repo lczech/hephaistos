@@ -290,6 +290,7 @@ Where to do it instead depends on who asks, so only the CLI says it ([commands](
 Where processes of it are left, closing leaves it closing instead, as from when its session was found gone, so that its programs show as soon as `terminals.kill_after_seconds` passed since, mostly at once; killing it (`force`) kills them first, then removes it.
 Killing a lost one kills only what is left of it, and it stays lost, to be restored, which is refused while that runs (below); the observation after stores that nothing is left, and what cannot be killed fails, naming it, as it does of one closing (`NotKilledError`): "terminal api is lost, and 'python3' is still running in it, which could not be killed".
 Once what was left ended, another process may restore it before the kill looks again; the kill then ends, sparing its new session, which `Keeper.kill_leftovers` never kills.
+Closing a lost one removes or changes its row only while its session is still gone; one that another process restored meanwhile has a session again as observed after, and is closed as one open.
 Renaming a closing one changes its row alone too; attaching to it or restoring it is refused, as nothing of it is left to show.
 Closing an ended one with its session closes that, its last screen with it.
 Before it ends a session, a close records that it was asked for, so that what is left of the Terminal is closing, not left by a Terminal that closed by itself ([observing](#observing)).
@@ -319,6 +320,7 @@ Its row then holds no command, as it runs a shell.
 While processes of it are left in the same boot (`Keeper.leftovers`), e.g. a program that ignored SIGHUP as its server ended, restoring is refused, naming them (`StillRunningError`): "'make' is still running in terminal api; kill it first, or open a new terminal".
 With systemd, its new shell would end at once, as systemd refuses a second scope of the same name; without, what is left would count as of the new shell.
 Two attaching to the same lost Terminal at once both attach to it: the second finds it restored by the first.
+One that another process closes while it is restored, before or after its new session starts, stays closed: the restore ends that session and says so: "terminal api closed meanwhile".
 
 Attaching is refused at a tty that the Terminal shows, where its output would loop back into it (`Keeper.shows`): one of its panes, or that of another Terminal attached in it, and so on, by the clients of tmux and their ttys.
 Dead panes count for none: tmux keeps the name of the pty it closed, which another pane, of any program, may have now.

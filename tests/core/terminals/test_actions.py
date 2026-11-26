@@ -438,6 +438,72 @@ def test_close_a_lost_one(set_up: Paths, keeper: TmuxKeeper, proj: Path) -> None
     assert stored(set_up) == {}
 
 
+def test_a_close_of_a_lost_one_closes_it_restored_meanwhile(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another process restores it after the close found it lost, before its row is removed."""
+    actions.create(set_up, proj, name="api")
+    lose_all(keeper, set_up)
+    check = keeper.check_leftovers
+
+    def restored_meanwhile(terminal_id: uuid.UUID, *, scoped: bool) -> None:
+        monkeypatch.setattr(keeper, "check_leftovers", check)  # once: the restore checks too
+        check(terminal_id, scoped=scoped)
+        actions.restore(set_up, terminal_id, keeper=keeper, environment={"SHELL": "/bin/sh"})
+
+    monkeypatch.setattr(keeper, "check_leftovers", restored_meanwhile)
+    actions.close(set_up, "api", keeper=keeper)
+    actions.observer.observe(set_up, keeper)
+    assert (stored(set_up), keeper.sessions()) == ({}, [])
+
+
+def test_a_close_of_a_lost_one_restored_meanwhile_counts_it_closed_once_gone(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As the restore, finding it closed, ends its new session before the close ends it."""
+    actions.create(set_up, proj, name="api")
+    lose_all(keeper, set_up)
+    check, close = keeper.check_leftovers, actions.close
+
+    def restored_meanwhile(terminal_id: uuid.UUID, *, scoped: bool) -> None:
+        monkeypatch.setattr(keeper, "check_leftovers", check)
+        check(terminal_id, scoped=scoped)
+        actions.restore(set_up, terminal_id, keeper=keeper, environment={"SHELL": "/bin/sh"})
+
+    def ended_first(*args: Any, **kwargs: Any) -> actions.Closed:  # noqa: ANN401 - of `close`
+        tmux(keeper, "kill-session", "-t", keeper.session("api").key)  # by that restore
+        return close(*args, **kwargs)
+
+    monkeypatch.setattr(keeper, "check_leftovers", restored_meanwhile)
+    monkeypatch.setattr(actions, "close", ended_first)  # the close as it closes it again
+    assert close(set_up, "api", keeper=keeper).closing is None
+    assert (stored(set_up), keeper.sessions()) == ({}, [])
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_a_restore_of_one_closed_meanwhile_ends_what_it_started(
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    """Another process closes it before or after the restore starts its session."""
+    created = actions.create(set_up, proj, name="api")
+    lose_all(keeper, set_up)
+    create = keeper.create
+
+    def closed_meanwhile(*args: Any, **kwargs: Any) -> Session:  # noqa: ANN401 - those of `create`
+        if when == "before":
+            actions.close(set_up, created.id, keeper=keeper)
+        made = create(*args, **kwargs)
+        if when == "after":
+            actions.close(set_up, created.id, keeper=keeper)
+        return made
+
+    monkeypatch.setattr(keeper, "create", closed_meanwhile)
+    with pytest.raises(HephaistosError, match=r"^terminal api closed meanwhile$"):
+        actions.restore(set_up, "api", keeper=keeper, environment={"SHELL": "/bin/sh"})
+    actions.observer.observe(set_up, keeper)
+    assert (stored(set_up), keeper.sessions()) == ({}, [])
+
+
 def test_kill(set_up: Paths, proj: Path, tmp_path: Path) -> None:
     script = f'trap "" HUP TERM; echo $$ > {tmp_path}/pid; exec sleep 60'
     actions.create(set_up, proj, name="stubborn", command=["sh", "-c", script])

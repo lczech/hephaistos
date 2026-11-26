@@ -6,6 +6,7 @@ outside any transaction, then observes again: State always comes from the one co
 on, so its row alone changes.
 """
 
+import contextlib
 import os
 import shlex
 import time
@@ -28,6 +29,7 @@ from hephaistos.core.terminals.keeper import (
     NameTakenError,
     NoSuchSessionError,
     ProgramRunningError,
+    Session,
 )
 from hephaistos.core.terminals.tmux import TmuxKeeper, listable, login_shell
 from hephaistos.core.utils.errors import HephaistosError
@@ -248,7 +250,7 @@ def _restore(
     shell = login_shell(environment)
     command = ["sh", "-c", _RESTORING, "sh", hint, shell]
     try:
-        keeper.create(lost.id, lost.name, directory, command, environment, size=size)
+        made = keeper.create(lost.id, lost.name, directory, command, environment, size=size)
     except NameTakenError:
         if any(session.terminal_id == lost.id for session in keeper.sessions()):
             return  # restored meanwhile by another process, e.g. a second attach
@@ -259,7 +261,20 @@ def _restore(
             _shell_closed_text(lost.name, environment, " as it was restored")
         ) from None
     with write_session(paths) as session:
-        state.restored(session, lost)
+        still = state.restored(session, lost)
+    if not still:  # closed by another process meanwhile: what it asked for stands
+        _end_made(keeper, made, lost)
+
+
+def _end_made(keeper: Keeper, made: Session, lost: TerminalState) -> None:
+    """Ends the session that a restore made of a Terminal closed meanwhile, and says so."""
+    with contextlib.suppress(NoSuchSessionError):  # ended by that close already
+        keeper.kill(made)
+    raise HephaistosError(_closed_meanwhile_text(lost.name))
+
+
+def _closed_meanwhile_text(name: str) -> str:
+    return f"terminal {escaped(name)} closed meanwhile"
 
 
 def _attach_command(
@@ -272,7 +287,7 @@ def _attach_command(
     """
     listed = [session for session in keeper.sessions() if session.terminal_id == found.id]
     if not listed:
-        raise HephaistosError(gone or f"terminal {escaped(found.name)} closed meanwhile")
+        raise HephaistosError(gone or _closed_meanwhile_text(found.name))
     if tty is not None and keeper.shows(listed[0], tty):
         raise HephaistosError(
             f"this command runs inside terminal {escaped(found.name)}, which cannot show itself;"
@@ -365,7 +380,8 @@ def restore(
     left to show. `environment` and `size` are those of the process about to show it, as for
     `create`; one open or ended stays as it is. One lost with processes left, in the same boot,
     is refused with StillRunningError, naming them; one whose remains cannot be told here, with
-    ScopeUnreachableError.
+    ScopeUnreachableError. One that another process closes while it is restored is closed, its
+    new session ended, and refused with HephaistosError, saying it closed meanwhile.
     """
     keeper = keeper or TmuxKeeper.from_settings(paths)
     _observed(paths, keeper)
@@ -388,7 +404,10 @@ def restore(
         _restore(paths, keeper, found, environment, size)
         _observed(paths, keeper)
         with read_session(paths) as session:
-            found = state.by_id(session, found.id) or found
+            restored = state.by_id(session, found.id)
+        if restored is None:  # closed meanwhile by another process, its session too
+            raise HephaistosError(_closed_meanwhile_text(found.name))
+        found = restored
     return found
 
 
@@ -540,7 +559,8 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
     But one lost as asked, with `force`, only has what is left of it killed, and stays lost, to be
     restored (`Closed.lost`); what cannot be killed raises NotKilledError, saying it is lost.
     Of one of an earlier boot, nothing is left, so nothing is looked for, e.g. in its scope.
-    One that closed meanwhile counts as closed. One whose remains cannot be told here, as it ran
+    One that closed meanwhile counts as closed; one lost that another process restores meanwhile
+    is closed as it is then. One whose remains cannot be told here, as it ran
     in a scope of the systemd user manager, which does not answer here or did not in time, is
     refused at once with ScopeUnreachableError, before anything ends. With `only_at_prompt`, one
     open that is not at its prompt, as the Keeper finds it right before ending it, is refused
@@ -555,8 +575,8 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
     with read_session(paths) as session:
         found = _looked_up(session, terminal)
     _check_reachable(keeper, found, "kill" if force else "close")
-    only_at_prompt = only_at_prompt and found.status is TerminalStatus.OPEN
-    if only_at_prompt and found.command is not None:
+    at_prompt = only_at_prompt and found.status is TerminalStatus.OPEN
+    if at_prompt and found.command is not None:
         if only_detached and _attached(keeper, found):
             raise AttachedElsewhereError(found.name)
         raise ProgramRunningError(found.name, found.program, found.id)
@@ -568,7 +588,7 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
                 keeper,
                 found,
                 force=force,
-                only_at_prompt=only_at_prompt,
+                only_at_prompt=at_prompt,
                 only_detached=only_detached,
             )
         leftovers = _settled(keeper, found, until, kill=force)
@@ -585,23 +605,50 @@ def close(  # noqa: PLR0913 - all but the first two keyword-only
         found = found_now  # gone meanwhile, with its server: it is forgotten as well
     elif force and found.status is TerminalStatus.LOST:
         return _killed_lost(paths, keeper, found, wait)
+    closed = _closed_gone(paths, keeper, found, force=force, wait=wait)
+    if closed is not None:
+        return closed
+    # It has a session again, restored meanwhile by another process: closed as it is now.
+    try:
+        return close(
+            paths,
+            found.id,
+            force=force,
+            only_at_prompt=only_at_prompt,
+            only_detached=only_detached,
+            keeper=keeper,
+            wait=wait,
+        )
+    except state.NoSuchTerminalError:  # gone by then, e.g. that restore found it closed
+        return Closed(found, None)
+
+
+def _closed_gone(
+    paths: Paths, keeper: Keeper, found: TerminalState, *, force: bool, wait: float
+) -> Closed | None:
+    """Closes a Terminal whose session is gone, as `close` does; None if it has one again.
+
+    Its row is removed, or closing while processes of it are left, only while its session is
+    still gone: one restored meanwhile by another process has its session stored as observed
+    after, and is left as it is.
+    """
     # Nothing ends what is left of it, which ignored SIGHUP as its session went: no wait but
     # for what `force` kills. Nothing is left of one of an earlier boot, so nothing is looked for.
     leftovers = _settled(keeper, found, time.monotonic() + (wait if force else 0), kill=force)
-    if leftovers:
-        with write_session(paths) as session:
-            state.close_gone(session, found)
-        _observed(paths, keeper)
-        with read_session(paths) as session:
-            found_now = state.by_id(session, found.id)
-        closing = found_now if found_now and found_now.status is TerminalStatus.CLOSING else None
-        if closing is not None and force:
-            raise NotKilledError(closing.name, leftovers)
-        return Closed(found, closing)
     with write_session(paths) as session:
-        state.forget(session, found)
+        if leftovers:
+            state.close_gone(session, found)
+        else:
+            state.forget(session, found)
     _observed(paths, keeper)
-    return Closed(found, None)
+    with read_session(paths) as session:
+        found_now = state.by_id(session, found.id)
+    closing = found_now if found_now and found_now.status is TerminalStatus.CLOSING else None
+    if found_now is not None and not found_now.session_gone and closing is None:
+        return None
+    if closing is not None and force:
+        raise NotKilledError(closing.name, leftovers)
+    return Closed(found, closing)
 
 
 def _killed_lost(paths: Paths, keeper: Keeper, found: TerminalState, wait: float) -> Closed:

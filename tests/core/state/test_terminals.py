@@ -1131,6 +1131,22 @@ def test_closing_one_gone_makes_it_closing_since_it_was_found_gone(set_up: Paths
     assert stored(set_up)["api"].still_running == ("python3",)
 
 
+def test_forgetting_one_gone_leaves_it_found_again_meanwhile(set_up: Paths) -> None:
+    """E.g. restored by another process: only a row still gone is deleted."""
+    api = new_id()
+    update(set_up, session("api", api))
+    update_closing(set_up, leftovers={}, running=False)
+    lost = stored(set_up)["api"]
+    update(set_up, session("api", api))
+    with write_session(set_up) as written:
+        terminals.forget(written, lost)
+    assert statuses(set_up) == {"api": "open"}
+    update_closing(set_up, leftovers={}, running=False)
+    with write_session(set_up) as written:
+        terminals.forget(written, lost)
+    assert stored(set_up) == {}
+
+
 def test_a_closing_one_keeps_its_scope(set_up: Paths) -> None:
     """As last seen while it ran: once ended, a pane says none, but what it left runs there."""
     api = new_id()

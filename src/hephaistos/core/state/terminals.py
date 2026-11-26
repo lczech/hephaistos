@@ -418,14 +418,17 @@ def rename_lost(session: WriteSession, state: TerminalState, new_name: str) -> N
         raise NoSuchTerminalError(state.name)
 
 
-def restored(session: WriteSession, state: TerminalState) -> None:
+def restored(session: WriteSession, state: TerminalState) -> bool:
     """Records that a lost Terminal runs again, as a shell: its command, if any, ran no more.
 
-    Only the command changes: an observation may have stored its session meanwhile.
+    Only the command changes: an observation may have stored its session meanwhile. Returns
+    whether its row was still there, False if another process closed it meanwhile.
     """
-    session.conn.execute(
-        "UPDATE state_terminals SET command = NULL, observed_at = ? WHERE id = ?",
-        (session.tick(), state.id),
+    return bool(
+        session.conn.execute(
+            "UPDATE state_terminals SET command = NULL, observed_at = ? WHERE id = ?",
+            (session.tick(), state.id),
+        ).rowcount
     )
 
 
@@ -453,8 +456,14 @@ def close_unasked(session: WriteSession, state: TerminalState) -> None:
 
 
 def forget(session: WriteSession, state: TerminalState) -> None:
-    """Deletes the row of a Terminal whose session is gone: it is killed without one."""
-    _delete(session, state.id)
+    """Deletes the row of a Terminal whose session is gone: it is killed without one.
+
+    Its row alone, if its session is still gone, as for `close_gone`: not one that another
+    process found a session of meanwhile, e.g. restored.
+    """
+    session.conn.execute(
+        "DELETE FROM state_terminals WHERE id = ? AND noticed_at IS NOT NULL", (state.id,)
+    )
 
 
 def close_gone(session: WriteSession, state: TerminalState) -> None:
