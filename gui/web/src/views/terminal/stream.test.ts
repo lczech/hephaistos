@@ -228,11 +228,14 @@ describe("connecting again after failing", () => {
     expect(FakeSocket.opened).toHaveLength(3);
   });
 
-  it("waits no longer after a stream that ended than before it", () => {
+  it.each([
+    [4000, "a stream that ended"],
+    [1012, "the Daemon stopping"],
+  ])("connects again soon after %i, %s, and waits no longer after it than before", (code) => {
     const { shown } = recording();
     started(shown);
     last().open();
-    last().drop(4000); // the stream ended; its Terminal is there
+    last().drop(code);
     vi.advanceTimersByTime(FIRST_DELAY);
     expect(FakeSocket.opened).toHaveLength(2);
     last().drop(); // the first failure: the first wait

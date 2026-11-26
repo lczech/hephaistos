@@ -12,7 +12,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { forgetToken, token } from "../token";
 import type { Schemas } from "./client";
 import { KEYS, type KeyName, listingsAskedAgain, observe } from "./queries";
-import { REFUSED, Retry, Silence } from "./sockets";
+import { REFUSED, Retry, Silence, soon } from "./sockets";
 
 export type Hint = Schemas["LiveHintsJson"]["hints"][number];
 
@@ -184,7 +184,7 @@ class LiveConnection {
       // Refused: the page then shows how to get the token; unless a newer one came meanwhile,
       // tried next.
       if (event.code === REFUSED) forgetToken(sent);
-      if (event.code !== REFUSED || token() !== null) this.lost();
+      if (event.code !== REFUSED || token() !== null) this.lost(soon(event.code));
     };
   }
 
@@ -198,9 +198,11 @@ class LiveConnection {
     socket.close();
   }
 
-  private lost(): void {
+  /** Connects again after the next wait, or after the first if `early`, e.g. as the Daemon
+   * stops (`soon`). */
+  private lost(early = false): void {
     const since = connection.state === "disconnected" ? connection.since : Date.now();
-    const delay = this.retry.later();
+    const delay = this.retry.later(early);
     set({ state: "disconnected", since, retryAt: Date.now() + delay });
   }
 }

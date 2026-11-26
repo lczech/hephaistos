@@ -227,6 +227,16 @@ describe("the live connection", () => {
     expect(connection().retryAt - Date.now()).toBe(FIRST_DELAY);
   });
 
+  it("connects again soon after the Daemon stopping, and waits no longer after it", () => {
+    const { connection } = start();
+    act(() => lastSocket().open());
+    act(() => lastSocket().drop(1012)); // uvicorn shutting down: the Daemon restarts
+    expect(connection().retryAt - Date.now()).toBe(FIRST_DELAY);
+    wait(FIRST_DELAY);
+    act(() => lastSocket().drop()); // not up yet: the first failure, the first wait
+    expect(connection().retryAt - Date.now()).toBe(FIRST_DELAY);
+  });
+
   it("stays disconnected since it was first lost", () => {
     const { connection } = start();
     act(() => lastSocket().open());

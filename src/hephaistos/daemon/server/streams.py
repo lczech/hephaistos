@@ -90,9 +90,10 @@ SCREEN_PART = 64 * 1024
 EARLY = 64
 
 #: Close codes, beside those of live connections: the Terminal is still there, so the client
-#: connects again, e.g. once its pane was killed by hand beside another, or the Daemon stops.
+#: connects again soon, e.g. once its pane was killed by hand beside another. As the Daemon stops,
+#: uvicorn closes each WebSocket with 1012 ("service restart"), which the client takes alike.
 AGAIN = 4000
-POLICY = 1008  # WebSocket's "policy violation": a first message without a size
+POLICY = 1008  # "policy violation" of WebSocket: a first message without a size
 
 log = logging.getLogger(__name__)
 

@@ -4,9 +4,19 @@
 
 /** A wrong or renewed token (`REFUSED` in src/hephaistos/daemon/server/live.py), as for HTTP 401. */
 export const REFUSED = 4401;
-/** A stream ended while its Terminal is still there, e.g. as the Daemon stops: connect again
- * after the first wait (`AGAIN` in src/hephaistos/daemon/server/streams.py). */
+/** A stream ended while its Terminal is still there, e.g. once its pane was killed by hand
+ * beside another: connect again after the first wait (`AGAIN` in
+ * src/hephaistos/daemon/server/streams.py). */
 export const AGAIN = 4000;
+/** "Service restart", the close code with which uvicorn closes each WebSocket as it shuts down,
+ * e.g. as the Daemon stops or restarts (`shutdown` in
+ * uvicorn/protocols/websockets/websockets_sansio_impl.py): connect again after the first wait. */
+export const RESTART = 1012;
+
+/** Whether a WebSocket closed with `code` connects again after the first wait, not ever later. */
+export function soon(code: number): boolean {
+  return code === AGAIN || code === RESTART;
+}
 
 export const FIRST_DELAY = 1_000; // before connecting again; doubles with each failure
 export const LAST_DELAY = 30_000;

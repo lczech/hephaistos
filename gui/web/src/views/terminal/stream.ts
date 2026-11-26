@@ -3,7 +3,7 @@
 
 import { focusManager, onlineManager } from "@tanstack/react-query";
 import type { Schemas } from "../../api/client";
-import { AGAIN, REFUSED, Retry, Silence } from "../../api/sockets";
+import { REFUSED, Retry, Silence, soon } from "../../api/sockets";
 import { forgetToken, token } from "../../token";
 
 export type Size = Schemas["SizeJson"];
@@ -204,7 +204,7 @@ export class TerminalStream {
           return;
         }
       }
-      this.later(event.code === AGAIN);
+      this.later(soon(event.code));
     };
   }
 
@@ -261,7 +261,8 @@ export class TerminalStream {
     this.written = this.written.then(unlessStopped, unlessStopped);
   }
 
-  /** Connects again: soon for a stream that ended while its Terminal is there, else ever later. */
+  /** Connects again: soon for a stream that ended while its Terminal is there, or as the Daemon
+   * stops (`soon`), else ever later. */
   private later(soon: boolean): void {
     this.shown.state("reconnecting");
     this.retry.later(soon);
