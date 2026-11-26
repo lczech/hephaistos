@@ -23,6 +23,15 @@ The CLI attaches with plain tmux, which shows that it is tmux.
 - Find in Terminals: see [Views](views.md#find).
 - Restarting an ended command Terminal: its command again, in its directory, with its name (user, 2026-11-13: later, as an action of the View, maybe also `terminal restart`).
 
+## From xterm.js
+
+The user wants these (2026-11-26):
+
+- Marks in the overview ruler beside the scrollbar: the hits of a find, and with shell integration (OSC 133) the start of each command, with keys to jump between commands, as the terminal of VS Code does.
+- Paths in output as links, e.g. `src/x.py:42` in an error, opening in the File View or the Explorer: a link provider of xterm.js, beside the web links.
+- Progress that programs report (OSC 9;4, e.g. systemd and some build tools) in the tab and the Terminals View, by `@xterm/addon-progress`.
+- A screen saved as text or HTML (`@xterm/addon-serialize`), e.g. the last screen of an ended Terminal (see History kept across reboots below).
+
 ## From tmux
 
 The user wants these (2026-11-05):
