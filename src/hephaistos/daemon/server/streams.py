@@ -649,12 +649,13 @@ async def _send_events(sender: Sender, stream: Stream, flow: Flow) -> None:
         if event is None:
             return
         match event:
+            # Counted before sending: the client may acknowledge the parts while they go.
             case Screen(data=data, columns=columns, rows=rows, history=history):
+                flow.sent(len(data))
                 await sender.screen(ScreenJson(columns=columns, rows=rows, history=history), data)
-                flow.sent(len(data))
             case Output(data=data):
-                await sender.binary(data)
                 flow.sent(len(data))
+                await sender.binary(data)
             case Resized(columns=columns, rows=rows):
                 await sender.text(StreamResizedJson(resized=SizeJson(columns=columns, rows=rows)))
             case Dropped():

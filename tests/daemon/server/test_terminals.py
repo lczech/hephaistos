@@ -9,10 +9,10 @@ import subprocess
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, cast, override
 
 import pytest
 import uvicorn
@@ -31,9 +31,12 @@ from hephaistos.core.registry import machines
 from hephaistos.core.terminals import actions as terminal_actions
 from hephaistos.core.terminals import tmux_stream
 from hephaistos.core.terminals.keeper import (
+    Event,
     KeeperError,
     NameTakenError,
     NoSuchSessionError,
+    Output,
+    Screen,
     Session,
 )
 from hephaistos.core.terminals.tmux import ID_OPTION, MissingError, TmuxKeeper
@@ -1162,6 +1165,55 @@ def test_a_screen_is_asked_for_once_the_client_caught_up_after_a_drop() -> None:
     assert (stream.repaints, flow.pending) == (1, 0)
     flow.dropped()  # caught up already
     assert stream.repaints == 2
+
+
+class AckingSocket(FakeSocket):
+    """A client that acknowledges each binary message as it arrives, while the Server still
+    sends: as a slow connection gives the parts of a Screen one by one."""
+
+    def __init__(self, flow: streams.Flow) -> None:
+        super().__init__()
+        self.flow = flow
+
+    @override
+    async def send_bytes(self, data: bytes) -> None:
+        await super().send_bytes(data)
+        self.flow.acknowledged(len(data))
+
+
+class EventsStream(FakeStream):
+    """A stream that gives the events listed, then ends."""
+
+    def __init__(self, *given: Event) -> None:
+        super().__init__()
+        self._given = given
+
+    @override
+    def events(self) -> AsyncIterator[Event]:
+        async def given() -> AsyncIterator[Event]:
+            for event in self._given:
+                yield event
+
+        return given()
+
+
+def test_bytes_acknowledged_while_they_are_sent_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Screen larger than HIGH, acknowledged part by part before its send returns, leaves
+    nothing pending: the output after it goes."""
+    monkeypatch.setattr(streams, "SCREEN_PART", streams.LOW)
+    stream = EventsStream(
+        Screen(data=b"s" * (streams.HIGH + 1), columns=80, rows=24, history=1),
+        Output(data=b"o" * streams.HIGH),
+        Output(data=b"after"),
+    )
+    fake = AckingSocket(streams.Flow(stream))
+    sender = streams.Sender(cast("WebSocket", fake))
+
+    async def scenario() -> None:
+        await asyncio.wait_for(streams._send_events(sender, stream, fake.flow), 1)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    asyncio.run(scenario())
+    assert (fake.sent[-1][1], fake.flow.pending) == (b"after", 0)
 
 
 def test_a_close_reason_is_cut_between_characters() -> None:
