@@ -52,9 +52,10 @@ export const STATUSES: Choice[] = [
   { value: "lost", label: "lost" },
 ];
 
-/** What still runs of a Terminal, as the Core says it (`still_running_text` in
- * src/hephaistos/core/state/terminals.py), its names quoted and escaped as there: `'python3' is
- * still running`, `'a' and 'b' are …`. */
+/** The text that names the programs given as still running, as the Core says it
+ * (`still_running_text` in src/hephaistos/core/state/terminals.py), their names quoted and
+ * escaped as there: `'python3' is still running`, `'a' and 'b' are …`, and `a program is still
+ * running` where none is given. */
 export function stillRunningText(programs: readonly string[]): string {
   const named = programs.length > 0 ? programs.map(programText) : ["a program"];
   return `${listText(named)} ${named.length === 1 ? "is" : "are"} still running`;
