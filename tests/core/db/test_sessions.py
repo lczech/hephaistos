@@ -206,8 +206,9 @@ def test_database_busy_too_long_is_reported(set_up: Paths, monkeypatch: pytest.M
     monkeypatch.setattr(sessions, "BUSY_TIMEOUT_MS", 50)
     holder = sqlite3.connect(set_up.database, autocommit=True)
     try:
-        holder.execute("BEGIN IMMEDIATE")  # another process, writing for long
-        with pytest.raises(DatabaseBusyError, match=r"busy for 0\.05 s"), write_session(set_up):
+        holder.execute("BEGIN IMMEDIATE")  # another writer, writing for long
+        busy = r"^the database stayed busy for 0\.05 s; try again$"
+        with pytest.raises(DatabaseBusyError, match=busy), write_session(set_up):
             pass
         with read_session(set_up) as session:  # reading does not wait
             assert session.clock_value > 0

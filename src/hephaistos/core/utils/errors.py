@@ -24,14 +24,11 @@ class AlreadySetUpError(HephaistosError):
 
 
 class DatabaseBusyError(HephaistosError):
-    """Another process kept the database locked for longer than we wait."""
+    """Another writer, of this process or another, kept the database locked past our wait."""
 
     def __init__(self, seconds: float) -> None:
         """Creates the error, saying how long we waited."""
-        super().__init__(
-            f"the database stayed busy for {seconds:g} s, as another hephaistos process"
-            " is writing to it; try again"
-        )
+        super().__init__(f"the database stayed busy for {seconds:g} s; try again")
 
 
 class SchemaMismatchError(HephaistosError):
