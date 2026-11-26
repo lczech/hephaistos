@@ -3,10 +3,6 @@
 For the Terminals work and after it ([roadmap](../plans/roadmap.md)).
 Terminals in the Core and the CLI are done ([terminals](../design/core/terminals.md)), and so are their stream and the Terminal View ([views](../design/gui/views.md#terminal)); what follows is for the steps after them.
 
-## Next: the stream and the View
-
-Done on the branch `terminal-view`: the [stream](../design/core/terminals.md#streaming), the [Terminals View](../design/gui/views.md#terminals) and the [Terminal View](../design/gui/views.md#terminal).
-
 ## The Terminal View
 
 - Find in Terminals: see [Views](views.md#find).

@@ -8,12 +8,12 @@ Ideas that no step has planned yet are in [ideas](../ideas/).
 
 ## Done
 
-Steps 1 to 17, from the foundations to Find in the Diff; the GUI cleanup; lists and the GUI words; commit links; GUI instances for worktrees; the Status View (2026-11-07); the title bar of the Desktop, with the View menu and buttons for columns of Groups (2026-11-08); the style guide (2026-11-08); the Explorer View (2026-11-11); lists virtual, reached by the keys, with ARIA (2026-11-13); the git graph, in History and in the Graph View of a whole Clone, with branch tips only (2026-11-13); a review of all commits, adding the tests they lacked and fixing what those found, with lines and rows in whole device pixels at any zoom (2026-11-17); Terminals in the Core and the CLI, kept alive by tmux, each in a scope of its own: created, attached as plain tmux, renamed, closed and killed, with how they ended and why they were lost, and the Status View in place of the Daemon View; the GUI tests fuzzed, answers in any order (2026-11-18).
+Steps 1 to 17, from the foundations to Find in the Diff; the GUI cleanup; lists and the GUI words; commit links; GUI instances for worktrees; the Status View (2026-11-07); the title bar of the Desktop, with the View menu and buttons for columns of Groups (2026-11-08); the style guide (2026-11-08); the Explorer View (2026-11-11); lists virtual, reached by the keys, with ARIA (2026-11-13); the git graph, in History and in the Graph View of a whole Clone, with branch tips only (2026-11-13); a review of all commits, adding the tests they lacked and fixing what those found, with lines and rows in whole device pixels at any zoom (2026-11-17); Terminals in the Core and the CLI, kept alive by tmux, each in a scope of its own: created, attached as plain tmux, renamed, closed and killed, with how they ended and why they were lost, and the Status View in place of the Daemon View; the GUI tests fuzzed, answers in any order (2026-11-18); the stream of Terminals and the Terminal View, with the Terminals View, closing a Terminal with its Panel after asking, and buttons for a new Terminal in Repositories and the Explorer (2026-11-26).
 Git history, the ADRs and the design docs hold the details.
 
 ## Now
 
-- **Terminals, the stream and the View**, next to plan, on a branch of its own from master: the stream in the Server (step 2), then the Terminal View (step 3), then Terminals on other Machines; the aim and what to test are in [terminals](../ideas/terminals.md#next-the-stream-and-the-view).
+- The steps owed after the terminal-view branch, below: tmux events, git timeouts, native ways, the sweep of the docs.
 
 ## Owed
 
@@ -35,6 +35,8 @@ Git history, the ADRs and the design docs hold the details.
   Notes for the branches that meet it: `.agents/scratch/macos/from-terminal-view.md`, `.agents/scratch/file-view/from-terminal-view.md`.
 - A lighter chain of work for agents (the user asked, 2026-11-25): one review at the end of a group of steps, not after each step and each fix-up; the full test runs before a commit of such a group only; briefs that point to the parts of the docs a step needs, not to whole files.
 - Native ways, on a branch of its own from master, soon after the terminal-view branch merged (the user asked, 2026-11-24): the mechanisms of our own where a library has its own, in [development](../ideas/development.md#native-ways).
+- tmux events, planned next (the user asked, 2026-11-26): the live status and what the same client gives, in [terminals](../ideas/terminals.md#from-tmux).
+- A test of the preload of the Desktop in Electron itself, dropping a file (the user agreed, 2026-11-26): it needs a launch by Playwright after the desktop build, Electron and a display in CI, and a way past the sandbox of Ubuntu for an Electron without its AppArmor profile; a probe is `.agents/scratch/terminal-view/step22/main.cjs` of the terminals worktree.
 - A List within another's details: the outer one's keys skip its rows, but its leaving Tab to the row focused alone (`untab`) would reach the inner one's buttons too; no View nests Lists yet.
 
 ## Next
@@ -42,7 +44,7 @@ Git history, the ADRs and the design docs hold the details.
 In the order of AGENTS.md, each numbered when planned:
 
 1. The Watcher on change ([daemon](../ideas/daemon.md)).
-2. Other Machines and Sync, with the Machines View ([machines](../ideas/machines.md)).
+2. Other Machines and Sync, with the Machines View, and Terminals on other Machines ([machines](../ideas/machines.md)).
 3. Agents and attention ([agents](../ideas/agents.md)).
 4. The inbox ([inbox](../ideas/inbox.md)).
 5. The phone ([gui](../ideas/gui.md#phone)).
