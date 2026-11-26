@@ -262,7 +262,7 @@ def ending_brief(state: TerminalState) -> str:
 
 
 def still_running_text(programs: Sequence[str]) -> str:
-    """What still runs in a closing Terminal: `'python3' is still running`, `'a' and 'b' are …`."""
+    """What still runs of a closing or lost Terminal, e.g. `'python3' is still running`."""
     named = [program_text(program) for program in programs] or ["a program"]
     listed = named[0] if len(named) == 1 else f"{', '.join(named[:-1])} and {named[-1]}"
     return f"{listed} {'is' if len(named) == 1 else 'are'} still running"
