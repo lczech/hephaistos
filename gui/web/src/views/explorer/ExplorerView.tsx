@@ -31,6 +31,7 @@ import { ChangesLinks } from "../comparison/ChangesLinks";
 import { findOf, NOTHING_TYPED, withFind } from "../find";
 import type { ViewProps } from "../index";
 import { useKeyTarget } from "../keys";
+import { TerminalLink } from "../links";
 import { useOpenView, useShownViews } from "../opening";
 import { sortingOf, withSorting } from "../sorting";
 import { useTerminalHere } from "../terminals/here";
@@ -472,6 +473,9 @@ export function ExplorerView({
             />
           </BarGroup>
           <BarGroup>
+            {root !== undefined && (
+              <TerminalLink directory={root} label="New terminal in this folder" />
+            )}
             {shownIn && (
               <>
                 <ViewLink
@@ -536,7 +540,7 @@ export function ExplorerView({
         }
         menu={(entry) =>
           entry.type === "entry"
-            ? rowMenu(entry, placeOfRow(entry), openView, showIn, terminalHere)
+            ? rowMenu(entry, placeOfRow(entry), { openView, terminalHere }, showIn)
             : undefined
         }
         seen={

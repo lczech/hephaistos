@@ -28,3 +28,7 @@
 .quiet:is(:hover, :focus-visible) {
   opacity: 1;
 }
+
+.space {
+  visibility: hidden;
+}

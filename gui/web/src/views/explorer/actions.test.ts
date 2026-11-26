@@ -5,6 +5,11 @@ import type { Entry } from "./rows";
 
 type Shown = Extract<Entry, { type: "entry" }>;
 
+/** What opens the Links of a menu: mocks, to see what they were asked. */
+function openers() {
+  return { openView: vi.fn(), terminalHere: vi.fn() };
+}
+
 function row(path: string, fields: Partial<Shown> = {}, entry = {}): Shown {
   const name = path.split("/").at(-1) ?? "";
   return {
@@ -51,17 +56,19 @@ describe("where an entry is in its Checkout", () => {
       checkout: { clone: "clone-proj" },
       relative: "",
     });
-    const [open, goInto] = [vi.fn(), vi.fn()];
+    const [open, goInto] = [openers(), vi.fn()];
     const menu = rowMenu(top, placeOf(top, undefined, known), open, goInto);
     expect(menu.groups.map((group) => group.map(({ label }) => label))).toEqual([
-      ["Go into folder"],
+      ["Go into folder", "Terminal"],
       ["History"],
       ["Copy absolute path"], // no path in the Checkout to copy
     ]);
     menu.groups[0]?.[0]?.onAction();
     expect(goInto).toHaveBeenCalledWith("/home/me/link");
+    menu.groups[0]?.[1]?.onAction();
+    expect(open.terminalHere).toHaveBeenCalledWith("/home/me/link");
     menu.groups[1]?.[0]?.onAction();
-    expect(open).toHaveBeenCalledWith(
+    expect(open.openView).toHaveBeenCalledWith(
       { kind: "history", params: { clone: "clone-proj" } }, // all its files
       { preview: true },
     );
@@ -79,14 +86,14 @@ describe("a row's menu", () => {
     menu.groups.map((group) => group.map(({ label }) => label));
 
   it("offers a changed file's Diff and History, and copying its path both ways", () => {
-    const open = vi.fn();
+    const open = openers();
     const menu = rowMenu(row("/data/proj/src/a.py", {}, { status: "M" }), place, open, vi.fn());
     expect(labels(menu)).toEqual([
       ["Diff", "History"],
       ["Copy absolute path", "Copy relative path"],
     ]);
     menu.groups[0]?.[0]?.onAction();
-    expect(open).toHaveBeenCalledWith(
+    expect(open.openView).toHaveBeenCalledWith(
       {
         kind: "diff",
         params: { clone: "clone-proj", from: "HEAD", to: "working-tree", path: "src/a.py" },
@@ -96,12 +103,12 @@ describe("a row's menu", () => {
   });
 
   it("offers no Diff without changes, nor Views or a relative path outside a Checkout", () => {
-    expect(labels(rowMenu(row("/data/proj/src/a.py"), place, vi.fn(), vi.fn()))).toEqual([
+    expect(labels(rowMenu(row("/data/proj/src/a.py"), place, openers(), vi.fn()))).toEqual([
       ["History"],
       ["Copy absolute path", "Copy relative path"],
     ]);
     expect(
-      labels(rowMenu(row("/tmp/a.py", {}, { status: "M" }), undefined, vi.fn(), vi.fn())),
+      labels(rowMenu(row("/tmp/a.py", {}, { status: "M" }), undefined, openers(), vi.fn())),
     ).toEqual([["Copy absolute path"]]);
   });
 
@@ -113,9 +120,9 @@ describe("a row's menu", () => {
       ["/data/proj/.git", {}], // git's own, which it never reports
     ];
     for (const [path, git] of cases) {
-      const menu = rowMenu(row(path, folder, git), place, vi.fn(), vi.fn());
+      const menu = rowMenu(row(path, folder, git), place, openers(), vi.fn());
       expect(labels(menu)).toEqual([
-        ["Go into folder"],
+        ["Go into folder", "Terminal"],
         ["Copy absolute path", "Copy relative path"],
       ]);
     }

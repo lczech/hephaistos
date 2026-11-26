@@ -18,7 +18,7 @@ import {
 } from "../../test/server";
 import { expectSettled, InPanel } from "../../test/view";
 import type { Params } from "../address";
-import { ShownContext } from "../opening";
+import { type OpenView, OpenViewContext, ShownContext } from "../opening";
 import { bareDir, ExplorerView, pathParts } from "./ExplorerView";
 import type { FileEntry } from "./rows";
 
@@ -45,8 +45,9 @@ function serveDisk(): Request[] {
   });
 }
 
-function Explorer({ initial = {} }: { initial?: Params }) {
-  return <InPanel view={ExplorerView} kind="explorer" params={initial} />;
+function Explorer({ initial = {}, open }: { initial?: Params; open?: OpenView }) {
+  const view = <InPanel view={ExplorerView} kind="explorer" params={initial} />;
+  return open ? <OpenViewContext value={open}>{view}</OpenViewContext> : view;
 }
 
 /** The size cell saying `text`, its amount and unit together, if any. */
@@ -116,7 +117,12 @@ describe("the Explorer View", () => {
     await userEvent.click(screen.getByText("void"));
     await waitFor(() => expect(cell().querySelector(".lucide-chevron-right")).toBeNull());
     expect(cell().querySelector(".lucide-folder")).not.toBeNull(); // closed, not open
-    expect(within(cell()).queryByRole("button", { name: /void/ })).toBeNull(); // opens nothing
+    // It opens nothing; its only button makes a new Terminal there.
+    expect(
+      within(cell())
+        .queryAllByRole("button", { name: /void/ })
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["New terminal in void"]);
     expect(names()).toEqual(["void"]);
   });
 
@@ -244,13 +250,38 @@ describe("the Explorer View", () => {
     const requests = serveDisk();
     renderWithQueries(<Explorer initial={{ path: "/home/me", root: "/home/me" }} />);
     fireEvent.contextMenu(await screen.findByText("proj"));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Terminal here" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Terminal" }));
     await waitFor(() => {
       const created = requests.find((request) => request.method === "POST");
       expect(created?.url).toMatch(/\/api\/terminals$/);
     });
     const created = requests.find((request) => request.method === "POST");
     expect(await created?.clone().json()).toEqual({ directory: "/home/me/proj" });
+  });
+
+  it("opens a new Terminal in a folder by its button, here or beside", async () => {
+    const requests = serveDisk();
+    const open = vi.fn<OpenView>();
+    renderWithQueries(<Explorer initial={{ path: "/home/me", root: "/home/me" }} open={open} />);
+    const terminal = { kind: "terminal", params: { id: "T1" } };
+    const button = await screen.findByRole("button", { name: "New terminal in proj" });
+    expect(screen.queryByRole("button", { name: "New terminal in notes.md" })).toBeNull();
+    await userEvent.click(button);
+    await waitFor(() =>
+      expect(open).toHaveBeenCalledWith(terminal, { beside: false, preview: true }),
+    );
+    fireEvent(button, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+    expect(open).toHaveBeenLastCalledWith(terminal, { beside: true, preview: true });
+    // The bar's, in the folder shown.
+    await userEvent.click(screen.getByRole("button", { name: "New terminal in this folder" }));
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(3));
+    const created = requests.filter((request) => request.method === "POST");
+    expect(await Promise.all(created.map((request) => request.clone().json()))).toEqual([
+      { directory: "/home/me/proj" },
+      { directory: "/home/me/proj" },
+      { directory: "/home/me" },
+    ]);
   });
 
   it("goes into a folder from its menu, within the same root", async () => {
@@ -288,7 +319,12 @@ describe("the Explorer View", () => {
     ).toEqual([
       ["Find files and folders by name", "Hidden files"],
       ["Close all folders", "Refresh"],
-      ["Commit history of me", "Changes in me", "Diff of the changes in me"],
+      [
+        "New terminal in this folder",
+        "Commit history of me",
+        "Changes in me",
+        "Diff of the changes in me",
+      ],
     ]);
   });
 

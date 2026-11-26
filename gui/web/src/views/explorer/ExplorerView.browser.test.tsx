@@ -19,10 +19,12 @@ import type { FileEntry } from "./rows";
 
 const folder = (name: string, items: number) => fileEntry(name, { kind: "directory", items });
 
-/** A Checkout at /r: a folder holding a folder of many files, and files of some sizes. */
+/** A Checkout at /r: a folder holding a folder of many files, an untracked folder, and files of
+ * some sizes. */
 const DISK: Record<string, FileEntry[]> = {
   "/r": [
     folder("a", 2),
+    { ...folder("new", 0), status: "?" },
     fileEntry("small.txt", { size: 486 }),
     fileEntry("big.txt", { size: 19_000 }),
     fileEntry("README.md", { size: 5, status: "M", worktree: "M" }),
@@ -185,6 +187,37 @@ describe("the Explorer's tree, as drawn", () => {
     await waitFor(() => expect(getComputedStyle(diff).visibility).toBe("visible"));
     expect(box(diff).right).toBeLessThanOrEqual(box(row.querySelector("[data-column=git]")).left);
     expect(box(diff).left).toBeGreaterThanOrEqual(box(row.querySelector("bdi")).left);
+  });
+
+  it("shows a new Terminal before the History of a folder, after its name", async () => {
+    await explorer();
+    const row = rowOf("a");
+    await userEvent.hover(row.querySelector("bdi") as Element);
+    const terminal = await screen.findByRole("button", { name: "New terminal in a" });
+    const history = await screen.findByRole("button", { name: "Commit history of a" });
+    await waitFor(() => expect(getComputedStyle(terminal).visibility).toBe("visible"));
+    expect(box(terminal).right).toBeLessThanOrEqual(box(history).left);
+    expect(box(history).right).toBeLessThanOrEqual(
+      box(row.querySelector("[data-column=git]")).left,
+    );
+    expect(box(terminal).left).toBeGreaterThanOrEqual(box(row.querySelector("bdi")).left);
+  });
+
+  it("keeps a folder's Terminal in line where it has no History, as git does not track it", async () => {
+    await explorer();
+    const terminalOf = async (name: string) => {
+      await userEvent.hover(rowOf(name).querySelector("bdi") as Element);
+      const terminal = await screen.findByRole("button", { name: `New terminal in ${name}` });
+      await waitFor(() => expect(getComputedStyle(terminal).visibility).toBe("visible"));
+      return box(terminal);
+    };
+    const tracked = await terminalOf("a");
+    await waitFor(() =>
+      expect(rowOf("new").querySelector("[data-column=git]")?.textContent).toBe("?"),
+    );
+    expect(screen.queryByRole("button", { name: "Commit history of new" })).toBeNull();
+    const untracked = await terminalOf("new");
+    expect(untracked.left).toBeCloseTo(tracked.left, 0);
   });
 
   it("hides a row's links once the pointer left it, also after a press dragged off them", async () => {

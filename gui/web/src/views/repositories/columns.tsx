@@ -5,8 +5,8 @@ import { listColumnHelper } from "../../components/list/table";
 import { forgePage } from "../../forges";
 import type { Address } from "../address";
 import type { Checkout } from "../checkout";
-import { ChangesLinks } from "../comparison/ChangesLinks";
-import { ViewLink } from "../ViewLink";
+import { changesLinks } from "../comparison/ChangesLinks";
+import { type Link, LinkOf, terminalLink } from "../links";
 import styles from "./RepositoriesView.module.css";
 import {
   activeAt,
@@ -37,52 +37,60 @@ function eventsAt(entry: Entry): Address {
 }
 
 /**
- * The Views of a row: Events for all; then the Explorer, History and the Graph for a Checkout, the
- * Graph of the Clone of a Worktree at its HEAD; then Changes and Diff for one with a working tree.
- * What it is first, then what git has of it.
+ * The buttons of a row, each in its place, `undefined` where it has none: Events for all; then
+ * the Explorer, a new Terminal (where present), History and the Graph for a Checkout, the Graph
+ * of the Clone of a Worktree at its HEAD; then Changes and Diff for one with a working tree. What
+ * it is first, then what git has of it. Its menu holds the same.
  */
-function Views({ entry, home }: { entry: Entry; home: string | undefined }) {
+export function rowLinks(entry: Entry, home: string | undefined): (Link | undefined)[] {
   const name = nameText(entry, home);
   const state = checkout(entry);
   const params: Checkout | undefined =
     state && (entry.type === "worktree" ? { worktree: state.id } : { clone: state.id });
-  return (
-    <span className={styles.views}>
-      <ViewLink address={eventsAt(entry)} label={`Events of ${name}`} />
-      {state ? (
-        <ViewLink
-          address={{ kind: "explorer", params: { path: state.path, root: state.path } }}
-          label={`Files of ${name}`}
-        />
-      ) : (
-        <span />
-      )}
-      {params ? (
-        <ViewLink address={{ kind: "history", params }} label={`Commit history of ${name}`} />
-      ) : (
-        <span />
-      )}
-      {entry.type === "repository" ? (
-        <span />
-      ) : (
-        <ViewLink
-          address={{
+  const graph: Link | undefined =
+    entry.type === "repository"
+      ? undefined
+      : {
+          id: "graph",
+          name: "Graph",
+          label: `Graph of the branches of ${name}`,
+          address: {
             kind: "graph",
             params:
               entry.type === "worktree"
                 ? { clone: entry.clone.id, at: entry.worktree.id }
                 : { clone: entry.clone.id },
-          }}
-          label={`Graph of the branches of ${name}`}
-        />
-      )}
-      {params && state?.staged !== null ? ( // not for a bare Clone
-        <ChangesLinks checkout={params} what={`changes in ${name}`} state={state} />
-      ) : (
-        <>
-          <span />
-          <span />
-        </>
+          },
+        };
+  return [
+    { id: "events", name: "Events", label: `Events of ${name}`, address: eventsAt(entry) },
+    state && {
+      id: "explorer",
+      name: "Files",
+      label: `Files of ${name}`,
+      address: { kind: "explorer", params: { path: state.path, root: state.path } },
+    },
+    state?.present ? terminalLink(state.path, name) : undefined,
+    params && {
+      id: "history",
+      name: "History",
+      label: `Commit history of ${name}`,
+      address: { kind: "history", params },
+    },
+    graph,
+    ...(params && state?.staged !== null // not for a bare Clone
+      ? changesLinks({ checkout: params, what: `changes in ${name}`, state })
+      : [undefined, undefined]),
+  ];
+}
+
+/** The buttons of a row, each in its column, an empty cell where it has none. */
+function Views({ entry, home }: { entry: Entry; home: string | undefined }) {
+  return (
+    <span className={styles.views}>
+      {rowLinks(entry, home).map((link, index) =>
+        // biome-ignore lint/suspicious/noArrayIndexKey: each place holds the same button, or none
+        link ? <LinkOf key={index} link={link} /> : <span key={index} />,
       )}
     </span>
   );
@@ -122,7 +130,7 @@ export const columns = column.columns([
     },
   }),
   column.display({
-    id: "views", // its Events, Explorer, History, Graph, Changes and Diff, each in its place, lined up
+    id: "views", // its Events, Explorer, Terminal, History, Graph, Changes and Diff, lined up
     enableResizing: false,
     meta: { width: "var(--views)" },
     cell: ({ row, table }) => <Views entry={row.original} home={table.options.meta?.home} />,

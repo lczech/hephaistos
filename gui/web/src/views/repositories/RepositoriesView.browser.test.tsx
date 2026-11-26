@@ -53,6 +53,25 @@ describe("the Repositories View, drawn", () => {
     expect(weights[0]).toBeGreaterThan(weights[1] ?? 0);
   });
 
+  it("lines up each button of a row in its place, also where a row has none before it", async () => {
+    await repositories();
+    const left = (name: string) =>
+      screen.getByRole("button", { name }).getBoundingClientRect().left;
+    expect(left("Events of r")).toBeCloseTo(left("Events of ~/r"), 0);
+    expect(left("Events of ~/r")).toBeCloseTo(left("Events of .worktrees/feature"), 0);
+    expect(left("New terminal in ~/r")).toBeCloseTo(left("New terminal in .worktrees/feature"), 0);
+    expect(left("Diff of the changes in ~/r")).toBeCloseTo(
+      left("Diff of the changes in .worktrees/feature"),
+      0,
+    );
+    // On one line: a place for each.
+    const top = (name: string) => screen.getByRole("button", { name }).getBoundingClientRect().top;
+    expect(top("Diff of the changes in ~/r")).toBeCloseTo(top("Events of ~/r"), 0);
+    // Between Files and History, its own place.
+    expect(left("New terminal in ~/r")).toBeGreaterThan(left("Files of ~/r"));
+    expect(left("Commit history of ~/r")).toBeGreaterThan(left("New terminal in ~/r"));
+  });
+
   it("in two lines, puts a Repository on one, and a Checkout's branch and when below it", async () => {
     localStorage.setItem("hephaistos.lists.repositories.layout", '"lines"');
     await repositories();

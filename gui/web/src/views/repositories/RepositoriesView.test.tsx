@@ -58,12 +58,81 @@ describe("the Repositories View", () => {
     renderWithQueries(<Repositories open={open} />);
     await listed();
     fireEvent.contextMenu(screen.getByText("~/old"));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Terminal here" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Terminal" }));
     await waitFor(() =>
-      expect(open).toHaveBeenCalledWith({ kind: "terminal", params: { id: "T1" } }),
+      expect(open).toHaveBeenCalledWith({ kind: "terminal", params: { id: "T1" } }, undefined),
     );
     const created = requests.find((request) => request.method === "POST");
     expect(await created?.clone().json()).toEqual({ directory: "/home/me/old" });
+  });
+
+  it("holds the buttons of a row in its menu, as the row shows them", async () => {
+    serveRepositories();
+    const open = vi.fn<OpenView>();
+    renderWithQueries(<Repositories open={open} />);
+    await listed();
+    const menuOf = async (name: string) => {
+      fireEvent.contextMenu(screen.getByText(name));
+      const menu = await screen.findByRole("menu", { name: `Actions on ${name}` });
+      const groups = [...menu.querySelectorAll('[role="group"]')];
+      const labels = (holder: Element) =>
+        within(holder as HTMLElement)
+          .getAllByRole("menuitem")
+          .map((item) => item.textContent);
+      const shown = groups.length > 0 ? groups.map(labels) : [labels(menu)];
+      await userEvent.keyboard("{Escape}");
+      return shown;
+    };
+    expect(await menuOf("~/recent")).toEqual([
+      ["Events", "Files", "Terminal"],
+      ["History", "Graph", "Changes", "Diff"],
+    ]);
+    expect(await menuOf("recent")).toEqual([["Events"]]);
+    expect(await menuOf("~/idle")).toEqual([
+      ["Events", "Files"],
+      ["History", "Graph", "Changes", "Diff"],
+    ]);
+    fireEvent.contextMenu(screen.getByText(".worktrees/feature"));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Graph" }));
+    expect(open).toHaveBeenCalledWith(
+      { kind: "graph", params: { clone: "clone-recent", at: "wt-recent-feature" } },
+      { preview: true },
+    );
+  });
+
+  it("opens a new Terminal at a Checkout by its button, here or beside", async () => {
+    const requests = serveRepositories();
+    const open = vi.fn<OpenView>();
+    renderWithQueries(<Repositories open={open} />);
+    await listed();
+    const terminal = { kind: "terminal", params: { id: "T1" } };
+    await userEvent.click(screen.getByRole("button", { name: "New terminal in ~/old" }));
+    await waitFor(() =>
+      expect(open).toHaveBeenCalledWith(terminal, { beside: false, preview: true }),
+    );
+    const feature = screen.getByRole("button", { name: "New terminal in .worktrees/feature" });
+    fireEvent(feature, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    await waitFor(() =>
+      expect(open).toHaveBeenLastCalledWith(terminal, { beside: true, preview: true }),
+    );
+    const created = requests.filter((request) => request.method === "POST");
+    expect(await Promise.all(created.map((request) => request.clone().json()))).toEqual([
+      { directory: "/home/me/old" },
+      { directory: "/home/me/recent/.worktrees/feature" },
+    ]);
+  });
+
+  it("offers a new Terminal only at a Checkout present, keeping the buttons in their places", async () => {
+    serveRepositories();
+    renderWithQueries(<Repositories />);
+    await listed();
+    expect(screen.queryByRole("button", { name: "New terminal in recent" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New terminal in ~/idle" })).toBeNull(); // missing
+    // Each row has a place for each button, empty where it has none.
+    const places = listRows().map(
+      (row) => row.querySelector('[data-column="views"] > span')?.children.length,
+    );
+    expect(new Set(places)).toEqual(new Set([7]));
   });
 
   it("lists the most recently active first, each with its Clones and their Worktrees", async () => {
@@ -246,6 +315,7 @@ describe("the Repositories View", () => {
     ).toEqual([
       "Events of ~/recent",
       "Files of ~/recent",
+      "New terminal in ~/recent",
       "Commit history of ~/recent",
       "Graph of the branches of ~/recent",
       "Changes in ~/recent",

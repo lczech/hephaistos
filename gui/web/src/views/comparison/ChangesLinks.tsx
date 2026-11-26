@@ -3,7 +3,7 @@ import { SINCE_HEAD } from "../../revisions";
 import { capitalised } from "../../text";
 import type { Address } from "../address";
 import type { Checkout } from "../checkout";
-import { ViewLink } from "../ViewLink";
+import { type Link, LinkOf } from "../links";
 
 interface Props {
   checkout: Checkout;
@@ -25,20 +25,28 @@ export function changesViews(checkout: Checkout, commit?: string): [Address, Add
 }
 
 /**
- * A commit's changes, or a Checkout's uncommitted ones, as their two Views: always both, in this
- * order: Changes, a list of the files, and Diff, all files one under the other.
+ * A commit's changes, or a Checkout's uncommitted ones, as the Links to their two Views: always
+ * both, in this order: Changes, a list of the files, and Diff, all files one under the other.
  */
-export function ChangesLinks({ checkout, commit, what, state }: Props) {
+export function changesLinks({ checkout, commit, what, state }: Props): [Link, Link] {
   const [changes, diff] = changesViews(checkout, commit);
-  const label = capitalised(what);
   // Untracked files alone are often left there for good, so they do not call for a look.
   const quiet = state !== undefined && !(state.staged || state.changed || state.conflicted);
   const untracked = state?.untracked ? `; ${state.untracked} untracked` : "";
   const note = quiet ? `no changes${untracked}` : undefined;
+  return [
+    { id: "changes", name: "Changes", label: capitalised(what), quiet, note, address: changes },
+    { id: "diff", name: "Diff", label: `Diff of the ${what}`, quiet, note, address: diff },
+  ];
+}
+
+/** The buttons of `changesLinks`. */
+export function ChangesLinks(props: Props) {
+  const [changes, diff] = changesLinks(props);
   return (
     <>
-      <ViewLink address={changes} label={label} quiet={quiet} note={note} />
-      <ViewLink address={diff} label={`Diff of the ${what}`} quiet={quiet} note={note} />
+      <LinkOf link={changes} />
+      <LinkOf link={diff} />
     </>
   );
 }

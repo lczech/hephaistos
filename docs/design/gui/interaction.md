@@ -9,6 +9,8 @@ How each looks is in [looks](looks.md).
 ### Links
 
 A link shows something: another View (`ViewLink`), or a page outside the GUI (a forge's logo, `ForgeLink`).
+A new Terminal in a directory is a link too (`TerminalLink`), the same button: each click makes another Terminal, then opens its Terminal View as a link opens a View.
+The buttons of a row and its menu come from one list of `Link`s (`views/links.tsx`), so that they cannot differ.
 A click opens it in its own Group, the middle button or Alt+click beside it ([layout](layout.md#opening)).
 A link to a View that needs no look is greyed out, e.g. a Checkout's changes when it has none.
 

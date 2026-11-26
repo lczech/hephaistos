@@ -1,18 +1,16 @@
-// What can be done with an entry of the Explorer: its Diff and History, in a lane at its row's
-// end and in its menu, which can also copy its path. Those Views need a registered Checkout.
+// What can be done with an entry of the Explorer: a new Terminal in a folder, its Diff and
+// History, in a lane at the end of its row and in its menu, which can also copy its path. Diff
+// and History need a registered Checkout.
 
 import { Copy, CopySlash, FolderInput } from "lucide-react";
 import type { Schemas } from "../../api/client";
 import type { RowAction } from "../../components/list/RowMenu";
-import { SquareTerminalPlus } from "../../drawnIcons";
 import { copyText } from "../../notice";
 import { SINCE_HEAD, WORKING_TREE } from "../../revisions";
 import { type Address, paramValues } from "../address";
 import type { Checkout } from "../checkout";
-import { viewIconClass } from "../families";
-import { viewIcon } from "../kinds";
-import type { OpenView } from "../opening";
-import { ViewLink } from "../ViewLink";
+import { type Link, LinkOf, linkAction, type Openers, terminalLink } from "../links";
+import { LinkSpace } from "../ViewLink";
 import type { Entry } from "./rows";
 
 type Shown = Extract<Entry, { type: "entry" }>;
@@ -97,28 +95,38 @@ export function showsFile(shown: Address, place: Place | undefined): boolean {
   return same && working && one("path") === place.relative;
 }
 
-/** A row's links to its Views, packed at its end: its History last, its Diff before it. */
-export function RowActions({ row, place }: { row: Shown; place: Place | undefined }) {
+/**
+ * The Links of a row: a new Terminal in a folder, its Diff and its History; in the lane at its end,
+ * its History last, and in its menu.
+ */
+function rowLinks(row: Shown, place: Place | undefined) {
   const diff = diffOf(row, place);
   const history = historyOf(row, place);
   const name = row.shown;
-  return (
-    <>
-      {diff && <ViewLink address={diff} label={`Diff of ${name}`} />}
-      {history && <ViewLink address={history} label={`Commit history of ${name}`} />}
-    </>
-  );
+  return {
+    terminal: row.folder ? terminalLink(row.path, name) : undefined,
+    diff: diff && { id: "diff", name: "Diff", label: `Diff of ${name}`, address: diff },
+    history: history && {
+      id: "history",
+      name: "History",
+      label: `Commit history of ${name}`,
+      address: history,
+    },
+  } satisfies Record<string, Link | undefined>;
 }
 
-/** A View in a row's menu, by its icon in its family's colour. */
-function opening(id: string, label: string, address: Address, openView: OpenView): RowAction {
-  return {
-    id,
-    label,
-    icon: viewIcon(address) ?? Copy,
-    iconClass: viewIconClass(address.kind),
-    onAction: () => openView(address, { preview: true }),
-  };
+/**
+ * The buttons of a row, packed at its end, shown as it is pointed at: its History last, its room
+ * kept in a Checkout where the row has none, so that a folder's Terminal and a file's Diff stay
+ * in line with those of rows that have one.
+ */
+export function RowActions({ row, place }: { row: Shown; place: Place | undefined }) {
+  const { terminal, diff, history } = rowLinks(row, place);
+  const links = [terminal, diff, history].map(
+    (link) => link && <LinkOf key={link.id} link={link} />,
+  );
+  const kept = place !== undefined && !history && (terminal || diff);
+  return kept ? [...links, <LinkSpace key="history" />] : links;
 }
 
 /**
@@ -128,10 +136,10 @@ function opening(id: string, label: string, address: Address, openView: OpenView
 export function rowMenu(
   row: Shown,
   place: Place | undefined,
-  openView: OpenView,
+  openers: Openers,
   goInto: (path: string) => void,
-  terminalHere?: (path: string) => void,
 ) {
+  const { terminal, diff, history } = rowLinks(row, place);
   const into: RowAction[] = row.folder
     ? [
         {
@@ -140,25 +148,10 @@ export function rowMenu(
           icon: FolderInput,
           onAction: () => goInto(row.path),
         },
-        ...(terminalHere
-          ? [
-              {
-                id: "terminal",
-                label: "Terminal here",
-                icon: SquareTerminalPlus,
-                iconClass: viewIconClass("terminal"),
-                onAction: () => terminalHere(row.path),
-              },
-            ]
-          : []),
       ]
     : [];
-  const diff = diffOf(row, place);
-  const history = historyOf(row, place);
-  const views = [
-    ...(diff ? [opening("diff", "Diff", diff, openView)] : []),
-    ...(history ? [opening("history", "History", history, openView)] : []),
-  ];
+  if (terminal) into.push(linkAction(terminal, openers));
+  const views = [diff, history].flatMap((link) => (link ? [linkAction(link, openers)] : []));
   const copies: RowAction[] = [
     {
       id: "absolute",

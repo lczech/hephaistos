@@ -5,16 +5,19 @@ import { LayoutToggle } from "../../components/list/LayoutToggle";
 import { List } from "../../components/list/List";
 import { useList } from "../../components/list/table";
 import { BarEnd, BarGroup, ViewBar, ViewPage } from "../../components/ViewBar";
-import { SquareTerminalPlus } from "../../drawnIcons";
 import { useNow } from "../../useNow";
 import { loadErrorText, useKeptError } from "../CheckoutError";
-import { viewIconClass } from "../families";
 import type { ViewProps } from "../index";
+import { type Link, linkAction } from "../links";
+import { useOpenView } from "../opening";
 import { useTerminalHere } from "../terminals/here";
-import { columns } from "./columns";
+import { columns, rowLinks } from "./columns";
 import styles from "./RepositoriesView.module.css";
 import { RepositoryDetails } from "./RepositoryDetails";
-import { checkout, entries, entryId, nameText, sortFragment, sorting, tone } from "./rows";
+import { entries, entryId, nameText, sortFragment, sorting, tone } from "./rows";
+
+/** The Links of a row about what it is, in the first group of its menu; what git has, after. */
+const OWN = new Set(["events", "explorer", "terminal"]);
 
 /**
  * The Repositories, each with its Clones and their Worktrees within it, as `repo show` lists
@@ -25,6 +28,7 @@ export function RepositoriesView({ fragment, setFragment }: ViewProps) {
   const error = useKeptError(repositories, null);
   const home = useInfo().data?.home;
   const now = useNow(10_000);
+  const openView = useOpenView();
   const terminalHere = useTerminalHere();
   const listed = entries(repositories.data ?? []);
   const sorted = sorting(fragment);
@@ -71,17 +75,13 @@ export function RepositoriesView({ fragment, setFragment }: ViewProps) {
         detailsLabel="Details"
         details={(entry) => <RepositoryDetails entry={entry} now={now} home={home} />}
         menu={(entry) => {
-          const state = checkout(entry);
-          const path = state?.present ? state.path : undefined;
-          if (!path) return undefined; // a Repository, or a Checkout missing
-          const action = {
-            id: "terminal",
-            label: "Terminal here",
-            icon: SquareTerminalPlus,
-            iconClass: viewIconClass("terminal"),
-            onAction: () => terminalHere(path),
-          };
-          return { label: `Actions on ${nameText(entry, home)}`, groups: [[action]] };
+          // As the row shows them: what it is, then what git has of it.
+          const links = rowLinks(entry, home).flatMap((link) => link ?? []);
+          const action = (link: Link) => linkAction(link, { openView, terminalHere });
+          const own = links.filter((link) => OWN.has(link.id)).map(action);
+          const git = links.filter((link) => !OWN.has(link.id)).map(action);
+          const groups = [own, git].filter((group) => group.length > 0);
+          return { label: `Actions on ${nameText(entry, home)}`, groups };
         }}
       />
     </ViewPage>

@@ -44,8 +44,9 @@ A Diff's file header names the file and its lines, not the comparison again.
 ## Repositories
 
 The Repositories View lists the Repositories, their Clones and Worktrees as a tree, each with its state and activity.
-The row of a Checkout links to its Events and its files in the Explorer, then to what git has of it: its History, Graph, Changes and Diff; that of a Worktree to the Graph of its Clone, at its HEAD (`at`).
-Its menu opens a new Terminal there, "Terminal here", then its Terminal View.
+The row of a Checkout links to its Events, its files in the Explorer and, where it is present, a new Terminal there, then to what git has of it: its History, Graph, Changes and Diff; that of a Worktree to the Graph of its Clone, at its HEAD (`at`).
+Each button has its place in every row, empty where the row has none, so that they line up.
+Its menu holds the same, "Terminal" for the new Terminal: what it is, then what git has of it.
 
 ## Terminals
 
@@ -307,7 +308,7 @@ With `root`, it never shows a Directory above that one, `root` itself without `p
 `root` shapes the View only: the Server lists any Directory for the Token, as the command line would.
 The bar shows the path, from the name of `root`, else from `~` under the home directory, each part showing that Directory instead, in the same Panel; it shows once the home directory is known, so that it does not change from `/home/me` to `~`.
 "Go into folder", in the menu of the row of a folder, shows that folder instead, as the parts of the path go back up.
-Where the Directory shown lies in a registered Checkout, the bar links to its History, Changes and Diff, as the row of the Checkout in Repositories does, before the reload button, as Changes and the Diff place theirs.
+The bar makes a new Terminal in the Directory shown; where it lies in a registered Checkout, it links after that to its History, Changes and Diff, as the row of the Checkout in Repositories does, after the reload button, as Changes and the Diff place theirs.
 Folders come first, then files, by name as people sort them: case ignored, numbers by their value, as VS Code does.
 A folder opens and closes; it is asked for once opened, or once pointed at or focused, so that opening shows it at once.
 A folder known to show nothing, once its listing came, opened or asked for ahead, or as the size column says `0 items`, has no chevron, keeps its closed icon and opens nothing, as VS Code has it; one holding only hidden entries is so while they are left out.
@@ -325,13 +326,13 @@ Icons say what an entry is: a folder, open or not; a Checkout's top, registered;
 A file's kind comes from its name: exact names first, ours then GitHub's Linguist's (`CMakeLists.txt`), but for locks and configs, which our extensions say better than Linguist's formats (`uv.lock`); then extensions, our own table first, for binary files and some we show otherwise, then Linguist's, by the language's type or, for a few, the language (`components/files/kinds.ts`).
 Extensions Linguist leaves undecided, as languages of different types claim them, are listed in a test, so that an update leaving more fails there.
 Files open nothing yet.
-Pointing at a row shows its links after its name: its History, inside a registered Checkout or for the top of one, all its files, not for what git ignores or does not track, as it has no commits of those, nor for `.git`, and before it its Diff since HEAD, for a file with changes.
+Pointing at a row shows its links after its name: a new Terminal in a folder; its History, inside a registered Checkout or for the top of one, all its files, not for what git ignores or does not track, as it has no commits of those, nor for `.git`, and before it its Diff since HEAD, for a file with changes.
 Its menu has them too, after going into a folder, then copying its absolute path, and its path in its Checkout.
 What was copied shows in the status bar for a while (`notice.ts`).
 A file's row is marked while a Diff of it comparing the working tree, either way, is shown in any Group, from wherever it was opened: it is about the file as the Explorer shows it, on disk; a commit's changes or the staged ones are not.
 It is asked again on a hint, on focus and by its reload button.
 The Explorer opens from the row of a Checkout in Repositories, limited to it (`root`), and from the View menu, at the home directory.
-The menu of a folder opens a new Terminal there, "Terminal here", then its Terminal View.
+Its menu has the new Terminal, "Terminal", after going into a folder.
 
 ### Finding by name
 
