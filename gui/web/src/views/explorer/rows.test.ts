@@ -69,10 +69,10 @@ describe("the Explorer's rows", () => {
 
   it("say what is asked for, and what cannot be", () => {
     const loaded = (path: string): Loaded<FileEntry> =>
-      path === "/r" ? { items: DISK["/r"] ?? [], count: 7 } : { error: "not allowed to list" };
+      path === "/r" ? { items: DISK["/r"] ?? [], count: 7 } : { error: "Permission denied" };
     expect(text(rows("/r", { ...making([".git/"]), loaded }))).toEqual([
       ".git",
-      "  (Could not load: not allowed to list)",
+      "  (Could not load: Permission denied)",
       "src",
       ".env",
       "B2.txt",

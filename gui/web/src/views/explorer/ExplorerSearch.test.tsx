@@ -54,7 +54,7 @@ function serveDisk({ refused = false, paths, stopped, wait }: Serving = {}): Req
       const query = new URL(request.url).searchParams;
       const path = query.get("path") ?? "";
       await wait?.(query);
-      if (refused) return json({ error: `not allowed to list ${path}`, checkout: null }, 403);
+      if (refused) return json({ error: `${path}: Permission denied`, checkout: null }, 403);
       const all = paths ?? pathsBelow(path);
       const hidden = query.get("hidden") !== "false";
       const answer: Schemas["PathsJson"] = {
@@ -273,7 +273,7 @@ describe("finding in the Explorer", () => {
   it("says when it may not list the Directory, as a problem", async () => {
     serveDisk({ refused: true });
     await finding("ma");
-    const said = await screen.findByText("Could not find: not allowed to list /home/me");
+    const said = await screen.findByText("Could not find: /home/me: Permission denied");
     expect(said.className).toMatch(/problem/);
   });
 

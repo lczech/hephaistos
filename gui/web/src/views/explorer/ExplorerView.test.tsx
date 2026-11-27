@@ -38,7 +38,9 @@ function serveDisk(): Request[] {
     "GET /api/files": (request) => {
       const path = new URL(request.url).searchParams.get("path") ?? "";
       const entries = DISK[path];
-      if (!entries) return json({ error: `nothing is at ${path}`, checkout: null }, 404);
+      if (!entries) {
+        return json({ error: `${path}: No such file or directory`, checkout: null }, 404);
+      }
       const answer: Schemas["FilesJson"] = { path, top: null, entries, count: entries.length };
       return json(answer);
     },
@@ -468,7 +470,7 @@ describe("the Explorer View", () => {
       "GET /api/files": (request) => {
         const path = new URL(request.url).searchParams.get("path") ?? "";
         if (path === "/home/x/closed") {
-          return json({ error: `not allowed to list ${path}`, checkout: null }, 403);
+          return json({ error: `${path}: Permission denied`, checkout: null }, 403);
         }
         if (path === "/home/x/gone") {
           return json({ error: "not allowed, as it says nothing", checkout: null }, 404);
@@ -491,7 +493,7 @@ describe("the Explorer View", () => {
   });
 
   it("keeps a folder's lock and why, while asking again", async () => {
-    const closed = failing("not allowed to list /home/x/closed", 403);
+    const closed = failing("/home/x/closed: Permission denied", 403);
     serve({
       "GET /api/info": () => json(info()),
       "GET /api/repositories": () => json([]),
@@ -609,7 +611,8 @@ describe("the Explorer View", () => {
   it("says why a Directory cannot be listed", async () => {
     serveDisk();
     renderWithQueries(<Explorer initial={{ path: "/nowhere" }} />);
-    expect(await screen.findByText(/Could not load: nothing is at \/nowhere/)).toBeInTheDocument();
+    const said = /Could not load: \/nowhere: No such file or directory/;
+    expect(await screen.findByText(said)).toBeInTheDocument();
   });
 
   it("takes a path and a root typed with a final slash as without", async () => {

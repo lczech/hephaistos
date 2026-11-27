@@ -16,6 +16,7 @@ from typing import Literal, get_args
 
 from hephaistos.core.utils import git
 from hephaistos.core.utils.errors import HephaistosError
+from hephaistos.core.utils.paths import stat_or_none
 
 type Kind = Literal["file", "directory", "symlink", "other"]
 type Field = Literal["size", "modified", "git"]
@@ -118,12 +119,18 @@ def checked(path: Path) -> Path:
     """`path`, if it is an absolute path of a directory this user may list."""
     if not path.is_absolute():
         raise FilesError(f"not an absolute path: {path}", "invalid")
-    if not path.exists():
-        raise FilesError(f"nothing is at {path}", "missing")
-    if not path.is_dir():
-        raise FilesError(f"not a directory: {path}", "invalid")
+    try:
+        info = stat_or_none(path)
+    except PermissionError:
+        raise FilesError(f"{path}: Permission denied", "denied") from None
+    except OSError as error:
+        raise FilesError(f"could not list {path}: {error.strerror}", "unreadable") from None
+    if info is None:
+        raise FilesError(f"{path}: No such file or directory", "missing")
+    if not stat.S_ISDIR(info.st_mode):
+        raise FilesError(f"{path}: Not a directory", "invalid")
     if not os.access(path, os.R_OK | os.X_OK):
-        raise FilesError(f"not allowed to list {path}", "denied")
+        raise FilesError(f"{path}: Permission denied", "denied")
     return path
 
 
@@ -218,9 +225,9 @@ def listing(path: Path, fields: frozenset[Field] = frozenset(), *, max_entries: 
         with os.scandir(directory) as found:
             names = sorted(found, key=lambda item: item.name)
     except PermissionError:
-        raise FilesError(f"not allowed to list {path}", "denied") from None
-    except FileNotFoundError:
-        raise FilesError(f"nothing is at {path}", "missing") from None  # gone meanwhile
+        raise FilesError(f"{path}: Permission denied", "denied") from None
+    except FileNotFoundError:  # gone meanwhile
+        raise FilesError(f"{path}: No such file or directory", "missing") from None
     except OSError as error:
         raise FilesError(f"could not list {path}: {error.strerror}", "unreadable") from None
     statuses = _git(directory) if "git" in fields else None

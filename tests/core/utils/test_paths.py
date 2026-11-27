@@ -21,6 +21,7 @@ from hephaistos.core.utils.paths import (
     parse_mountinfo,
     private_directory,
     shell_path,
+    stat_or_none,
     tree_size,
 )
 
@@ -180,3 +181,24 @@ def test_tree_size_counts_files_below_without_links(tmp_path: Path) -> None:
     (tmp_path / "loop").symlink_to(tmp_path, target_is_directory=True)
     assert tree_size(tmp_path) == 15
     assert tree_size(tmp_path / "gone") == 0
+
+
+def test_stat_or_none_says_what_is_at_a_path(tmp_path: Path) -> None:
+    (tmp_path / "file").write_text("")
+    (tmp_path / "loop").symlink_to(tmp_path / "loop")
+    info = stat_or_none(tmp_path)
+    assert info is not None
+    assert stat.S_ISDIR(info.st_mode)
+    for nothing in ("gone", "file/below", "loop", "null\0byte"):
+        assert stat_or_none(tmp_path / nothing) is None
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may search any directory")
+def test_stat_or_none_raises_where_it_cannot_tell(tmp_path: Path) -> None:
+    closed = tmp_path / "closed"
+    closed.mkdir(mode=0o600)  # readable, but not searchable
+    try:
+        with pytest.raises(PermissionError):
+            stat_or_none(closed / "inside")
+    finally:
+        closed.chmod(0o700)

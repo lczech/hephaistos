@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.12", "3.14"]  # floor and newest; bump by hand
+        python: ["3.12", "3.13", "3.14", "3.15"]  # every minor from the floor to the newest; add by hand
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.2.0

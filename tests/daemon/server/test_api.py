@@ -321,7 +321,7 @@ def test_files_as_the_cli_lists_them(client: TestClient, repo: Path) -> None:
     ("params", "status", "error"),
     [
         ({"path": "relative"}, 400, "not an absolute path"),
-        ({"path": "/nowhere/at/all"}, 404, "nothing is at"),
+        ({"path": "/nowhere/at/all"}, 404, "No such file or directory"),
         ({"path": "/", "fields": ["colour"]}, 400, ""),
     ],
 )
@@ -343,7 +343,7 @@ def test_files_refused_by_the_system(
         denied = client.get("/api/files", params={"path": str(closed)})
     finally:
         closed.chmod(0o700)
-    assert (denied.status_code, denied.json()["error"]) == (403, f"not allowed to list {closed}")
+    assert (denied.status_code, denied.json()["error"]) == (403, f"{closed}: Permission denied")
 
     def unreadable(*_: object, **__: object) -> files.Listing:
         raise files.FilesError("cannot list /x: Input/output error", "unreadable")
@@ -387,7 +387,7 @@ def test_file_paths_hidden_and_ignored_as_asked(client: TestClient, repo: Path) 
 def test_file_paths_refused(client: TestClient, tmp_path: Path) -> None:
     response = client.get("/api/files/paths", params={"path": "/nowhere/at/all"})
     assert response.status_code == 404
-    assert "nothing is at" in response.json()["error"]
+    assert "No such file or directory" in response.json()["error"]
     assert client.get("/api/files/paths", params={"path": "relative"}).status_code == 400
     closed = tmp_path / "closed"
     closed.mkdir(mode=0o000)

@@ -44,6 +44,7 @@ from hephaistos.core.terminals.tmux import (
     socket_name,
     terminal_scopes,
     terminal_unit,
+    tmux_path,
 )
 from hephaistos.core.utils import processes
 from hephaistos.core.utils import scopes as scopes_module
@@ -115,6 +116,26 @@ def test_socket_names(tmp_path: Path) -> None:
     assert own.startswith("hephaistos-")
     assert own == socket_name("auto", {"HEPHAISTOS_HOME": f"{tmp_path}/."})
     assert own != socket_name("auto", {"HEPHAISTOS_HOME": str(tmp_path / "other")})
+
+
+def test_tmux_path_reads_escapes_where_that_names_a_path(tmp_path: Path) -> None:
+    (tmp_path / "a\x1fb").mkdir()
+    assert tmux_path(f"{tmp_path}/a\\037b") == tmp_path / "a\x1fb"
+    (tmp_path / "c\\037d").mkdir()  # where both exist, the text as printed names it
+    (tmp_path / "c\x1fd").mkdir()
+    assert tmux_path(f"{tmp_path}/c\\037d") == tmp_path / "c\\037d"
+    assert tmux_path(f"{tmp_path}/gone\\000") == tmp_path / "gone\\000"  # a null byte: none
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may search any directory")
+def test_tmux_path_raises_where_it_cannot_tell(tmp_path: Path) -> None:
+    closed = tmp_path / "closed"
+    closed.mkdir(mode=0o600)
+    try:
+        with pytest.raises(PermissionError):
+            tmux_path(f"{closed}/a\\037b")
+    finally:
+        closed.chmod(0o700)
 
 
 def test_the_scopes_of_terminals_are_named_by_their_socket(tmp_path: Path) -> None:

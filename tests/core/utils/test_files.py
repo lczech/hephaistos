@@ -69,8 +69,8 @@ def test_lists_at_most_some_counting_all(tmp_path: Path) -> None:
     ("path", "reason", "message"),
     [
         ("relative", "invalid", "not an absolute path"),
-        ("{tmp}/missing", "missing", "nothing is at"),
-        ("{tmp}/file", "invalid", "not a directory"),
+        ("{tmp}/missing", "missing", ": No such file or directory$"),
+        ("{tmp}/file", "invalid", ": Not a directory$"),
     ],
 )
 def test_refuses_what_it_cant_list(tmp_path: Path, path: str, reason: str, message: str) -> None:
@@ -85,8 +85,11 @@ def test_refuses_a_directory_it_may_not_list(tmp_path: Path) -> None:
     closed = tmp_path / "closed"
     closed.mkdir(mode=0o000)
     try:
-        with pytest.raises(FilesError, match="not allowed") as raised:
+        with pytest.raises(FilesError, match=r": Permission denied$") as raised:
             files.listing(closed, max_entries=100)
+        assert raised.value.reason == "denied"
+        with pytest.raises(FilesError, match=r": Permission denied$") as raised:
+            files.listing(closed / "inside", max_entries=100)  # not missing: it cannot be told
         assert raised.value.reason == "denied"
     finally:
         closed.chmod(0o700)

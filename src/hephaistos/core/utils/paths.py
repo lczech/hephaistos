@@ -1,5 +1,6 @@
 """Where our files live, and what kind of filesystem a path is on."""
 
+import errno
 import os
 import re
 import shlex
@@ -104,6 +105,27 @@ def absolute_home(env: MutableMapping[str, str] = os.environ) -> None:
 def machine_key() -> str:
     """Names this Machine's subdirectories, so that shared home directories need no config."""
     return os_machine_id() or socket.gethostname()
+
+
+# Where stat fails so, nothing is at the path, as `Path.exists` of Python 3.12 counted.
+_MISSING = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOOP})
+
+
+def stat_or_none(path: Path) -> os.stat_result | None:
+    """What stat says of `path`, following symlinks; None if nothing is at it.
+
+    Nothing is at a path where stat fails with ENOENT, ENOTDIR, EBADF or ELOOP, or which holds a
+    null byte. Any other OSError is raised, e.g. PermissionError in a directory that cannot be
+    searched, where `Path.exists` of Python 3.14 says False and that of 3.12 raised.
+    """
+    try:
+        return path.stat()
+    except OSError as error:
+        if error.errno not in _MISSING:
+            raise
+        return None
+    except ValueError:  # a null byte, which no path holds
+        return None
 
 
 class ForeignDirectoryError(HephaistosError):

@@ -112,7 +112,7 @@ Parsed = Reply | PaneOutput | Notice
 
 
 @st.composite
-def transcripts(draw: st.DrawFn) -> tuple[bytes, list[Parsed]]:
+def control_mode_output(draw: st.DrawFn) -> tuple[bytes, list[Parsed]]:
     """What control mode writes, of replies (ours and those of tmux), output and notices, with
     what the parser gives of it."""
     lines: list[bytes] = []
@@ -146,12 +146,12 @@ def transcripts(draw: st.DrawFn) -> tuple[bytes, list[Parsed]]:
 
 
 @settings(deadline=None)  # the escaping here is slow, more so beside the tests with tmux
-@given(transcripts(), st.lists(st.integers(0, 10_000), max_size=10))
-def test_transcripts_cut_anywhere_parse_as_made(
-    transcript: tuple[bytes, list[Parsed]], cuts: list[int]
+@given(control_mode_output(), st.lists(st.integers(0, 10_000), max_size=10))
+def test_control_mode_output_cut_anywhere_parses_as_a_whole(
+    output: tuple[bytes, list[Parsed]], cuts: list[int]
 ) -> None:
     """Also cut into empty chunks, or through a line, an escape or a UTF-8 character."""
-    data, made = transcript
+    data, made = output
     parser = Parser()
     bounds = [0, *sorted(min(cut, len(data)) for cut in cuts), len(data)]
     parsed = [item for a, b in itertools.pairwise(bounds) for item in parser.feed(data[a:b])]

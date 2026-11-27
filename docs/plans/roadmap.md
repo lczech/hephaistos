@@ -35,7 +35,7 @@ Git history, the ADRs and the design docs hold the details.
   Notes for the branches that meet it: `.agents/scratch/macos/from-terminal-view.md`, `.agents/scratch/file-view/from-terminal-view.md`.
 - A lighter chain of work for agents (the user asked, 2026-11-25): one review at the end of a group of steps, not after each step and each fix-up; the full test runs before a commit of such a group only; briefs that point to the parts of the docs a step needs, not to whole files.
 - Native ways, on a branch of its own from master, soon after the terminal-view branch merged (the user asked, 2026-11-24): the mechanisms of our own where a library has its own, in [development](../ideas/development.md#native-ways).
-- tmux events, planned next (the user asked, 2026-11-26): the live status and what the same client gives, in [terminals](../ideas/terminals.md#from-tmux).
+- tmux events, planned next (the user asked, 2026-11-26): the live status and what the same client gives, in [terminals](../ideas/terminals.md#from-tmux); the stress drivers of the night of the terminal-view branch become one script there, as this step needs the same stress.
 - A test of the preload of the Desktop in Electron itself, dropping a file (the user agreed, 2026-11-26): it needs a launch by Playwright after the desktop build, Electron and a display in CI, and a way past the sandbox of Ubuntu for an Electron without its AppArmor profile.
 - A List within another's details: the outer one's keys skip its rows, but its leaving Tab to the row focused alone (`untab`) would reach the inner one's buttons too; no View nests Lists yet.
 

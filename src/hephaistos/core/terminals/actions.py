@@ -9,6 +9,7 @@ on, so its row alone changes.
 import contextlib
 import os
 import shlex
+import stat
 import time
 import uuid
 from collections.abc import Mapping, Sequence
@@ -34,7 +35,7 @@ from hephaistos.core.terminals.keeper import (
 from hephaistos.core.terminals.tmux import TmuxKeeper, listable, login_shell
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import new_id
-from hephaistos.core.utils.paths import Paths, absolute, short_path
+from hephaistos.core.utils.paths import Paths, absolute, short_path, stat_or_none
 from hephaistos.core.utils.text import escaped, is_utf8
 
 MAX_TRIES = 100  # default names tried while others take them meanwhile
@@ -72,12 +73,16 @@ def _observed(
 def _directory(directory: Path) -> Path:
     """`directory` absolute, symlinks resolved; raises HephaistosError unless one we can enter."""
     resolved = absolute(directory).resolve()
-    if not resolved.exists():
-        raise HephaistosError(f"no directory {short_path(resolved)}")
-    if not resolved.is_dir():
-        raise HephaistosError(f"{short_path(resolved)} is not a directory")
+    try:
+        info = stat_or_none(resolved)
+    except OSError as error:  # e.g. PermissionError, in a directory that cannot be searched
+        raise HephaistosError(f"{short_path(resolved)}: {error.strerror}") from None
+    if info is None:
+        raise HephaistosError(f"{short_path(resolved)}: No such file or directory")
+    if not stat.S_ISDIR(info.st_mode):
+        raise HephaistosError(f"{short_path(resolved)}: Not a directory")
     if not os.access(resolved, os.X_OK):
-        raise HephaistosError(f"cannot enter {short_path(resolved)}")
+        raise HephaistosError(f"{short_path(resolved)}: Permission denied")
     if not is_utf8(str(resolved)):
         path = short_path(resolved)
         raise HephaistosError(f"{path} is not UTF-8, as terminals need; choose another directory")

@@ -143,16 +143,18 @@ def test_a_symlink_is_resolved(set_up: Paths, proj: Path, tmp_path: Path) -> Non
 
 
 def test_directories_refused(set_up: Paths, tmp_path: Path) -> None:
-    with pytest.raises(HephaistosError, match=r"^no directory "):
+    with pytest.raises(HephaistosError, match=r": No such file or directory$"):
         actions.create(set_up, tmp_path / "missing")
     (tmp_path / "file").write_text("")
-    with pytest.raises(HephaistosError, match=r"is not a directory$"):
+    with pytest.raises(HephaistosError, match=r": Not a directory$"):
         actions.create(set_up, tmp_path / "file")
     (tmp_path / "closed").mkdir(mode=0o600)
     if os.access(tmp_path / "closed", os.X_OK):
         pytest.skip("running as root: every directory can be entered")
-    with pytest.raises(HephaistosError, match=r"^cannot enter "):
+    with pytest.raises(HephaistosError, match=r"/closed: Permission denied$"):
         actions.create(set_up, tmp_path / "closed")
+    with pytest.raises(HephaistosError, match=r"/closed/inside: Permission denied$"):
+        actions.create(set_up, tmp_path / "closed" / "inside")
 
 
 def test_the_directory_gone_later(set_up: Paths, tmp_path: Path) -> None:

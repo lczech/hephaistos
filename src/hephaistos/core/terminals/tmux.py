@@ -47,7 +47,7 @@ from hephaistos.core.terminals.tmux_stream import (
 from hephaistos.core.utils import logs, processes
 from hephaistos.core.utils import scopes as scopes_module
 from hephaistos.core.utils.errors import HephaistosError
-from hephaistos.core.utils.paths import HOME_VARIABLE, Paths
+from hephaistos.core.utils.paths import HOME_VARIABLE, Paths, stat_or_none
 from hephaistos.core.utils.scopes import Scopes
 
 log = logging.getLogger(__name__)
@@ -264,24 +264,8 @@ def tmux_path(text: str) -> Path:
     if "\\" not in text:
         return printed
     decoded = Path(os.fsdecode(_ESCAPE.sub(_unescaped, os.fsencode(text))))
-    return decoded if decoded != printed and _exists(decoded) and not _exists(printed) else printed
-
-
-# What `Path.exists` of Python 3.12 counts as missing; that of 3.14 counts every OSError so.
-_MISSING = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOOP})
-
-
-def _exists(path: Path) -> bool:
-    """Whether something is at `path`; raises OSError where that cannot be told, as stat does."""
-    try:
-        path.stat()
-    except OSError as error:
-        if error.errno not in _MISSING:
-            raise
-        return False
-    except ValueError:  # e.g. a null byte, as an escape `\000` gives
-        return False
-    return True
+    found = decoded != printed and stat_or_none(decoded) is not None
+    return decoded if found and stat_or_none(printed) is None else printed
 
 
 def scope_of(pid: int | None) -> str | None:

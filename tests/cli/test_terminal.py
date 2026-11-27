@@ -354,11 +354,13 @@ def test_errors_are_messages(tmp_path: Path) -> None:
     assert failed("create", "-n", "a.b", "-d", str(tmp_path)).startswith(
         "'a.b' is not a terminal name"
     )
-    assert failed("create", "-d", str(tmp_path / "missing")) == f"no directory {tmp_path}/missing"
+    assert failed("create", "-d", str(tmp_path / "missing")) == (
+        f"{tmp_path}/missing: No such file or directory"
+    )
     closed = tmp_path / "closed"
     closed.mkdir(mode=0)
     try:  # ours, not the readability check of Typer: entering needs execute, not read
-        assert failed("create", "-d", str(closed)) == f"cannot enter {closed}"
+        assert failed("create", "-d", str(closed)) == f"{closed}: Permission denied"
     finally:
         closed.chmod(0o700)
 
