@@ -9,12 +9,12 @@ from typing import Annotated
 import typer
 
 from hephaistos.cli import tty
-from hephaistos.cli.output import JsonOption, LimitOption, ReverseOption, parse_time, size_text
+from hephaistos.cli.output import JsonOption, LimitOption, ReverseOption, parse_time
 from hephaistos.core import config, serialize
 from hephaistos.core.utils import logs
 from hephaistos.core.utils.logs import Entry, LevelName, ProcessName, record_text
 from hephaistos.core.utils.paths import Paths, short_path
-from hephaistos.core.utils.text import number_text
+from hephaistos.core.utils.text import number_text, size_text
 
 app = typer.Typer(
     no_args_is_help=True, help="The log: what hephaistos did on this machine, for debugging it."

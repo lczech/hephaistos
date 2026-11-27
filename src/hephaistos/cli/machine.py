@@ -9,7 +9,6 @@ from hephaistos.cli.output import (
     print_fields,
     print_json,
     print_table,
-    size_text,
     time_formatter,
 )
 from hephaistos.core import serialize
@@ -21,6 +20,7 @@ from hephaistos.core.registry.mounts import mounts_of
 from hephaistos.core.serialize import HephaistosPathsJson, PathJson
 from hephaistos.core.utils.ids import id_datetime
 from hephaistos.core.utils.paths import Paths, short_path
+from hephaistos.core.utils.text import size_text
 
 app = typer.Typer(no_args_is_help=True, help="Machines: computers running hephaistos.")
 
