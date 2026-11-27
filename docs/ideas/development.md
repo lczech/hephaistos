@@ -34,3 +34,9 @@ Each is checked against the source again before its change, as the files may hav
 ## Coverage
 
 Agreed 2026-11-25 as an idea for later: coverage.py with branches, reported in CI without a minimum to pass, to show the code no test runs.
+
+## Tests in parallel
+
+Agreed 2026-11-28, on the git-timeouts branch, as a step of its own: the Python tests across all cores, by pytest-xdist (`-n auto`), as a full run takes about 11 minutes, and `scripts/test_git_versions.sh` that for each version.
+First check that the tests can run side by side: the guards, which find what a run leaves by its name in the environment (`guards.RUN_VARIABLE`) and must see each worker as part of the run; ports taken by `free_port`, which another worker may take in between; the commit-graph files written in the background, which `commit_graph.settle` waits for in each process; and the tests marked `stress`, which load the Machine on purpose.
+`scripts/test_under_load.sh` already runs suites beside each other, so most tests cope with that; those that do not are found by runs with `-n` and fixed at their cause, not by marking them serial.

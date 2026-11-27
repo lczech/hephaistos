@@ -48,9 +48,21 @@ Paths that run only in some environments get no test unless one is written for t
 - Rules for later, in `docs/development.md`: each fallback, error path and branch for an environment has a test of its own; removing a workaround or a skip compares the coverage before and after it; CI reports the coverage, without a threshold.
 - The types of the matchers of tests: `@testing-library/jest-dom` and the matchers of `@vitest/browser` both extend the `Assertion` of Vitest, with other signatures (`toHaveTextContent` with a `RegExp`, `toHaveStyle` with CSS variables); TypeScript takes the declaration it reads first, so the typecheck passes only by the order of the files, and a browser test importing `vitest/browser` that sorts earlier gives about 60 errors in other files. Likely answer: each set only where it belongs, the matchers of Vitest in browser tests and jest-dom in those of jsdom, as their documentation says.
 
+## Causes, not effects
+
+The rule is in [AGENTS.md](../../AGENTS.md): a bug is fixed at its cause; a fix of an effect says why the cause cannot be fixed.
+The user asked (2026-11-28, on the git-timeouts branch) for a sweep of the code base for fixes that handle an effect where the cause could be fixed: retries, waits, sleeps and polling, special cases, errors swallowed, tests loosened or skipped, and notes in the docs that stand in for a fix.
+Each one found gets its cause named, and is then fixed there, or kept with a comment that says why the cause cannot be fixed.
+Kept so far, with their comments: the second `list-panes` in `TmuxKeeper._listing` (`core/terminals/tmux.py`), as tmux tells no server from another failure only by its message; the polling in `processes._waited` (`core/utils/processes.py`), as no call waits for a group whose processes are not all children of the caller.
+
 ## Related
 
 A filesystem that hangs is the same problem in time rather than in errors: one stuck mount must not hold the listings and texts of the others.
 The file-view branch plans a pool per mount for all access to the files of the user ("A pool per mount" in its `docs/ideas/daemon.md`, and its roadmap): an anyio `CapacityLimiter` per Filesystem inside a global one, a cap on stuck threads per mount, and an answer at once past it.
 The items here about files (6) fit into that pool once it exists.
 `tmux_path` (`core/terminals/tmux.py`) stats (`stat_or_none`) the paths tmux prints with escapes, which a stuck network mount can hold, beyond the deadline of tmux commands, in each listing of the Terminals; it fits that pool too.
+
+The threads of a pool still stay stuck while the mount hangs, and a non-daemon thread holds up the exit of the Daemon: nothing in Python makes a thread give up a call to the filesystem.
+Filesystem work in a child process that its caller can give up on would free the caller, as for git: the caller stops waiting after its timeout, and the child ends once the call returns ([observation](../design/core/observation.md#clones)); it goes with, or instead of, the pool per mount, at the cost of a process per call or a pool of them (raised 2026-11-27, on the git-timeouts branch).
+`processes.started` (`core/utils/processes.py`) starts a command in a process group of its own and stops it as a whole; `processes.run` and git use it, the client calls of tmux (`core/terminals/tmux.py`, `tmux_stream.py`) do not yet, and could, for one way of stopping every command; they start no children of their own, so nothing leaks without it.
+The start of the Desktop by `start_new_session` is in [development](development.md) (`desktop/launch.py`) and in the plan of the macOS step; it must stay out of `processes.GROUPS`, as the Desktop outlives the CLI that starts it.
