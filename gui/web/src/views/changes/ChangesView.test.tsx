@@ -724,7 +724,7 @@ describe("the Changes View", () => {
 
   it("notes an error above the table, with the Checkout's Events", async () => {
     const checkout = { clone: "clone-proj", worktree: null, gone: null };
-    const error = "the clone at ~/proj is missing: nothing is at its path";
+    const error = "the clone at ~/proj is missing (no such directory)";
     serve({
       "GET /api/info": () => json(info()),
       "GET /api/repositories": () => json([repository("proj", [clone("proj")])]),

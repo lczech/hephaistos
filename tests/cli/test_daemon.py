@@ -63,7 +63,7 @@ def test_without_a_working_git_it_doesnt_start(
     if git is None:
         assert error == "error: git is not installed\n"
     else:
-        assert error.startswith(f"error: {bin_dir / 'git'} does not run: ")
+        assert error.startswith(f"error: cannot run {bin_dir / 'git'}: ")
 
 
 def test_a_missing_package_doesnt_start_it(

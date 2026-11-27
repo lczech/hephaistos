@@ -105,7 +105,7 @@ def test_any_directory_and_command_come_back(  # noqa: PLR0913 - fixtures, then 
             actions.create(set_up, directory, command=command, environment=environment)
         return
     if not listable(str(directory)):
-        with pytest.raises(HephaistosError, match="holds an ASCII separator"):
+        with pytest.raises(HephaistosError, match="contains an ASCII separator"):
             actions.create(set_up, directory, command=command, environment=environment)
         assert keeper.sessions() == []
         return

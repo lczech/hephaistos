@@ -95,7 +95,7 @@ def pathspec_for(path: str | None) -> list[str]:
 
 def _outside(path: str) -> ChangesError:
     """The error for a path that does not lie within the Checkout."""
-    return ChangesError(f"path must lie within the checkout, not be {path!r}")
+    return ChangesError(f"path is outside the checkout: {path!r}")
 
 
 def _empty_tree(top: Path) -> str:
@@ -440,7 +440,7 @@ def utf8_text(output: str) -> str:
 def _file_path(path: str) -> list[str]:
     """The pathspec of a file; raises ChangesError for a directory."""
     if path.endswith("/"):
-        raise ChangesError(f"a diff is of a file, not of the directory {path}")
+        raise ChangesError(f"{path}: Is a directory")
     return pathspec_for(path)
 
 

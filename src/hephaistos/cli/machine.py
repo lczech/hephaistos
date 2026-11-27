@@ -41,7 +41,7 @@ def path_text(name: str, entry: PathJson, *, exists: bool | None = None) -> str:
 
     `exists` replaces what `entry` says, e.g. recorded when the Daemon started.
     """
-    notes = [] if (entry["exists"] if exists is None else exists) else ["not there yet"]
+    notes = [] if (entry["exists"] if exists is None else exists) else ["does not exist yet"]
     if (size := entry["size"]) is not None:
         # That of the logs counts the log files alone.
         notes.append(f"{size_text(size)} of logs" if name == "logs" else size_text(size))

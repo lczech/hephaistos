@@ -345,7 +345,7 @@ def test_create_refuses_nul(client: TestClient, tmp_path: Path) -> None:
     for body in ({"directory": f"{tmp_path}/\0x"}, {"command": ["echo", "a\0b"]}):
         answer = client.post("/api/terminals", json={"directory": str(tmp_path), **body})
         assert answer.status_code == 400, answer.text
-        assert "NUL" in answer.json()["error"]
+        assert "null byte" in answer.json()["error"]
 
 
 def test_restore_a_lost_terminal(

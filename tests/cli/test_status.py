@@ -124,5 +124,5 @@ def test_status_lists_the_daemons_other_paths(paths: Paths, tmp_path: Path) -> N
         lines = runner.invoke(app, ["status"]).output.splitlines()
     heading = lines.index("Paths of the daemon, where they differ:")
     # Whether it exists comes from now, not from when the Daemon started.
-    assert lines[heading + 1] == f"  Code  {short_path(other)} (not there yet)"
+    assert lines[heading + 1] == f"  Code  {short_path(other)} (does not exist yet)"
     assert lines[heading + 2] == "Running:"

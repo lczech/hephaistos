@@ -18,7 +18,7 @@ function sized(entry: PathJson, holds: string): string {
   return entry.size === null ? holds : `${sizeText(entry.size)}, ${holds}`;
 }
 
-/** The rows of Paths, with `home` as `~`; one not there yet says so. */
+/** The rows of Paths, with `home` as `~`; one that does not exist yet says so. */
 export function pathRows(
   paths: Schemas["HephaistosPathsJson"],
   home: string | undefined,
@@ -37,6 +37,6 @@ export function pathRows(
     label,
     path: entry.path,
     shown: shortPath(entry.path, home),
-    holds: entry.exists ? holds : `not there yet; ${holds}`,
+    holds: entry.exists ? holds : `does not exist yet; ${holds}`,
   }));
 }

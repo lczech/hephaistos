@@ -333,7 +333,7 @@ Attaching to an ended Terminal is plain tmux too: its last screen shows, with th
 One whose screen went too is refused, saying how it ended and why its screen went; nothing starts in it again, as its command may have been anything.
 Attaching to a lost Terminal first starts it again, with its ID and name, as the login shell, in its last current directory, else where it started.
 A short `sh` prints a dim line first: that it is a new shell, why it was lost, when that was noticed and when it was last active, and what a command Terminal ran, which does not start again, as it may have been anything, e.g. a deployment: "hephaistos restored this terminal as a new shell, as the machine restarted (noticed 2026-11-16 09:12; last active 2026-11-15 18:03); earlier output is gone; it ran make deploy, which does not start again".
-Where the last is gone, it starts where it started; where both are, in the nearest parent of the last that exists, but the root, else in the home directory; the line says so: "~/repos/api is gone, so it starts in ~/repos".
+Where the last is gone, it starts where it started; where both are, in the nearest parent of the last that exists, but the root, else in the home directory; the line says so: "~/repos/api no longer exists, so it starts in ~/repos".
 Its row then holds no command, as it runs a shell.
 While processes of it are left in the same boot (`Keeper.leftovers`), e.g. a program that ignored SIGHUP as its server ended, restoring is refused, naming them (`StillRunningError`): "'make' is still running in terminal api; kill it first, or open a new terminal".
 With systemd, its new shell would end at once, as systemd refuses a second scope of the same name; without, what is left would count as of the new shell.

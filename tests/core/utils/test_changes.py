@@ -156,7 +156,7 @@ def test_paths_are_literal(repo: Path) -> None:
 
 @pytest.mark.parametrize("path", ["/etc", "../x", "a/../../x", ""])
 def test_paths_stay_within(repo: Path, path: str) -> None:
-    with pytest.raises(ChangesError, match="within the checkout"):
+    with pytest.raises(ChangesError, match="path is outside the checkout"):
         _changes(repo, path=path)
 
 
@@ -404,9 +404,9 @@ def test_a_patch_above_max_bytes_is_not_held(repo: Path) -> None:
 
 
 def test_diff_is_of_a_file(repo: Path) -> None:
-    with pytest.raises(ChangesError, match="not of the directory"):
+    with pytest.raises(ChangesError, match=r"^src/: Is a directory$"):
         diff(repo, "index", "working-tree", "src/", max_bytes=1000)
-    with pytest.raises(ChangesError, match="within"):
+    with pytest.raises(ChangesError, match="outside the checkout"):
         diff(repo, "index", "working-tree", "../a.txt", max_bytes=1000)
 
 

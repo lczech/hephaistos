@@ -90,7 +90,7 @@ def _directory(directory: Path) -> Path:
     if not listable(str(resolved)):  # tmux would hold a session we cannot read back
         path = short_path(resolved)
         raise HephaistosError(
-            f"{path} holds an ASCII separator (\\x1e or \\x1f), which terminals cannot start in;"
+            f"{path} contains an ASCII separator (\\x1e or \\x1f), which terminals cannot start in;"
             " choose another directory"
         )
     return resolved
@@ -219,11 +219,12 @@ def restored_in(lost: TerminalState) -> tuple[Path, str]:
     if _enterable(wanted):
         return wanted, ""
     if _enterable(lost.directory):
-        return lost.directory, f"; {short_path(wanted)} is gone, so it starts where it started"
-    parent = next((p for p in wanted.parents if p.parent != p and _enterable(p)), None)
-    if parent is None:
-        return Path.home(), f"; {short_path(wanted)} is gone, so it starts in the home directory"
-    return parent, f"; {short_path(wanted)} is gone, so it starts in {short_path(parent)}"
+        start, where = lost.directory, short_path(lost.directory)
+    elif parent := next((p for p in wanted.parents if p.parent != p and _enterable(p)), None):
+        start, where = parent, short_path(parent)
+    else:
+        start, where = Path.home(), "the home directory"
+    return start, f"; {short_path(wanted)} no longer exists, so it starts in {where}"
 
 
 #: What a restored Terminal runs first: the dim line of its hint, then the login shell.

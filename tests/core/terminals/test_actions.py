@@ -899,7 +899,7 @@ def test_a_restored_one_whose_directory_is_gone_starts_in_its_nearest_parent(
     gone.rmdir()
     gone.parent.rmdir()
     actions.attach(set_up, "api", environment={"SHELL": "/bin/sh"})
-    assert f"{gone} is gone, so it starts in {proj}" in screen(keeper, "api")
+    assert f"{gone} no longer exists, so it starts in {proj}" in screen(keeper, "api")
     assert keeper.session("api").current_directory == proj
     assert stored(set_up)["api"].directory == gone  # where it started, as before
 
@@ -922,7 +922,7 @@ def test_restoring_starts_at_home_where_no_parent_but_the_root_is_left(
     gone = Path("/nonexistent-hephaistos-test/deeper")
     assert actions.restored_in(lost_in(gone.parent / "start", gone)) == (
         tmp_path,
-        f"; {gone} is gone, so it starts in the home directory",
+        f"; {gone} no longer exists, so it starts in the home directory",
     )
     assert actions.restored_in(lost_in(tmp_path)) == (tmp_path, "")
 
@@ -932,7 +932,7 @@ def test_restoring_starts_where_it_started_if_its_last_directory_is_gone(tmp_pat
     start.mkdir()
     assert actions.restored_in(lost_in(start, gone)) == (
         start,
-        f"; {gone} is gone, so it starts where it started",
+        f"; {gone} no longer exists, so it starts in {start}",
     )
 
 

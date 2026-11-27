@@ -123,8 +123,8 @@ def list_(
     left = found.count - len(found.entries)
     if left > 0:
         typer.echo(
-            f"\n{number_text(left, 'more entry', 'more entries')} not listed, as the setting"
-            f" files.max_entries allows {found.count - left:,}"
+            f"\n{number_text(left, 'more entry', 'more entries')} not shown"
+            f" (limit: files.max_entries = {found.count - left:,})"
         )
 
 
@@ -161,13 +161,13 @@ def _print_paths(found: file_search.Paths, shown: list[str], *, as_json: bool) -
         typer.echo(path)
     if found.stopped == "max_paths":
         typer.echo(
-            f"\nStopped at {found.limit:,.0f} paths, as the setting files.max_paths allows;"
-            " search a directory further in."
+            f"\nStopped at {found.limit:,.0f} paths (limit: files.max_paths);"
+            " search a subdirectory."
         )
     elif found.stopped == "time":
         typer.echo(
-            f"\nStopped after {found.limit:g} s, as the setting files.search_seconds allows;"
-            " search a directory further in."
+            f"\nTimed out after {found.limit:g} s (limit: files.search_seconds);"
+            " search a subdirectory."
         )
 
 

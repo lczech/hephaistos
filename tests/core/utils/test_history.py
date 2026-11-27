@@ -103,7 +103,7 @@ def test_a_path_and_its_renames(repo: Path) -> None:
     assert page.next == Next(found.commits[1].parents[0], "a.txt", 0)
     rest = history(repo, path="c.txt", after=page.next, limit=2)
     assert [commit.subject for commit in rest.commits] == ["three", "one"]
-    with pytest.raises(ChangesError, match="must lie within the checkout"):
+    with pytest.raises(ChangesError, match="path is outside the checkout"):
         history(repo, path="../outside", limit=10)
 
 

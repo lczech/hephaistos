@@ -99,7 +99,7 @@ def installation() -> Installation:
             timeout=config.settings().git.timeout,
         )
     except (OSError, subprocess.SubprocessError) as error:
-        raise GitError(f"{executable} does not run: {error}") from None
+        raise GitError(f"cannot run {executable}: {error}") from None
     return Installation(Path(executable), result.stdout.strip())
 
 

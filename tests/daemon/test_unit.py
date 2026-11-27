@@ -215,7 +215,8 @@ def test_the_unit_runs_hephaistos_by_the_path_it_was_run_as(
     assert unit.installed_executable(unit.unit_file().read_text()) == link
     capsys.readouterr()
     assert run_cli(monkeypatch, "daemon", "install", "--yes", program="gone") == 1
-    assert capsys.readouterr().err == "error: cannot tell which hephaistos instance runs (gone)\n"
+    error = capsys.readouterr().err
+    assert error == "error: cannot find the hephaistos executable: gone is not a file\n"
 
 
 @pytest.mark.usefixtures("repo")

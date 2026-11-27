@@ -444,7 +444,7 @@ def test_changes_refused(client: TestClient, repo: Path) -> None:
     assert (missing.status_code, missing.json()) == (
         404,
         {
-            "error": f"the clone at {short_path(repo)} is missing: nothing is at its path",
+            "error": f"the clone at {short_path(repo)} is missing (no such directory)",
             "checkout": {"clone": clone["id"], "worktree": None, "gone": None},
         },
     )
@@ -523,7 +523,7 @@ def test_diff_of_a_file(client: TestClient, repo: Path) -> None:
     directory = client.get("/api/diff", params={**asked, "path": "src/"})
     assert (directory.status_code, directory.json()["error"]) == (
         400,
-        "a diff is of a file, not of the directory src/",
+        "src/: Is a directory",
     )
     git(repo, "add", "new.txt")
     (repo / "new.txt").write_text("one\n2\n")

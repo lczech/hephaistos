@@ -114,7 +114,7 @@ def test_says_what_is_not_listed(tmp_path: Path) -> None:
     )
     result = runner.invoke(app, ["files", "list", str(_directory(tmp_path))])
     assert result.exit_code == 0, result.output
-    assert "2 more entries not listed, as the setting files.max_entries allows 1" in result.output
+    assert "2 more entries not shown (limit: files.max_entries = 1)" in result.output
 
 
 @pytest.mark.usefixtures("paths")
@@ -184,6 +184,6 @@ def test_lists_paths_saying_where_it_stopped(tmp_path: Path) -> None:
         "README",
         "src/",
         "",
-        "Stopped at 2 paths, as the setting files.max_paths allows; search a directory further in.",
+        "Stopped at 2 paths (limit: files.max_paths); search a subdirectory.",
         "",
     ]

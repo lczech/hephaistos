@@ -79,7 +79,7 @@ def executable() -> Path:
     """The hephaistos running now, by the path it was run as: links stay links."""
     path = Path(os.path.abspath(sys.argv[0]))  # noqa: PTH100 - Path.absolute keeps `..`
     if not path.is_file():
-        raise HephaistosError(f"cannot tell which hephaistos instance runs ({sys.argv[0]})")
+        raise HephaistosError(f"cannot find the hephaistos executable: {sys.argv[0]} is not a file")
     return path
 
 

@@ -368,7 +368,7 @@ def terminal_create(paths: PathsOf, body: TerminalCreateJson | None = None) -> T
     if command is not None and not command:
         raise HTTPException(400, "command is empty")
     if "\0" in str(directory) or any("\0" in part for part in command or ()):
-        raise HTTPException(400, "a directory or command cannot hold NUL")
+        raise HTTPException(400, "a directory or command contains a null byte")
     created = terminal_actions.create(
         paths, directory, name=body.get("name"), command=command, size=_size(body)
     )
@@ -504,7 +504,7 @@ def _working_tree(
                 raise CheckoutError(404, f"{what} is on another machine", about)
             if not top.is_dir():
                 # A locked Worktree may be away for a while; any other was moved or deleted.
-                missing = ": nothing is at its path" if lock is None else f" (locked: {lock})"
+                missing = " (no such directory)" if lock is None else f" (locked: {lock})"
                 raise CheckoutError(404, f"{what} is missing{missing}", about)
             return top
         if clone is not None:
