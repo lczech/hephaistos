@@ -33,7 +33,7 @@ def parse_time(value: str, now: datetime, option: str = "--since") -> datetime:
 
 def full_time(value: datetime) -> str:
     """A point in time in local time, e.g. `2026-10-05 14:03:21`."""
-    return value.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+    return times.local_time_text(value)
 
 
 _MINUTE = 60

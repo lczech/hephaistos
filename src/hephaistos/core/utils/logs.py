@@ -22,6 +22,7 @@ from typing import Literal, NamedTuple, Self, override
 
 from hephaistos.core import config
 from hephaistos.core.utils.paths import private_directory
+from hephaistos.core.utils.times import local_time_text
 
 FOLLOW_INTERVAL = 0.5  # seconds between looking for new records
 #: Characters, or bytes, of something unexpected that a log record quotes at most: enough to
@@ -262,10 +263,11 @@ def record_text(record: Record, *, dated: bool = False, brief: bool = False) -> 
     E.g. `14:03:21.123 INFO  cli[4242] recorded clone.moved event=… subject=…`; `dated` puts
     the date in front (`2026-10-08 14:03:21.123`), `brief` shortens a traceback to its last line.
     """
-    at = record_at(record).astimezone()
-    seconds = f"{at:%Y-%m-%d %H:%M:%S}" if dated else f"{at:%H:%M:%S}"
+    at = record_at(record)
     parts = [
-        f"{seconds}.{at.microsecond // 1000:03d}",
+        local_time_text(at, "milliseconds")
+        if dated
+        else at.astimezone().time().isoformat("milliseconds"),
         f"{record['level']!s:<5}",
         f"{record.get('process', '?')}[{record.get('pid', '?')}]",
         str(record["message"]),

@@ -13,6 +13,7 @@ from hephaistos.core import config, serialize
 from hephaistos.core.serialize import HephaistosPathsJson
 from hephaistos.core.utils import logs
 from hephaistos.core.utils.paths import Paths
+from hephaistos.core.utils.times import iso_text
 from hephaistos.daemon import status, unit
 from hephaistos.daemon.about import AboutJson
 from hephaistos.daemon.checks import CheckedJson, CheckJson, check_json, checked_json
@@ -153,11 +154,6 @@ class DaemonJson(TypedDict):
     paths: HephaistosPathsJson | None  # its own, as it started; None from a Daemon before API 0.35
 
 
-def _at(value: datetime | None) -> str | None:
-    """A time as JSON."""
-    return None if value is None else value.isoformat()
-
-
 def _watcher_json(current: Status, now: datetime) -> WatcherJson:
     """The running Daemon's Watcher, from its last pass."""
     done = current.watcher
@@ -179,7 +175,7 @@ def _watcher_json(current: Status, now: datetime) -> WatcherJson:
     return WatcherJson(
         interval=interval,
         last_pass=last_pass,
-        next_pass_at=None if next_at is None else next_at.isoformat(),
+        next_pass_at=iso_text(next_at),
         stalled=stalled,
     )
 
@@ -191,7 +187,7 @@ def _server_json(server: ServerStatus) -> ServerJson:
         listening=server.listening,
         error=server.error,
         requests=server.requests,
-        last_request_at=_at(server.last_request_at),
+        last_request_at=iso_text(server.last_request_at),
         refused=server.refused,
         live=server.live,
     )
@@ -215,9 +211,9 @@ def report_json(found: Report, now: datetime) -> DaemonJson:
             under_systemd=found.under_systemd,
             pid=None if last is None else last.pid,
             version=None if last is None else last.version,
-            started_at=None if last is None else _at(last.started_at),
-            stopped_at=None if last is None else _at(last.stopped_at),
-            last_seen_at=None if last is None else _at(last.last_seen_at),
+            started_at=None if last is None else iso_text(last.started_at),
+            stopped_at=None if last is None else iso_text(last.stopped_at),
+            last_seen_at=None if last is None else iso_text(last.last_seen_at),
             ended_without_stopping=not found.running
             and last is not None
             and last.stopped_at is None,

@@ -36,6 +36,8 @@ from hephaistos.core.state.worktrees import WorktreeState
 from hephaistos.core.utils import changes, file_search, files, git, graph, history, logs, tips
 from hephaistos.core.utils.ids import Timestamp, id_datetime
 from hephaistos.core.utils.paths import DESKTOP_LOG_NAME, Paths, code_directory, tree_size
+from hephaistos.core.utils.text import number_text
+from hephaistos.core.utils.times import iso_text
 
 
 class ApiVersion(NamedTuple):
@@ -305,11 +307,11 @@ def terminal_json(
         active_at=state.active_at.isoformat(),
         exit_status=state.exit_status,
         exit_signal=state.exit_signal,
-        ended_at=None if state.ended_at is None else state.ended_at.isoformat(),
+        ended_at=iso_text(state.ended_at),
         ending_known=state.ending_known,
-        noticed_at=None if state.noticed_at is None else state.noticed_at.isoformat(),
+        noticed_at=iso_text(state.noticed_at),
         lost_because=None if state.lost_because is None else state.lost_because.value,
-        closed_at=None if state.closed_at is None else state.closed_at.isoformat(),
+        closed_at=iso_text(state.closed_at),
         still_running=list(state.still_running),
         observed_at=state.observed_at.datetime.isoformat(),
         observed_by=machine_ref(state.observed_by, names),
@@ -416,7 +418,7 @@ def _checkout_json(state: CheckoutState, names: Mapping[uuid.UUID, str]) -> _Che
     return _CheckoutJson(
         observed_at=state.observed_at.datetime.isoformat(),
         observed_by=machine_ref(state.observed_by, names),
-        active_at=None if state.active_at is None else state.active_at.isoformat(),
+        active_at=iso_text(state.active_at),
         present=state.present,
         head=state.head,
         branch=state.branch,
@@ -502,7 +504,7 @@ def repository_json(
         id=str(repository.id),
         name=repository.name,
         created_at=id_datetime(repository.id).isoformat(),
-        active_at=None if summary.active_at is None else summary.active_at.isoformat(),
+        active_at=iso_text(summary.active_at),
         remotes=list(summary.remotes),
         clones=[clone_json(details, names) for details in its_clones],
     )
@@ -563,7 +565,7 @@ def event_json(event: Event, context: EventContext) -> EventJson:
         id=str(event.id),
         recorded_at=event.recorded_at.datetime.isoformat(),
         recorded_by=machine_ref(event.recorded_by, context.machine_names),
-        occurred_at=None if event.occurred_at is None else event.occurred_at.isoformat(),
+        occurred_at=iso_text(event.occurred_at),
         priority=event.priority,
         kind=event.kind,
         subject=SubjectRef(
@@ -727,7 +729,7 @@ def db_warnings(session: ReadSession, found: Sequence[raw.TableSummary] = ()) ->
     if (mismatch := session.schema_mismatch) is not None:
         warnings.append(f"{mismatch}; showing it as stored")
     if unknown := [table.name for table in found if table.category is None]:
-        tables = "1 table" if len(unknown) == 1 else f"{len(unknown)} tables"
+        tables = number_text(len(unknown), "table")
         warnings.append(f"{tables} not in the schema of this version: {', '.join(unknown)}")
     return warnings
 
@@ -1034,8 +1036,8 @@ def history_json(
                 commit=line.commit,
                 parent=line.parent,
                 count=line.count,
-                newest=None if line.newest is None else line.newest.isoformat(),
-                oldest=None if line.oldest is None else line.oldest.isoformat(),
+                newest=iso_text(line.newest),
+                oldest=iso_text(line.oldest),
             )
             for line in lines
         ],
@@ -1218,7 +1220,7 @@ def files_json(found: files.Listing) -> FilesJson:
                 to=entry.to,
                 size=entry.size,
                 items=entry.items,
-                modified=None if entry.modified is None else entry.modified.isoformat(),
+                modified=iso_text(entry.modified),
                 status=entry.status,
                 index=entry.index,
                 worktree=entry.worktree,

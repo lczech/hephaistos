@@ -33,6 +33,7 @@ from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import Timestamp
 from hephaistos.core.utils.names import Names
 from hephaistos.core.utils.text import escaped, number_text, program_text, utf8
+from hephaistos.core.utils.times import ms_datetime, unix_ms
 
 log = logging.getLogger(__name__)
 
@@ -189,8 +190,8 @@ class TerminalState:
             command=None if command is None else tuple(json.loads(command)),
             status=TerminalStatus(row["status"]),
             boot_id=row["boot_id"],
-            started_at=_datetime(row["started_at"]),
-            active_at=_datetime(row["active_at"]),
+            started_at=ms_datetime(row["started_at"]),
+            active_at=ms_datetime(row["active_at"]),
             current_directory=(
                 None if row["current_directory"] is None else Path(row["current_directory"])
             ),
@@ -211,10 +212,6 @@ class TerminalState:
             closed_at=_optional_datetime(row["closed_at"]),
             still_running=tuple(json.loads(row["still_running"])),
         )
-
-
-def _datetime(ms: int) -> datetime:
-    return datetime.fromtimestamp(ms / 1000, UTC)
 
 
 def _signal_name(number: int) -> str | None:
@@ -277,15 +274,11 @@ LOST_TEXTS = {
 
 
 def _optional_datetime(ms: int | None) -> datetime | None:
-    return None if ms is None else _datetime(ms)
-
-
-def _ms(moment: datetime) -> int:
-    return round(moment.timestamp() * 1000)
+    return None if ms is None else ms_datetime(ms)
 
 
 def _optional_ms(moment: datetime | None) -> int | None:
-    return None if moment is None else _ms(moment)
+    return None if moment is None else unix_ms(moment)
 
 
 def name_order(name: str) -> tuple[tuple[int, int | str], ...]:
@@ -361,8 +354,8 @@ def _write(session: WriteSession, state: TerminalState) -> None:
         "command": None if state.command is None else json.dumps(list(state.command)),
         "status": state.status.value,
         "boot_id": state.boot_id,
-        "started_at": _ms(state.started_at),
-        "active_at": _ms(state.active_at),
+        "started_at": unix_ms(state.started_at),
+        "active_at": unix_ms(state.active_at),
         "current_directory": None
         if state.current_directory is None
         else utf8(str(state.current_directory)),
@@ -442,7 +435,7 @@ def close_asked(session: WriteSession, state: TerminalState, at: datetime) -> No
     session.conn.execute(
         "UPDATE state_terminals SET closed_at = ?, observed_at = ?"
         " WHERE id = ? AND noticed_at IS NULL AND closed_at IS NULL",
-        (_ms(at), session.tick(), state.id),
+        (unix_ms(at), session.tick(), state.id),
     )
 
 

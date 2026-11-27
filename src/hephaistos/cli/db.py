@@ -12,7 +12,6 @@ from hephaistos.cli.output import (
     ReverseOption,
     TimeFormatOption,
     chosen_time_format,
-    full_time,
     print_fields,
     print_json,
     print_table,
@@ -25,6 +24,7 @@ from hephaistos.core.db.sessions import read_session
 from hephaistos.core.db.tables import Table
 from hephaistos.core.utils.ids import Timestamp, short_id
 from hephaistos.core.utils.paths import Paths
+from hephaistos.core.utils.times import local_time_text
 
 app = typer.Typer(no_args_is_help=True, help="This machine's database, as stored: for debugging.")
 
@@ -46,7 +46,7 @@ def value_text(time_format: TimeFormat | None, *, short_ids: bool = False) -> Va
         """In `full`, with milliseconds; else as chosen."""
         if chosen is not TimeFormat.FULL:
             return formatted(value)
-        return f"{full_time(value)}.{value.microsecond // 1000:03d}"
+        return local_time_text(value, "milliseconds")
 
     def text(value: object) -> str:
         match value:

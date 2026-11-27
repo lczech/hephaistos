@@ -9,8 +9,10 @@ import os
 import time
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Self, override
+
+from hephaistos.core.utils.times import ms_datetime
 
 COUNTER_BITS = 16
 _COUNTER_MASK = (1 << COUNTER_BITS) - 1
@@ -47,7 +49,7 @@ def short_id(value: uuid.UUID) -> str:
 
 def id_datetime(value: uuid.UUID) -> datetime:
     """When a UUIDv7 was created, in UTC."""
-    return datetime.fromtimestamp((value.int >> 80) / 1000, tz=UTC)
+    return ms_datetime(value.int >> 80)
 
 
 class Timestamp(int):
@@ -75,7 +77,7 @@ class Timestamp(int):
     @property
     def datetime(self) -> datetime:
         """The wall-clock part, in UTC."""
-        return datetime.fromtimestamp(self.ms / 1000, tz=UTC)
+        return ms_datetime(self.ms)
 
     @override
     def __str__(self) -> str:

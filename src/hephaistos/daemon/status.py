@@ -17,6 +17,7 @@ from typing import Any, Literal, cast
 
 from hephaistos.core.serialize import CodeJson, HephaistosPathsJson, PathJson
 from hephaistos.core.utils.paths import DAEMON_STATUS_NAME, private_directory
+from hephaistos.core.utils.times import iso_text
 from hephaistos.daemon.errors import NotStartedError
 
 LOCK_NAME = "daemon.lock"
@@ -101,11 +102,6 @@ class Status:
         return max(signs)
 
 
-def _at(value: datetime | None) -> str | None:
-    """A time as JSON."""
-    return None if value is None else value.isoformat()
-
-
 def _of[T](value: object, kind: type[T]) -> T:
     """A JSON value that must be of this type; `True` is not an int here, nor `"false"` a bool."""
     if type(value) is not kind:
@@ -149,7 +145,7 @@ def _outcome(value: object) -> Outcome:
 def _checked_json(checked: Checked) -> dict[str, object]:
     """The checks of the Daemon as JSON values."""
     return {
-        "at": _at(checked.at),
+        "at": iso_text(checked.at),
         "checks": [
             {"name": check.name, "outcome": check.outcome, "text": check.text, "fix": check.fix}
             for check in checked.checks
@@ -201,13 +197,13 @@ def _status_json(status: Status) -> dict[str, object]:
     return {
         "pid": status.pid,
         "version": status.version,
-        "started_at": _at(status.started_at),
-        "stopped_at": _at(status.stopped_at),
+        "started_at": iso_text(status.started_at),
+        "stopped_at": iso_text(status.stopped_at),
         "parts": list(status.parts),
         "watcher": None
         if passed is None
         else {
-            "finished_at": _at(passed.finished_at),
+            "finished_at": iso_text(passed.finished_at),
             "duration": passed.duration,
             "error": passed.error,
             "trigger": passed.trigger,
@@ -220,7 +216,7 @@ def _status_json(status: Status) -> dict[str, object]:
             "listening": server.listening,
             "error": server.error,
             "requests": server.requests,
-            "last_request_at": _at(server.last_request_at),
+            "last_request_at": iso_text(server.last_request_at),
             "refused": server.refused,
             "live": server.live,
         },

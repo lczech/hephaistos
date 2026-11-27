@@ -56,6 +56,7 @@ from hephaistos.core.terminals.tmux_stream import COLOUR, TmuxStream
 from hephaistos.core.utils import logs
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
+from hephaistos.core.utils.times import iso_text
 from hephaistos.daemon.server.guard import Guard
 from hephaistos.daemon.server.live import (
     FAILED,
@@ -663,7 +664,7 @@ async def _send_events(sender: Sender, stream: Stream, flow: Flow) -> None:
                 await sender.text(StreamDroppedJson(dropped=True))
                 flow.dropped()
             case Ended(ending=ending):
-                at = None if ending.at is None else ending.at.isoformat()
+                at = iso_text(ending.at)
                 ended = EndingJson(status=ending.status, signal=ending.signal, at=at)
                 await sender.text(StreamEndedJson(ended=ended))
 

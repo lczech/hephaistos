@@ -37,6 +37,7 @@ from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.paths import Paths, absolute, short_path, stat_or_none
 from hephaistos.core.utils.text import escaped, is_utf8
+from hephaistos.core.utils.times import local_time_text
 
 MAX_TRIES = 100  # default names tried while others take them meanwhile
 
@@ -201,7 +202,7 @@ def rename(
 
 def _time_text(value: datetime) -> str:
     """A time for a line in a Terminal, local, to the minute: `2026-11-16 18:03`."""
-    return value.astimezone().strftime("%Y-%m-%d %H:%M")
+    return local_time_text(value, "minutes")
 
 
 def _enterable(directory: Path) -> bool:

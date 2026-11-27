@@ -7,10 +7,11 @@ an unexpected value is shown raw instead of failing.
 import json
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Literal
 
 from hephaistos.core.utils.ids import Timestamp
+from hephaistos.core.utils.times import ms_datetime
 
 type Decoder = Callable[[object], object]
 #: What a decoder makes of a column, for JSON, where its values are text or numbers.
@@ -42,7 +43,7 @@ def hex_bytes(value: object) -> object:
 def _datetime(ms: int) -> datetime | None:
     """Unix milliseconds as a datetime in UTC; None out of range."""
     try:
-        return datetime.fromtimestamp(ms / 1000, tz=UTC)
+        return ms_datetime(ms)
     except (OverflowError, OSError, ValueError):
         return None
 

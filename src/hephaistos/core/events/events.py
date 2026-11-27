@@ -5,7 +5,7 @@ import sqlite3
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import PurePath
 from typing import Any, Self
 
@@ -15,6 +15,7 @@ from hephaistos.core.db.values import Decoder
 from hephaistos.core.events.kinds import EventKind, Priority
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import Timestamp, new_id
+from hephaistos.core.utils.times import ms_datetime, unix_ms
 
 #: The columns of `events`, decoded for raw listings.
 DECODERS: dict[str, Decoder] = {
@@ -84,9 +85,7 @@ class Event:
             subject=uuid.UUID(bytes=row["subject"]),
             priority=row["priority"],
             payload=json.loads(row["payload"]),
-            occurred_at=None
-            if row["occurred_at"] is None
-            else datetime.fromtimestamp(row["occurred_at"] / 1000, UTC),
+            occurred_at=None if row["occurred_at"] is None else ms_datetime(row["occurred_at"]),
             key=row["key"],
         )
 
@@ -136,7 +135,7 @@ def record(  # noqa: PLR0913 - the optional ones are keyword-only
             event.subject,
             event.priority,
             text,
-            None if occurred_at is None else round(occurred_at.timestamp() * 1000),
+            None if occurred_at is None else unix_ms(occurred_at),
             event.key,
         ),
     )
@@ -198,7 +197,9 @@ def recent(  # noqa: PLR0913 - one keyword argument per filter
         parameters += recorded_by
     if since is not None:
         conditions.append("recorded_at >= ?")
-        parameters.append(Timestamp.of(int(since.timestamp() * 1000)))
+        # Floored, as the clock takes the millisecond a Timestamp falls in: the Events recorded
+        # later in the millisecond of `since` stay in.
+        parameters.append(Timestamp.of(unix_ms(since, floor=True)))
     if repository_ids:
         marks = _marks(repository_ids)
         conditions.append(
