@@ -176,7 +176,7 @@ describe("the statuses of Terminals", () => {
     expect(statusOf(terminal("nu", { program: "xonsh" }))).toBe("prompt");
     expect(statusOf(terminal("ok", { status: "ended", exit_status: 0 }))).toBe("ended");
     expect(statusText(terminal("x", { status: "ended", exit_signal: 9 }))).toBe(
-      "ended by signal 9",
+      "killed by signal 9 (SIGKILL)",
     );
     expect(statusText(AT_PROMPT)).toBe("idle");
     expect(statusText(RUNNING)).toBe("'vim' is running");
@@ -195,9 +195,9 @@ describe("the statuses of Terminals", () => {
     expect(statusText(LEFT)).toBe("lost; 'python3' is still running");
     const ended = { ...FAILED, noticed_at: secondsAgo(4), lost_because: "server" };
     expect(statusText({ ...ended, still_running: ["python3"] })).toBe(
-      "ended with status 2; 'python3' is still running",
+      "exited with status 2; 'python3' is still running",
     );
-    expect(statusText(ended)).toBe("ended with status 2");
+    expect(statusText(ended)).toBe("exited with status 2");
     // Only a close that hephaistos was asked for warns, past its grace: what is left of one gone
     // otherwise shows at once, as open ones do.
     expect([LEFT, LOST].map(toneOf)).toEqual([undefined, "muted"]);
@@ -205,7 +205,7 @@ describe("the statuses of Terminals", () => {
     expect(statusOf(EXITED)).toBe("ended");
     expect(statusText(EXITED)).toBe("ended; 'make' is still running");
     const ctrlD = { ...ended, lost_because: "closed", still_running: ["sleep"] };
-    expect(statusText(ctrlD)).toBe("ended with status 2; 'sleep' is still running");
+    expect(statusText(ctrlD)).toBe("exited with status 2; 'sleep' is still running");
     expect([EXITED, ctrlD].map(toneOf)).toEqual([undefined, undefined]);
     expect(toneOf({ ...EXITED, still_running: [] })).toBe("muted");
   });

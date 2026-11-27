@@ -330,7 +330,7 @@ def test_unknown_notifications_are_logged_once(caplog: pytest.LogCaptureFixture)
         state.notification(b"%brand-new-for-this-test 2")
         state.notification(b"%session-changed $1 t")
     assert [r.getMessage() for r in caplog.records] == [
-        "tmux sent a notification we pass over: b'%brand-new-for-this-test 1'"
+        "ignored a notification of tmux: b'%brand-new-for-this-test 1'"
     ]
 
 

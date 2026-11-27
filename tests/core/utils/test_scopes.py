@@ -76,10 +76,13 @@ def test_a_failure_is_logged_once_in_a_row(
         answering("exit 1")
         scopes.detect()
     assert [(record.levelno, record.getMessage()) for record in caplog.records] == [
-        (logging.INFO, "no systemd scopes: No medium found"),
-        (logging.WARNING, f"no systemd scopes: systemctl did not answer within {unanswered:g} s"),
-        (logging.INFO, "systemd scopes again: the user manager answers"),
-        (logging.INFO, "no systemd scopes: exit code 1"),
+        (logging.INFO, "not using systemd scopes: No medium found"),
+        (
+            logging.WARNING,
+            f"systemctl --user timed out after {unanswered:g} s; not using systemd scopes",
+        ),
+        (logging.INFO, "systemctl --user responds again; using systemd scopes"),
+        (logging.INFO, "not using systemd scopes: exit code 1"),
     ]
 
 

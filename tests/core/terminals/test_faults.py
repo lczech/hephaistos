@@ -55,7 +55,7 @@ def test_tmux_hung_during_a_pass(set_up: Paths, keeper: TmuxKeeper, tmp_path: Pa
     before = stored(set_up)["api"]
     with paused(keeper):
         result = observer.observe(set_up, keeper_like(keeper, timeout=0.5))
-    assert result == observer.Result(None, "tmux did not answer within 0.5 s")
+    assert result == observer.Result(None, "tmux timed out after 0.5 s")
     assert stored(set_up)["api"] == before  # as last known, its age showing it
     assert observer.observe(set_up, keeper).changes is not None
     assert stored(set_up)["api"].status is TerminalStatus.OPEN
@@ -72,7 +72,9 @@ def test_the_server_ending_right_after_a_create(
         f'case " $* " in *" new-session "*) "{real}" -L {keeper.socket} kill-server ;; esac\n'
         "exit $status",
     )
-    lost = r"^terminal api was lost at once, as the tmux server ended; create it again$"
+    lost = (
+        r"^terminal api was lost right after it started: the tmux server exited; create it again$"
+    )
     with pytest.raises(HephaistosError, match=lost):
         actions.create(
             set_up,
@@ -121,7 +123,7 @@ def test_systemd_stuck_when_creating(
     assert created.status is TerminalStatus.OPEN  # without a scope of its own
     assert keeper.user_manager is None
     assert [record.getMessage() for record in caplog.records] == [
-        "no systemd scopes: systemctl did not answer within 0.3 s"
+        "systemctl --user timed out after 0.3 s; not using systemd scopes"
     ]
 
 

@@ -965,7 +965,7 @@ def check_last_line(keeper: TmuxKeeper, shown: str, said: str, old: str) -> None
     [
         ("echo built; exit 0", "Command finished", "status 0"),
         ("echo built; exit 3", "Command exited with status 3", "status 3"),
-        ("kill -9 $$", "Command ended by signal 9", ""),  # 3.2a gives no status, nor signal
+        ("kill -9 $$", "Command was killed by signal 9", ""),  # 3.2a gives no status, nor signal
     ],
 )
 def test_a_dead_pane_says_what_ended_how_and_when(
@@ -981,7 +981,7 @@ def test_a_dead_pane_says_a_shell_ended_by_a_signal(keeper: TmuxKeeper, tmp_path
     pid = eventually(lambda: keeper.session("sh").pid)
     assert pid is not None
     signal_own(pid, signal.SIGKILL)
-    check_last_line(keeper, last_line(keeper, "sh"), "Shell ended by signal 9", "")
+    check_last_line(keeper, last_line(keeper, "sh"), "Shell was killed by signal 9", "")
 
 
 def test_the_date_on_the_line_is_that_of_the_end(keeper: TmuxKeeper, tmp_path: Path) -> None:
@@ -1097,14 +1097,14 @@ def test_an_unknown_version_counts_as_new(keeper: TmuxKeeper, tmp_path: Path) ->
 
 def test_a_tmux_hanging_on_its_version(tmp_path: Path) -> None:
     """Said as for any command of tmux, not as Python says a timeout."""
-    with pytest.raises(KeeperError, match=r"^tmux did not answer within 0\.3 s$"):
+    with pytest.raises(KeeperError, match=r"^tmux timed out after 0\.3 s$"):
         installation(fake_tmux(tmp_path, "exec sleep 10"), timeout=0.3)
 
 
 def test_a_hanging_tmux(keeper: TmuxKeeper, tmp_path: Path) -> None:
     script = '[ "$1" = -V ] && echo tmux 3.4 && exit; exec sleep 10'
     hanging = with_binary(keeper, fake_tmux(tmp_path, script), timeout=0.3)
-    with pytest.raises(KeeperError, match=r"tmux did not answer within 0\.3 s"):
+    with pytest.raises(KeeperError, match=r"tmux timed out after 0\.3 s"):
         hanging.sessions()
 
 
@@ -1221,9 +1221,9 @@ def test_what_is_left_in_a_scope_systemd_cannot_be_asked_about(tmp_path: Path) -
         raise scopes_module.UnansweredError("show-environment")
 
     terminal = uuid.uuid4()
-    late = f"the systemd user manager did not answer within {scopes_module.TIMEOUT:g} s"
+    late = f"systemctl --user timed out after {scopes_module.TIMEOUT:g} s"
     for detect, why, lasting in [
-        (lambda: None, "the systemd user manager does not answer here", True),
+        (lambda: None, "systemctl --user cannot connect to the user manager", True),
         (unanswered, late, False),
         (lambda: failing, "systemctl failed", False),
     ]:
@@ -1234,7 +1234,7 @@ def test_what_is_left_in_a_scope_systemd_cannot_be_asked_about(tmp_path: Path) -
             history=0,
             detect_user_manager=detect,
         )
-        message = f"cannot tell what is left of terminal {terminal}, as {why}"
+        message = f"cannot list the processes left in terminal {terminal}: {why}"
         for asked in (keeper.leftovers, keeper.kill_leftovers):
             with pytest.raises(LeftoversUnknownError, match=f"^{re.escape(message)}$") as unknown:
                 asked(terminal, scoped=True)

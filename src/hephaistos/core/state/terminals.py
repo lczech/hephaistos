@@ -225,9 +225,9 @@ def _signal_name(number: int) -> str | None:
 def ending_text(state: TerminalState) -> str:
     """How the program of an ended Terminal ended, in the words of the line tmux shows in it.
 
-    `finished` (status 0), `exited with status 1`, `ended by signal 15 (SIGTERM)`; `ended by a
-    signal` where the Keeper does not say which, as tmux before 3.3; `ended` where nothing says
-    how (`ending_known`).
+    `finished` (status 0), `exited with status 1`, `was killed by signal 15 (SIGTERM)`; `was
+    killed by a signal` where the Keeper does not say which, as tmux before 3.3; `ended` where
+    nothing says how (`ending_known`).
     """
     if not state.ending_known:
         return "ended"
@@ -236,9 +236,9 @@ def ending_text(state: TerminalState) -> str:
     if state.exit_status is not None:
         return f"exited with status {state.exit_status}"
     if state.exit_signal is None:
-        return "ended by a signal"
+        return "was killed by a signal"
     name = _signal_name(state.exit_signal)
-    return f"ended by signal {state.exit_signal}" + ("" if name is None else f" ({name})")
+    return f"was killed by signal {state.exit_signal}" + ("" if name is None else f" ({name})")
 
 
 def ending_brief(state: TerminalState) -> str:
@@ -265,10 +265,10 @@ def still_running_text(programs: Sequence[str]) -> str:
     return f"{listed} {'is' if len(named) == 1 else 'are'} still running"
 
 
-#: Why the session of a Terminal is gone, as said after "as": `as the machine restarted`.
+#: Why the session of a Terminal is gone, as said after "because": `because the machine restarted`.
 LOST_TEXTS = {
     LostBecause.REBOOT: "the machine restarted",
-    LostBecause.SERVER: "the tmux server ended",
+    LostBecause.SERVER: "the tmux server exited",
     LostBecause.CLOSED: "its session closed",
 }
 
@@ -693,11 +693,9 @@ def _close_or_lose(  # noqa: PLR0913 - keyword-only after the first two: what on
         lost += 1
         rebooted += because is LostBecause.REBOOT
     if rebooted:
-        log.info("%s lost by a reboot", number_text(rebooted, "terminal"))
+        log.info("%s lost after a reboot", number_text(rebooted, "terminal"))
     if unexpected := lost - rebooted - by_itself:  # in the same boot
-        log.warning(
-            "the server of the keeper is gone: %s lost", number_text(unexpected, "terminal")
-        )
+        log.warning("the tmux server exited: %s lost", number_text(unexpected, "terminal"))
     return closed, lost
 
 

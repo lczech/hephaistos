@@ -634,7 +634,7 @@ class PaneState:
             return []
         if kind not in _IGNORED and kind != b"%exit" and kind not in _UNKNOWN:
             _UNKNOWN.add(kind)
-            log.info("tmux sent a notification we pass over: %r", line[: logs.QUOTED])
+            log.info("ignored a notification of tmux: %r", line[: logs.QUOTED])
         return []
 
     def _resized(self, line: bytes) -> list[Event]:
@@ -756,7 +756,7 @@ class Pending:
     def answer(self, block: OutputBlock) -> list[Event]:
         """The events of a block: those of `done` once its list has all it gets."""
         if not self._lists:
-            log.warning("tmux answered a command we did not send: %r", block.lines[:QUOTED_LINES])
+            log.warning("tmux answered a command that was not sent: %r", block.lines[:QUOTED_LINES])
             return []
         commands = self._lists[0]
         commands.blocks.append(block)
@@ -805,7 +805,7 @@ class TmuxStream:
         KeeperError. Cancelled or failing, it detaches first.
         """
         if not re.fullmatch(r"\$\d+", self.session.key):
-            raise NoSuchSessionError(f"tmux session key {self.session.key!r} is not one")
+            raise NoSuchSessionError(f"invalid tmux session key {self.session.key!r}")
         env = {
             name: value for name, value in os.environ.items() if name not in ("TMUX", "TMUX_PANE")
         }
@@ -929,7 +929,7 @@ class TmuxStream:
         fields = b"".join(state_block.lines[:1]).decode(errors="replace").split(" ")
         state = dict(zip(_STATE, fields, strict=False))
         if len(fields) != len(_STATE) + len(_ENDING):
-            log.warning("tmux gave a state we cannot read: %r", state_block.lines[:1])
+            log.warning("cannot parse the state that tmux gave: %r", state_block.lines[:1])
             if first:
                 self._fail_first(f"cannot read terminal {self.session.name}")
             self.queue.end()
@@ -1106,14 +1106,14 @@ class TmuxStream:
         for name, end in ends:
             if name != "detach-client":
                 terminal = self.session.name
-                log.warning("the client of terminal %s did not end; sending %s", terminal, name)
+                log.warning("the client of terminal %s did not exit; sending %s", terminal, name)
             with contextlib.suppress(ProcessLookupError):  # it ended meanwhile
                 end()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(process.wait(), CLOSE_TIMEOUT)
                 break
         else:
-            log.warning("the client of terminal %s did not end on SIGKILL", self.session.name)
+            log.warning("the client of terminal %s did not exit on SIGKILL", self.session.name)
         if self._reader:
             try:
                 await asyncio.wait_for(self._reader, CLOSE_TIMEOUT)

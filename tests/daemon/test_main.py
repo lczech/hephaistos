@@ -652,7 +652,7 @@ def test_terminals_gone_long_ago_are_forgotten_at_the_start(
         session.conn.execute("UPDATE state_terminals SET noticed_at = 0 WHERE name = 'old'")
     with caplog.at_level(logging.INFO, logger="hephaistos.daemon.main"):
         main.forget_terminals(paths)
-    assert "forgot 1 terminal gone for over 30 days: old" in caplog.messages
+    assert "removed 1 terminal whose tmux session ended over 30 days ago: old" in caplog.messages
     with read_session(paths) as session:
         assert [found.name for found in terminal_state.on_this_machine(session)] == ["recent"]
 
@@ -701,7 +701,7 @@ def test_terminals_gone_long_ago_are_forgotten_each_day_of_the_wall_clock(
     monkeypatch.setattr(main, "forget_terminals", forget)
     asyncio.run(clock.run(paths))
     assert forgotten_at == [DAY, 3 * DAY, DAY]
-    assert caplog.messages == ["forgetting terminals gone long ago failed"]
+    assert caplog.messages == ["removing old terminals failed"]
 
 
 @pytest.mark.tmux
@@ -725,7 +725,7 @@ def test_a_terminal_lost_long_ago_is_forgotten_a_day_later(
     caplog.clear()
     with caplog.at_level(logging.INFO, logger="hephaistos.daemon.main"):
         asyncio.run(Clock(0, DAY, DAY).run(paths))
-    assert caplog.messages == ["forgot 1 terminal gone for over 30 days: old"]
+    assert caplog.messages == ["removed 1 terminal whose tmux session ended over 30 days ago: old"]
     with read_session(paths) as session:
         assert terminal_state.on_this_machine(session) == []
 

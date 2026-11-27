@@ -276,7 +276,7 @@ describe("the Terminal View", () => {
     await listedFirst();
     act(() => last().json({ ended: { status: 3, signal: null, at: null } }));
     expect(
-      await screen.findByText("Its program ended with status 3; Ctrl+D closes it."),
+      await screen.findByText("Its program exited with status 3; Ctrl+D closes it."),
     ).toBeInTheDocument();
     act(() => xterm.type("\x04"));
     expect(new TextDecoder().decode(last().sent.at(-1) as Uint8Array)).toBe("\x04");

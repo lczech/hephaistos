@@ -513,10 +513,10 @@ def test_one_ended_at_once_is_added_as_ended(machine: Paths) -> None:
     [
         (0, None, "finished", "finished"),
         (3, None, "exited with status 3", "status 3"),
-        (None, 9, "ended by signal 9 (SIGKILL)", "signal 9, SIGKILL"),
-        (None, 15, "ended by signal 15 (SIGTERM)", "signal 15, SIGTERM"),
-        (None, 99, "ended by signal 99", "signal 99"),
-        (None, None, "ended by a signal", "signal"),  # tmux before 3.3
+        (None, 9, "was killed by signal 9 (SIGKILL)", "signal 9, SIGKILL"),
+        (None, 15, "was killed by signal 15 (SIGTERM)", "signal 15, SIGTERM"),
+        (None, 99, "was killed by signal 99", "signal 99"),
+        (None, None, "was killed by a signal", "signal"),  # tmux before 3.3
     ],
 )
 def test_how_they_ended(

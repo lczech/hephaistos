@@ -237,8 +237,8 @@ def test_close_a_lost_one(keeper: TmuxKeeper, tmp_path: Path) -> None:
     """Nothing is left to close, so it is removed; `kill` kills only what is left of it."""
     ok("create", "-n", "api", "-d", str(tmp_path))
     assert kill_server(keeper)
-    assert ok("list")[1].split()[:5] == ["api", "lost", "(tmux", "server", "ended)"]
-    nothing = "Nothing of lost terminal api was left to kill;"
+    assert ok("list")[1].split()[:5] == ["api", "lost", "(tmux", "server", "exited)"]
+    nothing = "No processes were left in lost terminal api to kill;"
     assert ok("kill", "api") == [f"{nothing} `hephaistos terminal attach api` restores it"]
     assert ok("list")[1].split()[:2] == ["api", "lost"]
     assert ok("close", "api") == ["Removed lost terminal api"]
@@ -254,8 +254,9 @@ def test_close_says_where_systemd_does_not_answer(
     with write_session(paths) as session:
         session.conn.execute("UPDATE state_terminals SET scoped = 1")
     assert failed("close", "api") == (
-        "terminal api ran in a systemd scope, and the systemd user manager does not answer here,"
-        " as in some sudo or container shells; close it from the GUI, or from a login shell"
+        "terminal api ran in a systemd scope, and systemctl --user cannot connect to the user"
+        " manager, as in some sudo or container shells; close it from the GUI,"
+        " or from a login shell"
     )
     becomes = Exec(monkeypatch)
     assert failed("attach", "api").endswith("; restore it from the GUI, or from a login shell")
@@ -278,8 +279,7 @@ def test_close_says_to_try_again_where_systemd_is_late(
     monkeypatch.setenv("PATH", f"{late}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setattr(scopes, "TIMEOUT", 0.3)
     assert failed("close", "api") == (
-        "terminal api ran in a systemd scope, and the systemd user manager did not answer within"
-        " 0.3 s; try again"
+        "terminal api ran in a systemd scope, and systemctl --user timed out after 0.3 s; try again"
     )
 
 
@@ -325,7 +325,7 @@ def test_one_not_observed_is_a_warning(tmp_path: Path, monkeypatch: pytest.Monke
     """The others are observed; it shows as last observed."""
     ok("create", "-n", "api", "-d", str(tmp_path))
     observe = observer.observe
-    problem = "cannot tell what is left of terminal stub, as systemctl failed"
+    problem = "cannot list the processes left in terminal stub: systemctl failed"
 
     def partly(paths: Paths) -> Result:
         return dataclasses.replace(observe(paths), problems=(problem,))
@@ -378,7 +378,7 @@ def test_errors_are_messages(tmp_path: Path) -> None:
 
 def test_rename_to_its_own_name(tmp_path: Path) -> None:
     ok("create", "-n", "api", "-d", str(tmp_path))
-    assert ok("rename", "api", "api") == ["Terminal api is named so already"]
+    assert ok("rename", "api", "api") == ["Terminal api already has that name"]
 
 
 def test_help_names_close_and_kill() -> None:
@@ -502,7 +502,7 @@ def test_attach_inside_the_terminal_itself(keeper: TmuxKeeper, proj: Path, tmp_p
     subprocess.run([*command, "Enter"], check=True)
     eventually(said.exists)
     assert said.read_text() == (
-        "error: this command runs inside terminal api, which cannot show itself;"
+        "error: this command runs inside terminal api, and a terminal cannot attach to itself;"
         " attach to it from another terminal emulator\n"
     )
 
@@ -642,8 +642,10 @@ def test_attach_restores_a_lost_one(
     shell = tmp_path / "shell"
     executable(shell, "#!/bin/sh\nprintf '$ '\nexec sleep 600\n")
     outer.run("terminal", "attach", "api", variables={"SHELL": str(shell)})
-    said = "hephaistos restored this terminal as a new shell, as the tmux server ended (noticed"
-    ended = "; earlier output is gone; it ran sleep 600, which does not start again"
+    said = (
+        "hephaistos restored this terminal as a new shell, because the tmux server exited (noticed"
+    )
+    ended = "; earlier output was lost; it ran sleep 600, which is not restarted"
     eventually(lambda: ended in outer.screen())  # its end: the line takes three rows
     assert said in outer.screen()
     assert ok("list")[1].split()[:2] == ["api", "open"]
@@ -749,7 +751,7 @@ def test_show_says_when_and_why_a_session_went(
     [listed] = [line for line in ok("list") if line.startswith("build ")]
     assert listed.split(None, 1)[1].startswith("ended (status 3, screen gone)")
     api = fields_of(ok("show", "api", "--time-format", "relative"))
-    assert (api["status"], api["noticed"]) == ("lost (tmux server ended)", "now")
+    assert (api["status"], api["noticed"]) == ("lost (tmux server exited)", "now")
     assert "ended" not in api
     assert build["next"] == "`hephaistos terminal close build` removes it"
     assert api["next"] == (
@@ -766,8 +768,8 @@ def test_show_says_when_and_why_a_session_went(
     assert build_json["noticed_at"] is not None
     Exec(monkeypatch)  # as if run interactively
     assert failed("attach", "build") == (
-        "the command of terminal build exited with status 3, and its last screen is gone,"
-        " as the tmux server ended; run `hephaistos terminal close build` to remove it"
+        "the command of terminal build exited with status 3, and its last screen was lost"
+        " because the tmux server exited; run `hephaistos terminal close build` to remove it"
     )
 
 
@@ -947,7 +949,7 @@ def test_a_lost_one_says_what_is_still_running(
     reaped.append(found)
     kill_server(keeper)
     shown = fields_of(ok("show", "api"))
-    assert shown["status"] == "lost (tmux server ended; 'python3' is still running)"
+    assert shown["status"] == "lost (tmux server exited; 'python3' is still running)"
     assert shown["next"] == (
         "`hephaistos terminal kill api` kills what is still running in it;"
         " then `hephaistos terminal attach api` restores it, as a new shell"
@@ -973,10 +975,10 @@ def test_kill_kills_what_a_lost_one_left_and_keeps_it(
     assert found is not None
     reaped.append(found)
     kill_server(keeper)
-    killed = "Killed what was left of lost terminal api;"
+    killed = "Killed the processes left in lost terminal api;"
     assert ok("kill", "api") == [f"{killed} `hephaistos terminal attach api` restores it"]
     shown = fields_of(ok("show", "api"))
-    assert shown["status"] == "lost (tmux server ended)"
+    assert shown["status"] == "lost (tmux server exited)"
     assert shown["next"] == (
         "`hephaistos terminal attach api` restores it, as a new shell;"
         " `hephaistos terminal close api` removes it"

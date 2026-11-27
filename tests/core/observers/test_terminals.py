@@ -81,7 +81,7 @@ def test_one_that_cannot_be_read_keeps_its_row(
     assert result.changes.closed == 0
     assert stored(machine)["api"].status is TerminalStatus.OPEN
     assert result.problems == (
-        "terminal api not observed: tmux lists its session in a form we cannot read",
+        "terminal api not observed: cannot parse how tmux lists its session",
     )
 
 
@@ -108,7 +108,7 @@ def test_one_whose_directory_cannot_be_looked_at_keeps_its_row(
     assert result.changes.closed == 0
     assert stored(machine)["api"] == before
     assert stored(machine)["web"].status is TerminalStatus.OPEN
-    said = "terminal api not observed: cannot tell its directory from what tmux prints"
+    said = "terminal api not observed: cannot parse its directory from the tmux output"
     assert result.problems == (f"{said}: Permission denied",)
 
 
@@ -164,8 +164,8 @@ def test_an_open_one_in_a_scope_stays_open_until_systemd_answers(  # noqa: PLR09
         tmux(keeper, "kill-server")
     result = observe(machine, keeper_like(keeper), boot)
     assert (result.changes is not None, result.error) == (True, None)
-    unknown = "cannot tell what is left of terminal api, as the systemd user manager does not"
-    assert result.problems == (f"{unknown} answer here",)
+    unknown = "cannot list the processes left in terminal api: systemctl --user cannot connect"
+    assert result.problems == (f"{unknown} to the user manager",)
     assert stored(machine)["api"] == before
     # The manager answers: the scope holds the process left.
     cgroups = tmp_path / "cgroups"

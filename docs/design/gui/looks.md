@@ -113,7 +113,7 @@ A toggle or button never shows the icon of an entity, so that each icon keeps st
 - The Graph View: the tips of two branches, the line of one joining that of the other (drawn), as `git-graph` of Lucide reads as a fork.
 - The orders of commits: topological, a graph of two lines with the arrow of `clock-arrow-down` from Lucide (drawn, `drawnIcons.ts`); by date, `clock-arrow-down` itself.
 - A Terminal is a square with a prompt (`square-terminal`); the Terminals View two of them, and a new Terminal one open at a corner, with a + (both drawn).
-  Its statuses are squares too: at its prompt `square-chevron-right`, a program running `square-chevrons-right`, closing `square-dot`, what is left in it, ended `square-check`, ended with another status `square-x`, ended by a signal `square-exclamation-point`, lost `square-dashed`.
+  Its statuses are squares too: at its prompt `square-chevron-right`, a program running `square-chevrons-right`, closing `square-dot`, what is left in it, ended `square-check`, exited with another status `square-x`, killed by a signal `square-exclamation-point`, lost `square-dashed`.
 
 ### Actions
 

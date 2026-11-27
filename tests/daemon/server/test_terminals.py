@@ -186,7 +186,7 @@ def test_a_tmux_that_does_not_answer_is_503(
     monkeypatch.setattr(TmuxKeeper, "from_settings", staticmethod(impatient))
     answer = client.post("/api/terminals", json={"directory": str(tmp_path)})
     assert answer.status_code == 503, answer.text
-    assert answer.json()["error"] == "tmux did not answer within 0.3 s"
+    assert answer.json()["error"] == "tmux timed out after 0.3 s"
 
 
 def test_a_command_longer_than_the_kernel_takes_is_refused(
@@ -195,7 +195,7 @@ def test_a_command_longer_than_the_kernel_takes_is_refused(
     command = ["echo", "x" * 200_000]  # over MAX_ARG_STRLEN of Linux, 128 KiB for one argument
     answer = client.post("/api/terminals", json={"directory": str(tmp_path), "command": command})
     assert answer.status_code == 400, answer.text
-    assert "longer than the kernel takes" in answer.json()["error"]
+    assert "too long (Argument list too long)" in answer.json()["error"]
 
 
 @pytest.mark.parametrize(
@@ -372,7 +372,7 @@ def test_restore_refuses_one_ended_whose_screen_went(
     observer.observe(paths, keeper)
     answer = client.post(f"/api/terminals/{terminal['id']}/restore")
     assert answer.status_code == 400
-    assert "its last screen is gone" in answer.json()["error"]
+    assert "its last screen was lost" in answer.json()["error"]
 
 
 def test_a_daemon_without_the_systemd_user_manager_refuses_one_in_a_scope(
@@ -391,7 +391,8 @@ def test_a_daemon_without_the_systemd_user_manager_refuses_one_in_a_scope(
         answer = client.post(f"{path}/{action}")
         assert answer.status_code == 503, answer.text
         assert answer.json()["error"] == (
-            "terminal api ran in a systemd scope, and the systemd user manager does not answer here"
+            "terminal api ran in a systemd scope,"
+            " and systemctl --user cannot connect to the user manager"
         )
     assert client.get(path).json()["status"] == "lost"
 

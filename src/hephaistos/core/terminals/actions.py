@@ -144,8 +144,8 @@ def create(  # noqa: PLR0913 - all but the first two keyword-only
             created = state.by_id(session, terminal_id)
         if created is None or created.session_gone:
             if created is not None or not keeper.running():
-                lost = f"terminal {escaped(chosen)} was lost at once, as the tmux server ended"
-                raise KeeperError(f"{lost}; create it again")
+                lost = f"terminal {escaped(chosen)} was lost right after it started"
+                raise KeeperError(f"{lost}: the tmux server exited; create it again")
             if command is None:
                 raise HephaistosError(_shell_closed_text(chosen, environment))
             # A command stays once ended: someone closed it.
@@ -245,14 +245,15 @@ def _restore(
     anything, e.g. a deployment; and where its directory is gone, where it starts instead.
     """
     directory, moved = restored_in(lost)
-    why = "its session went" if lost.lost_because is None else state.LOST_TEXTS[lost.lost_because]
+    because = lost.lost_because
+    why = "its tmux session ended" if because is None else state.LOST_TEXTS[because]
     noticed = "" if lost.noticed_at is None else f"noticed {_time_text(lost.noticed_at)}; "
     hint = (
-        f"hephaistos restored this terminal as a new shell, as {why}"
-        f" ({noticed}last active {_time_text(lost.active_at)}); earlier output is gone"
+        f"hephaistos restored this terminal as a new shell, because {why}"
+        f" ({noticed}last active {_time_text(lost.active_at)}); earlier output was lost"
     )
     if lost.command is not None:
-        hint += f"; it ran {escaped(shlex.join(lost.command))}, which does not start again"
+        hint += f"; it ran {escaped(shlex.join(lost.command))}, which is not restarted"
     hint += moved
     shell = login_shell(environment)
     command = ["sh", "-c", _RESTORING, "sh", hint, shell]
@@ -300,8 +301,8 @@ def _attach_command(
         raise HephaistosError(gone or _closed_meanwhile_text(found.name))
     if tty is not None and keeper.shows(listed[0], tty):
         raise HephaistosError(
-            f"this command runs inside terminal {escaped(found.name)}, which cannot show itself;"
-            " attach to it from another terminal emulator"
+            f"this command runs inside terminal {escaped(found.name)}, and a terminal cannot"
+            " attach to itself; attach to it from another terminal emulator"
         )
     return keeper.attach_command(listed[0])
 
@@ -403,7 +404,7 @@ def restore(
         why = state.LOST_TEXTS[found.lost_because]
         raise HephaistosError(
             f"the {what} of terminal {escaped(found.name)} {state.ending_text(found)}, and its last"
-            f" screen is gone, as {why}; run `{close}` to remove it"
+            f" screen was lost because {why}; run `{close}` to remove it"
         )
     if found.status is TerminalStatus.CLOSING:
         raise HephaistosError(_closing_text(found))

@@ -213,15 +213,17 @@ class Daemon:
 
 def forget_terminals(paths: Paths) -> None:
     """Forgets the Terminals gone for `terminals.forget_after_days`, and logs which."""
+    days = config.settings().terminals.forget_after_days
     try:
         forgotten = terminals.forget_gone(paths)
     except HephaistosError as error:
-        log.warning("cannot forget terminals gone long ago: %s", error)
+        log.warning(
+            "cannot remove terminals whose tmux session ended over %d days ago: %s", days, error
+        )
         return
     if forgotten:
-        days = config.settings().terminals.forget_after_days
         log.info(
-            "forgot %s gone for over %d days: %s",
+            "removed %s whose tmux session ended over %d days ago: %s",
             number_text(len(forgotten), "terminal"),
             days,
             ", ".join(found.name for found in forgotten),
@@ -244,7 +246,7 @@ async def forget_daily(paths: Paths, clock: Callable[[], float] = time.time) -> 
         try:
             await asyncio.to_thread(forget_terminals, paths)
         except Exception:
-            log.exception("forgetting terminals gone long ago failed")
+            log.exception("removing old terminals failed")
 
 
 def run(paths: Paths, announce: Callable[[str], None]) -> None:

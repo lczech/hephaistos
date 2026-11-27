@@ -182,9 +182,7 @@ def parse_environment(text: str) -> dict[str, str]:
             try:
                 raw = codecs.escape_decode(value[2:-1].encode())[0]
             except ValueError:
-                log.warning(
-                    "skipped the systemd variable %s, which has an escape we cannot read", name
-                )
+                log.warning("skipped the systemd variable %s: cannot parse its escapes", name)
                 continue
             value = raw.decode(errors="surrogateescape")
         variables[name] = value
@@ -208,19 +206,19 @@ def detect() -> UserManager | None:
         )
     except processes_module.CommandError as error:
         if not error.timed_out:
-            _failing("error", logging.INFO, "no systemd scopes: systemctl failed: %s", error)
+            _failing("error", logging.INFO, "not using systemd scopes: systemctl failed: %s", error)
             return None
         # Its manager is there but stuck, e.g. under heavy load: worth knowing, unlike its absence.
         _failing(
             "timeout",
             logging.WARNING,
-            "no systemd scopes: systemctl did not answer within %g s",
+            "systemctl --user timed out after %g s; not using systemd scopes",
             TIMEOUT,
         )
         raise UnansweredError("show-environment") from None
     if result.returncode != 0:
         why = processes_module.failure_text(result)
-        _failing("status", logging.INFO, "no systemd scopes: %s", why)
+        _failing("status", logging.INFO, "not using systemd scopes: %s", why)
         return None
     _answered()
     environment = parse_environment(result.stdout)
@@ -241,7 +239,7 @@ def _answered() -> None:
     """Logs that the user manager answers again, if a failure was logged."""
     global _failed  # noqa: PLW0603 - as in `_failing`
     if _failed is not None:
-        log.info("systemd scopes again: the user manager answers")
+        log.info("systemctl --user responds again; using systemd scopes")
     _failed = None
 
 

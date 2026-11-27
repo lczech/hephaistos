@@ -139,7 +139,7 @@ _SEPARATOR = "\t\x1f\t"
 _END = "\x1e\n"
 _FORMAT = _SEPARATOR.join(_FIELDS) + _END.rstrip("\n")
 _ESCAPED = {"\t\\037\t": _SEPARATOR, "\\036\n": _END}  # as newer tmux prints them
-_MALFORMED = "tmux lists its session in a form we cannot read"
+_MALFORMED = "cannot parse how tmux lists its session"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -231,7 +231,7 @@ def installation(binary: str, timeout: float = TIMEOUT) -> Installation:
         if error.missing:
             raise MissingError(binary) from None
         if error.timed_out:
-            raise KeeperError(f"tmux did not answer within {timeout:g} s") from None
+            raise KeeperError(f"tmux timed out after {timeout:g} s") from None
         raise KeeperError(f"tmux failed: {error}") from None
     if result.returncode != 0:
         raise KeeperError(f"tmux -V failed: {processes.failure_text(result)}")
@@ -454,7 +454,7 @@ ONE_PANE_SHOWN_MS = 4000
 #: Short, as tmux cuts it at the width of the pane; the signal by its number, all tmux gives.
 _DEAD_LINE = (
     f"#{{?#{{==:#{{{COMMAND_OPTION}}},1}},Command,Shell}} "
-    "#{?#{!=:#{pane_dead_signal},},ended by signal #{pane_dead_signal},"
+    "#{?#{!=:#{pane_dead_signal},},was killed by signal #{pane_dead_signal},"
     "#{?#{==:#{pane_dead_status},0},finished,exited with status #{pane_dead_status}}}"
     " at #{t/f/%Y-%m-%d %H#:%M:pane_dead_time}; press Ctrl+D to close it"
 )
@@ -602,12 +602,12 @@ class TmuxKeeper:
         except FileNotFoundError:
             raise MissingError(self.binary) from None
         except subprocess.TimeoutExpired:
-            raise KeeperError(f"tmux did not answer within {self.timeout:g} s") from None
+            raise KeeperError(f"tmux timed out after {self.timeout:g} s") from None
         except OSError as error:
             if error.errno == errno.E2BIG:  # a fault of the caller, not of tmux, so no KeeperError
                 raise HephaistosError(
-                    f"the arguments for tmux {args[0]}, e.g. a command or a variable, are longer"
-                    " than the kernel takes; shorten them"
+                    f"the arguments for tmux {args[0]}, e.g. a command or a variable, are too long"
+                    " (Argument list too long); shorten them"
                 ) from None
             raise KeeperError(f"tmux failed: {error}") from None
         # Decoded here, not in text mode, whose universal newlines would turn a `\r` in a path into
@@ -668,7 +668,7 @@ class TmuxKeeper:
         """
         fields = record.split(_SEPARATOR)
         if len(fields) != len(_FIELDS):
-            log.warning("skipped a tmux session we cannot read: %r", record[: logs.QUOTED])
+            log.warning("skipped a tmux session that cannot be parsed: %r", record[: logs.QUOTED])
             found = _id(fields[1]) if len(fields) > 1 else None
             return None if found is None else _Unread(found, _MALFORMED)
         (
@@ -701,7 +701,7 @@ class TmuxKeeper:
             return None if found is None else _Unread(found, f"its tmux session {key} has no name")
         parsed_id = _id(terminal_id)
         if terminal_id and parsed_id is None:
-            log.warning("tmux session %s has an ID that is not one: %r", name, terminal_id)
+            log.warning("tmux session %s has an invalid ID: %r", name, terminal_id)
         try:
             session = Session(
                 key=key,
@@ -722,12 +722,12 @@ class TmuxKeeper:
                 alive=dead != "1",
             )
         except ValueError:
-            log.warning("skipped a tmux session we cannot read: %r", record[: logs.QUOTED])
+            log.warning("skipped a tmux session that cannot be parsed: %r", record[: logs.QUOTED])
             return None if parsed_id is None else _Unread(parsed_id, _MALFORMED)
         except OSError as error:  # e.g. a path in a directory we cannot search
-            log.warning("skipped a tmux session we cannot read: %r", record[: logs.QUOTED])
+            log.warning("skipped a tmux session that cannot be parsed: %r", record[: logs.QUOTED])
             # The path in `error` is one way to read it, so not named.
-            why = f"cannot tell its directory from what tmux prints: {error.strerror or error}"
+            why = f"cannot parse its directory from the tmux output: {error.strerror or error}"
             return None if parsed_id is None else _Unread(parsed_id, why)
         return session, command == "1", marker
 
@@ -812,8 +812,8 @@ class TmuxKeeper:
             except (FileNotFoundError, ConnectionRefusedError):
                 return False
             except OSError as error:
-                where = self.socket_path
-                raise KeeperError(f"cannot reach the tmux server at {where}: {error}") from None
+                where = f"the tmux server at {self.socket_path}"
+                raise KeeperError(f"cannot connect to {where}: {error}") from None
         return True
 
     def _keys(self) -> set[str]:
@@ -910,7 +910,7 @@ class TmuxKeeper:
         """
         self.check()
         if not re.fullmatch(r"\$\d+", session.key):
-            raise KeeperError(f"tmux session key {session.key!r} is not one")
+            raise KeeperError(f"invalid tmux session key {session.key!r}")
         command = f"set-option -t '{session.key}' {ID_OPTION} {terminal_id}"
         if re.fullmatch(r"[\w-]*", session.id_text):
             condition = f"#{{==:#{{{ID_OPTION}}},{session.id_text}}}"
@@ -1071,9 +1071,9 @@ class TmuxKeeper:
         if self.user_manager:
             return self.user_manager
         if self._user_manager_unanswered:
-            why = f"the systemd user manager did not answer within {scopes_module.TIMEOUT:g} s"
+            why = f"systemctl --user timed out after {scopes_module.TIMEOUT:g} s"
             raise LeftoversUnknownError(str(terminal_id), why, lasting=False)
-        why = "the systemd user manager does not answer here"
+        why = "systemctl --user cannot connect to the user manager"
         raise LeftoversUnknownError(str(terminal_id), why, lasting=True)
 
     def check_leftovers(self, terminal_id: uuid.UUID, *, scoped: bool) -> None:

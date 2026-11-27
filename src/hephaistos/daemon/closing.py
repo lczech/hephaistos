@@ -66,12 +66,12 @@ class Closing:
         except Exception as error:  # logged, and looked at again
             if type(error) is not self._failed:
                 if isinstance(error, HephaistosError):
-                    log.warning("cannot look at the terminals that close: %s", error)
+                    log.warning("cannot check closing terminals: %s", error)
                 else:
-                    log.exception("looking at the terminals that close failed")
+                    log.exception("checking closing terminals failed")
             self._failed = type(error)
             return None
         if self._failed is not None:
-            log.info("looking at the terminals that close again")
+            log.info("checking closing terminals again")
             self._failed = None
         return closing

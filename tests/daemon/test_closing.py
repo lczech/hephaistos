@@ -91,7 +91,7 @@ def test_a_failure_is_looked_at_again_and_logged_once(
     caplog.set_level(logging.INFO)
     asyncio.run(run())
     assert [r.getMessage() for r in caplog.records if r.name == closing.log.name] == [
-        "cannot look at the terminals that close: the database is busy"
+        "cannot check closing terminals: the database is busy"
     ]
 
 
@@ -130,9 +130,9 @@ def test_it_looks_until_a_look_succeeds_and_none_closes(
     asyncio.run(run())
     assert looked == len(answers)  # idle once a look found none closing
     assert [r.getMessage() for r in caplog.records if r.name == closing.log.name] == [
-        "cannot look at the terminals that close: the database is busy",
-        "looking at the terminals that close failed",
-        "looking at the terminals that close again",
+        "cannot check closing terminals: the database is busy",
+        "checking closing terminals failed",
+        "checking closing terminals again",
     ]
 
 

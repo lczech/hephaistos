@@ -84,7 +84,7 @@ def _status_text(state: TerminalState) -> str:
 
     E.g. `ended (finished)`, `ended (status 1)`, `ended (signal 9, SIGKILL)`, `ended (status 1,
     screen gone)`, `lost (machine restarted)`, `closing (python3 is still running)`, `lost
-    (tmux server ended; python3 is still running)`, and of one that closed by itself with
+    (tmux server exited; python3 is still running)`, and of one that closed by itself with
     programs left, e.g. a shell that exited, `ended (session closed; python3 is still running)`.
     """
     left = terminals.still_running_text(state.still_running) if state.still_running else ""
@@ -329,7 +329,7 @@ def rename(
     """Rename a terminal."""
     renamed = actions.rename(Paths.from_environment(), name, new_name)
     if new_name == name:
-        typer.echo(f"Terminal {escaped(name)} is named so already")
+        typer.echo(f"Terminal {escaped(name)} already has that name")
         return
     typer.echo(f"Renamed terminal {escaped(name)} to {escaped(renamed.name)}")
 
@@ -365,9 +365,9 @@ def _closed(name: str, *, force: bool) -> None:
         attach = shlex.join(["hephaistos", "terminal", "attach", closed.lost.name])
         name = escaped(was.name)
         done = (
-            f"Killed what was left of lost terminal {name}"
+            f"Killed the processes left in lost terminal {name}"
             if was.still_running
-            else f"Nothing of lost terminal {name} was left to kill"
+            else f"No processes were left in lost terminal {name} to kill"
         )
         typer.echo(f"{done}; `{attach}` restores it")
         return

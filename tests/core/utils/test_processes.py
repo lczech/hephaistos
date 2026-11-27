@@ -44,9 +44,9 @@ def test_ps_missing_is_warned_of_once(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.WARNING)
     for _ in range(2):
         assert processes.foreground_groups([1], ps="/nonexistent/hephaistos-test/ps") == {}
-    assert [record.getMessage() for record in caplog.records] == [
-        "/nonexistent/hephaistos-test/ps is missing: which program runs in each terminal is unknown"
-    ]
+    missing = "/nonexistent/hephaistos-test/ps not found:"
+    said = f"{missing} cannot determine which program runs in each terminal"
+    assert [record.getMessage() for record in caplog.records] == [said]
 
 
 def fake_ps(tmp_path: Path, script: str) -> str:

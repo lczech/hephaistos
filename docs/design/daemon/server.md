@@ -167,9 +167,9 @@ What the Core refuses is 400, a fault of the request.
 A close only at its prompt of a Terminal running a program is 409, the status alone telling it apart.
 Where the Keeper fails, e.g. tmux is missing or does not answer, or its server ends as a Terminal starts, it is 503, a fault of this Machine.
 So is a close, kill or restore of a Terminal of this boot that ran in a systemd scope, where the systemd user manager does not answer the Daemon, as what is left of it could not be told: refused before anything is done, its message stating the fact, without where to do it instead, which only the CLI adds ([actions](../core/terminals.md#actions)).
-That lasts where no user manager answers here, e.g. a Daemon run by hand in a shell without one (`terminal api runs in a systemd scope, and the systemd user manager does not answer here`); it may pass where the manager did not answer within 5 s, e.g. under heavy load, and the message says to try again.
+That lasts where no user manager answers here, e.g. a Daemon run by hand in a shell without one (`terminal api runs in a systemd scope, and systemctl --user cannot connect to the user manager`); it may pass where the manager did not answer within 5 s, e.g. under heavy load, and the message says to try again.
 So is a database another process keeps busy for longer than the Server waits: 503 says that it may pass (RFC 9110, 15.6.4), so the GUI says that it could not load, rather than that it cannot show it.
-A name taken, a session missing, or arguments for tmux longer than the kernel takes, e.g. a long command, is 400.
+A name taken, a session missing, or arguments for tmux too long for the kernel (`E2BIG`), e.g. a long command, is 400.
 Unexpected ones are 500, with their traceback only in the log.
 An error about a Clone or Worktree names it in `checkout`, and its Clone too, with which of them is `gone`.
 410 is for a Worktree git removed or a Clone unregistered, whose rows stay for their Events.

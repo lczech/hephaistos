@@ -47,10 +47,35 @@ export const STATUSES: Choice[] = [
   { value: "running", label: "a program is running" },
   { value: "closing", label: "closing" },
   { value: "ended", label: "ended" },
-  { value: "failed", label: "ended with another status" },
-  { value: "signalled", label: "ended by a signal" },
+  { value: "failed", label: "exited with another status" },
+  { value: "signalled", label: "killed by a signal" },
   { value: "lost", label: "lost" },
 ];
+
+/** The names of the signals whose numbers Linux and macOS share, as Python's `signal` gives them,
+ * which the Core names too (`ending_text` in src/hephaistos/core/state/terminals.py). */
+const SIGNALS: Record<number, string> = {
+  1: "SIGHUP",
+  2: "SIGINT",
+  3: "SIGQUIT",
+  4: "SIGILL",
+  5: "SIGTRAP",
+  6: "SIGABRT",
+  8: "SIGFPE",
+  9: "SIGKILL",
+  11: "SIGSEGV",
+  13: "SIGPIPE",
+  14: "SIGALRM",
+  15: "SIGTERM",
+};
+
+/** How a signal ended a program, as the Core says it: `killed by signal 15 (SIGTERM)`, the
+ * number alone where the name is not known here, `killed by a signal` where none is given. */
+export function signalText(signal: number | null): string {
+  if (signal === null) return "killed by a signal";
+  const name = SIGNALS[signal];
+  return `killed by signal ${signal}${name ? ` (${name})` : ""}`;
+}
 
 /** The text that names the programs given as still running, as the Core says it
  * (`still_running_text` in src/hephaistos/core/state/terminals.py), their names quoted and
@@ -84,7 +109,7 @@ export function closingText(terminal: Terminal): string {
 }
 
 /** What a Terminal's status says: `idle`, `'vim' is running`, `closing…`, `'python3' is still
- * running`, `ended with status 3`, `lost`; and of one whose session went otherwise, with its tmux
+ * running`, `exited with status 3`, `lost`; and of one whose session went otherwise, with its tmux
  * server or by itself, what is left of it, as the CLI says it: `lost; 'python3' is still
  * running`, `ended; 'make' is still running`. */
 export function statusText(terminal: Terminal): string {
@@ -105,11 +130,9 @@ function ownText(terminal: Terminal, status: Exclude<Status, "closing">): string
     case "ended":
       return "ended";
     case "failed":
-      return `ended with status ${terminal.exit_status}`;
+      return `exited with status ${terminal.exit_status}`;
     case "signalled":
-      return terminal.exit_signal === null
-        ? "ended by a signal"
-        : `ended by signal ${terminal.exit_signal}`;
+      return signalText(terminal.exit_signal);
     case "lost":
       return terminal.lost_because === "reboot" ? "lost, as the machine restarted" : "lost";
   }

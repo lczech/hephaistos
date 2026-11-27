@@ -76,9 +76,8 @@ def foreground_groups(pids: Collection[int], *, ps: str = PS) -> dict[int, int]:
         result = run(command, timeout=TIMEOUT)
     except CommandError as error:
         if error.missing:
-            _warn_once(
-                ps, "missing", "%s is missing: which program runs in each terminal is unknown", ps
-            )
+            why = "%s not found: cannot determine which program runs in each terminal"
+            _warn_once(ps, "missing", why, ps)
         else:
             _warn_once(ps, "failed", "%s failed: %s", ps, error)
         return {}
@@ -281,7 +280,7 @@ def _ps(ps: str, *args: str) -> str:
     except CommandError as error:
         if error.missing:
             _warn_once(
-                ps, "missing", "%s is missing: processes left in terminals are not found", ps
+                ps, "missing", "%s not found: cannot find the processes left in terminals", ps
             )
         else:
             _warn_once(ps, "failed", "%s failed: %s", ps, error)

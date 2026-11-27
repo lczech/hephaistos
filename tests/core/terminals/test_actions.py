@@ -337,8 +337,8 @@ def test_close_a_lost_one_of_a_scope_systemd_does_not_answer_about(
             with pytest.raises(actions.ScopeUnreachableError) as refused:
                 actions.close(set_up, "api", keeper=keeper, force=force)
             assert str(refused.value) == (
-                "terminal api ran in a systemd scope, and the systemd user manager does not"
-                " answer here"
+                "terminal api ran in a systemd scope,"
+                " and systemctl --user cannot connect to the user manager"
             )
             assert (refused.value.done, refused.value.lasting) == (done, True)
         with pytest.raises(actions.ScopeUnreachableError) as refused:
@@ -366,7 +366,8 @@ def test_one_in_a_scope_is_not_closed_where_systemd_does_not_answer(
     with pytest.raises(actions.ScopeUnreachableError) as refused:
         actions.close(set_up, "api", force=force, keeper=cli)
     assert str(refused.value) == (
-        "terminal api runs in a systemd scope, and the systemd user manager does not answer here"
+        "terminal api runs in a systemd scope,"
+        " and systemctl --user cannot connect to the user manager"
     )
     assert systemd_keeper.session("api").alive  # nothing ended
     found = stored(set_up)["api"]
@@ -389,7 +390,7 @@ def test_one_in_a_scope_is_not_closed_while_systemd_is_late(
     with pytest.raises(actions.ScopeUnreachableError) as refused:
         actions.close(set_up, "api", keeper=keeper_like(systemd_keeper, detect_user_manager=late))
     assert str(refused.value) == (
-        "terminal api runs in a systemd scope, and the systemd user manager did not answer within"
+        "terminal api runs in a systemd scope, and systemctl --user timed out after"
         " 0.3 s; try again"
     )
     assert not refused.value.lasting
@@ -620,7 +621,9 @@ def test_close_only_at_its_prompt_where_the_os_does_not_say(
         return {}
 
     monkeypatch.setattr(processes, "foreground_groups", unknown)
-    with pytest.raises(actions.ProgramRunningError, match=r"^cannot tell what runs in api$"):
+    with pytest.raises(
+        actions.ProgramRunningError, match=r"^cannot determine which program runs in api$"
+    ):
         actions.close(set_up, "api", only_at_prompt=True)
     assert stored(set_up)["api"].program_pid is None
 
@@ -721,7 +724,7 @@ def test_lost_ones_are_logged(
     with caplog.at_level(logging.INFO, logger="hephaistos.core.state.terminals"):
         lose_all(keeper, set_up)
     assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
-        ("WARNING", "the server of the keeper is gone: 2 terminals lost"),
+        ("WARNING", "the tmux server exited: 2 terminals lost"),
     ]
 
 
@@ -749,7 +752,7 @@ def test_attach_refuses_a_tty_the_terminal_shows(
     tty = tmux(keeper, "display-message", "-p", "-t", keeper.session("api").key, "#{pane_tty}")
     with pytest.raises(
         HephaistosError,
-        match=r"^this command runs inside terminal api, which cannot show itself;"
+        match=r"^this command runs inside terminal api, and a terminal cannot attach to itself;"
         r" attach to it from another terminal emulator$",
     ):
         actions.attach(set_up, "api", environment={}, tty=tty.strip())
@@ -849,10 +852,10 @@ def test_attach_restores_a_lost_one_as_a_shell(
     assert (session.terminal_id, session.directory) == (created.id, proj)
     assert lost.noticed_at is not None
     assert screen(keeper, "build").startswith(
-        "hephaistos restored this terminal as a new shell, as the tmux server ended"
+        "hephaistos restored this terminal as a new shell, because the tmux server exited"
         f" (noticed {lost.noticed_at.astimezone():%Y-%m-%d %H:%M};"
         f" last active {lost.active_at.astimezone():%Y-%m-%d %H:%M});"
-        " earlier output is gone; it ran sleep 600, which does not start again"
+        " earlier output was lost; it ran sleep 600, which is not restarted"
     )
     assert eventually(lambda: keeper.session("build").program == "sh")  # the login shell
 
@@ -869,7 +872,9 @@ def test_a_restored_one_says_the_machine_restarted(
     lose_all(keeper, set_up)
     assert stored(set_up)["api"].lost_because == "reboot"
     actions.attach(set_up, "api", environment={"SHELL": "/bin/sh"})
-    said = "hephaistos restored this terminal as a new shell, as the machine restarted (noticed"
+    said = (
+        "hephaistos restored this terminal as a new shell, because the machine restarted (noticed"
+    )
     assert screen(keeper, "api").startswith(said)
 
 
@@ -1007,8 +1012,8 @@ def test_attach_to_an_ended_one_whose_screen_went(
     lose_all(keeper, set_up)
     with pytest.raises(
         HephaistosError,
-        match=r"^the command of terminal build exited with status 3, and its last screen is gone,"
-        r" as the tmux server ended; run `hephaistos terminal close build` to remove it$",
+        match=r"^the command of terminal build exited with status 3, and its last screen was lost"
+        r" because the tmux server exited; run `hephaistos terminal close build` to remove it$",
     ):
         actions.attach(set_up, "build", environment={"SHELL": "/bin/sh"})
     assert keeper.sessions() == []
@@ -1073,7 +1078,8 @@ def test_a_command_that_ends_while_running_is_kept(
         actions.observer.observe(set_up, keeper)
     state = stored(set_up)["job"]
     assert (state.status, state.exit_status, state.ended_at is not None) == ("ended", None, True)
-    assert terminals.ending_text(state) in {"ended by signal 15 (SIGTERM)", "ended by a signal"}
+    said = terminals.ending_text(state)
+    assert said in {"was killed by signal 15 (SIGTERM)", "was killed by a signal"}
 
 
 def test_a_shell_that_exits_loses_its_row(set_up: Paths, keeper: TmuxKeeper, proj: Path) -> None:
@@ -1690,7 +1696,7 @@ def test_one_whose_remains_cannot_be_told_keeps_its_row_and_the_others_go_on(
     monkeypatch.setattr(TmuxKeeper, "leftovers", unanswered)
     reaped.kill(pids["other"])
     eventually(lambda: not alive(pids["other"]))
-    unknown = "cannot tell what is left of terminal stub, as systemctl failed"
+    unknown = "cannot list the processes left in terminal stub: systemctl failed"
     # The caller looks again, with a new Keeper.
     with pytest.raises(LeftoversUnknownError, match=f"^{unknown}$"):
         actions.observer.observe_closing(set_up, keeper)
@@ -1739,8 +1745,8 @@ def test_a_scope_systemd_does_not_answer_about_keeps_its_terminal(
         result = actions.observer.observe(set_up, keeper)
         assert result.error is None
         [problem] = result.problems
-        assert problem.startswith("cannot tell what is left of terminal stub, as")
-        failed = "cannot tell what is left of terminal stub, as systemctl failed"
+        assert problem.startswith("cannot list the processes left in terminal stub:")
+        failed = "cannot list the processes left in terminal stub: systemctl failed"
         with pytest.raises(KeeperError, match=f"^{failed}$"):
             actions.observer.observe_closing(set_up, keeper)
         assert stored(set_up)["stub"] == before

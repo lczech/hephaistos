@@ -18,7 +18,7 @@ import type { HephaistosDesktop } from "../../desktop";
 import { type Look, useAppliedLook } from "../../look";
 import { notify } from "../../notice";
 import type { CloseQuestion, Loss, UnshownProps, ViewProps } from "../index";
-import { closingText, killable, leftText, stillRunningText } from "../terminals/status";
+import { closingText, killable, leftText, signalText, stillRunningText } from "../terminals/status";
 import { runningIn } from "../terminals/TerminalDialog";
 import { useTitle } from "../title";
 import { dropQueries } from "./queries";
@@ -214,8 +214,8 @@ function giveColours(stream: TerminalStream, theme: ITheme): void {
 }
 
 function endingText(ending: Ending): string {
-  if (ending.signal !== null) return `ended by signal ${ending.signal}`;
-  return ending.status === null ? "ended" : `ended with status ${ending.status}`;
+  if (ending.signal !== null) return `was ${signalText(ending.signal)}`;
+  return ending.status === null ? "ended" : `exited with status ${ending.status}`;
 }
 
 /** Whether a key is one the View takes rather than the program: Ctrl+Shift+W, C or V. */

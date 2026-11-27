@@ -43,7 +43,7 @@ class LeftoversUnknownError(KeeperError):
 
     def __init__(self, terminal: str, why: str, *, lasting: bool) -> None:
         """Creates the error for the Terminal `terminal`, as shown, saying `why`."""
-        super().__init__(f"cannot tell what is left of terminal {terminal}, as {why}")
+        super().__init__(f"cannot list the processes left in terminal {terminal}: {why}")
         self.why = why
         self.lasting = lasting
 
@@ -70,7 +70,7 @@ class ProgramRunningError(HephaistosError):
         if program:
             super().__init__(f"{program_text(program)} is running in {terminal}")
         else:
-            super().__init__(f"cannot tell what runs in {terminal}")
+            super().__init__(f"cannot determine which program runs in {terminal}")
         self.terminal_id = terminal_id
 
 
