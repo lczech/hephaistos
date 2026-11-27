@@ -1,5 +1,6 @@
 """Processes of this Machine, as the OS shows them."""
 
+import collections
 import contextlib
 import logging
 import os
@@ -7,10 +8,13 @@ import re
 import select
 import signal
 import subprocess
-from collections.abc import Callable, Collection, Iterable, Sequence
+import threading
+import time
+import weakref
+from collections.abc import Callable, Collection, Generator, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Self
+from typing import Any, Self
 
 from hephaistos.core.utils import logs
 
@@ -33,27 +37,296 @@ class CommandError(Exception):
     `missing` where its program is not there, `timed_out` where it did not end in time.
     """
 
-    def __init__(self, error: OSError | subprocess.SubprocessError) -> None:
-        """From what `subprocess.run` raised."""
+    def __init__(self, error: OSError | subprocess.SubprocessError | str) -> None:
+        """From what `subprocess` raised, or why we did not start the command."""
         super().__init__(str(error))
         self.missing = isinstance(error, FileNotFoundError)
         self.timed_out = isinstance(error, subprocess.TimeoutExpired)
 
 
-def run(
-    command: Sequence[str], *, timeout: float, errors: str | None = None
-) -> subprocess.CompletedProcess[str]:
-    """Runs `command`, never through a shell, its output read as text, by `errors` if given.
+STOP_GRACE = 5.0  # s: how long a process group has to end once asked (SIGTERM)
+# s: how long once killed (SIGKILL): the kernel ends a process at once, unless it is stuck in a
+# call, e.g. to a hung filesystem, which waiting longer rarely helps.
+KILL_WAIT = 1.0
 
-    Its exit code is not checked (`failure_text`); raises CommandError where it does not start,
-    or does not end within `timeout` seconds, after which it is killed.
+
+class Groups:
+    """The process groups that this process started (`started`) and that still run.
+
+    In memory, for this process only: its threads add and remove them under a lock, held only
+    for that, never while a command starts, which may take long, e.g. its program on a hung
+    filesystem; one that a signal handler of the main thread may take again (`RLock`), e.g.
+    for `kill_all`. Once closed (`stop_all`, `kill_all`), no command starts any more, as this
+    process is ending.
+    """
+
+    def __init__(self) -> None:
+        """None yet."""
+        self._lock = threading.RLock()
+        self._running: set[subprocess.Popen[Any]] = set()
+        # Those being stopped, by how many stops at once, e.g. a timeout and `stop_all`: also
+        # once their context ended, as what their leader left may still run.
+        self._ending: collections.Counter[subprocess.Popen[Any]] = collections.Counter()
+        # Those that a stop left running, which another stop then does not wait for again.
+        self._abandoned: weakref.WeakSet[subprocess.Popen[Any]] = weakref.WeakSet()
+        self._closed = False
+        self._killed = False
+
+    def start(self, start: Callable[[], subprocess.Popen[Any]]) -> subprocess.Popen[Any]:
+        """The process that `start` starts, leading its group, kept until `discard`.
+
+        Raises CommandError once closed; also once it started, where the registry closed while
+        it did, as the stop that closed it did not see it, after stopping it, or killing it
+        after `kill_all`.
+        """
+        with self._lock:
+            if self._closed:
+                raise CommandError("this process is stopping")
+        process = start()
+        with self._lock:
+            if not self._closed:
+                self._running.add(process)
+                return process
+            killed = self._killed
+        if killed:
+            _signal([process], signal.SIGKILL)
+        else:
+            stop(process)
+        _close_streams(process)
+        raise CommandError("this process is stopping")
+
+    def discard(self, process: subprocess.Popen[Any]) -> None:
+        """Forgets `process`."""
+        with self._lock:
+            self._running.discard(process)
+
+    @property
+    def running(self) -> list[subprocess.Popen[Any]]:
+        """The leaders of the groups kept."""
+        with self._lock:
+            return list(self._running)
+
+    @contextlib.contextmanager
+    def ending(self, processes: Collection[subprocess.Popen[Any]]) -> Generator[None]:
+        """Keeps `processes` while they are being stopped, for `close` to find them."""
+        with self._lock:
+            self._ending.update(processes)
+        try:
+            yield
+        finally:
+            self._ended(processes)
+
+    @contextlib.contextmanager
+    def closing(self) -> Generator[list[subprocess.Popen[Any]]]:
+        """Starts no command any more; the groups kept, and those being stopped.
+
+        Kept as being stopped from the same step until the context ends, so that `close` finds
+        them all meanwhile, also those whose context ends meanwhile.
+        """
+        with self._lock:
+            self._closed = True
+            processes = list(self._running | set(self._ending))
+            self._ending.update(processes)
+        try:
+            yield processes
+        finally:
+            self._ended(processes)
+
+    def _ended(self, processes: Collection[subprocess.Popen[Any]]) -> None:
+        with self._lock:
+            self._ending.subtract(processes)
+            self._ending = +self._ending  # without those no longer being stopped
+
+    def abandon(self, processes: Iterable[subprocess.Popen[Any]]) -> None:
+        """Keeps that a stop left `processes` running, as it gave up waiting for them."""
+        with self._lock:
+            self._abandoned.update(processes)
+
+    def abandoned(self, process: subprocess.Popen[Any]) -> bool:
+        """Whether a stop left `process` running already."""
+        with self._lock:
+            return process in self._abandoned
+
+    def close(self, *, killed: bool = False) -> list[subprocess.Popen[Any]]:
+        """Starts no command any more; the groups kept, and those being stopped.
+
+        With `killed`, kills those that started meanwhile.
+        """
+        with self._lock:
+            self._closed = True
+            self._killed = self._killed or killed
+            return list(self._running | set(self._ending))
+
+
+#: Those of this process; tests replace it for each test.
+GROUPS = Groups()
+
+
+@contextlib.contextmanager
+def started(command: Sequence[str], **options: Any) -> Generator[subprocess.Popen[Any]]:  # noqa: ANN401 - those of Popen
+    """Starts `command` as `subprocess.Popen` does with `options`, in a session of its own.
+
+    Never through a shell. A session of its own gives it a process group of its own, which what
+    it starts joins, and no terminal, on which a prompt would stop it until its timeout.
+    Kept in GROUPS while in the context. On any exception, e.g. KeyboardInterrupt, which no
+    longer reaches it from the terminal, or a timeout, the group is stopped (`stop`), also once
+    its leader ended; on leaving the context otherwise, a group whose leader still runs is
+    stopped, but what a leader that ended by itself left in its group is left alone, as a
+    program may mean it to run on. Raises CommandError where it does not start, or where this
+    process is ending (`stop_all`).
     """
     try:
-        return subprocess.run(  # noqa: S603 - arguments are a list, never passed through a shell
-            command, capture_output=True, text=True, errors=errors, check=False, timeout=timeout
+        process = GROUPS.start(
+            lambda: subprocess.Popen(command, start_new_session=True, **options)  # noqa: S603 - arguments are a list, never passed through a shell
         )
     except (OSError, subprocess.SubprocessError) as error:
         raise CommandError(error) from None
+    try:
+        try:
+            yield process
+        except BaseException:
+            stop(process)
+            raise
+        if process.poll() is None:
+            stop(process)
+    finally:
+        GROUPS.discard(process)
+        _close_streams(process)
+
+
+def _close_streams(process: subprocess.Popen[Any]) -> None:
+    """Closes the pipes of `process`, as Popen does on leaving its context.
+
+    Popen then waits without end; one left running by `stop` is reaped later by `subprocess`.
+    """
+    for stream in (process.stdout, process.stderr, process.stdin):
+        if stream is not None:
+            with contextlib.suppress(BrokenPipeError):
+                stream.close()
+
+
+def stop(process: subprocess.Popen[Any], grace: float | None = None) -> None:
+    """Stops the group that `process` leads (`started`), as `stop_all` does."""
+    _end([process], grace)
+
+
+def stop_all(grace: float | None = None) -> None:
+    """Stops the groups of this process that still run, as it ends; starts no command after.
+
+    Asked first (SIGTERM), on which git removes its lock files; up to `grace` seconds, by default
+    STOP_GRACE, for each whole group to end, not only its leader; then killed (SIGKILL), and up
+    to KILL_WAIT. A process stuck in a call to a hung filesystem ends only once that call
+    returns: it is left, with a warning, so that the caller goes on; a later stop does not wait
+    for it again.
+    """
+    with GROUPS.closing() as processes:
+        _end(processes, grace)
+
+
+def kill_all() -> None:
+    """Kills the groups of this process that still run (SIGKILL), without waiting for them.
+
+    For a process about to exit at once; starts no command after, and kills one that started
+    meanwhile. One whose start began just before, in a thread that this process exits from
+    before it ends, e.g. the main thread interrupted by a signal, escapes: accepted, as that
+    takes a second signal within the few milliseconds of a start.
+    """
+    _signal(GROUPS.close(killed=True), signal.SIGKILL)
+
+
+def _end(processes: Collection[subprocess.Popen[Any]], grace: float | None) -> None:
+    processes = [process for process in processes if not GROUPS.abandoned(process)]
+    with GROUPS.ending(processes):
+        GROUPS.abandon(_ended(processes, STOP_GRACE if grace is None else grace))
+
+
+def _ended(
+    processes: Collection[subprocess.Popen[Any]], grace: float
+) -> list[subprocess.Popen[Any]]:
+    """Stops `processes` (`stop_all`); those left running, warned of."""
+    left = _waited(_signal(processes, signal.SIGTERM), 0)
+    if left:
+        left = _waited(left, grace)
+    if left:
+        left = _waited(_signal(left, signal.SIGKILL), KILL_WAIT)
+    for process in left:
+        log.warning(
+            "%s (process group %d) did not end within %g s of SIGKILL, e.g. in a call to a "
+            "hung filesystem: it ends once that call returns",
+            process.args,
+            process.pid,
+            KILL_WAIT,
+        )
+    return left
+
+
+def _signal(
+    processes: Iterable[subprocess.Popen[Any]], number: signal.Signals
+) -> list[subprocess.Popen[Any]]:
+    """Sends `number` to the group of each of `processes`; those whose group still runs."""
+    sent: list[subprocess.Popen[Any]] = []
+    for process in processes:
+        try:
+            os.killpg(process.pid, number)
+        except ProcessLookupError:  # ended already
+            continue
+        except PermissionError:  # only processes of another user are left, e.g. after `sudo`
+            continue
+        sent.append(process)
+    return sent
+
+
+def _running(process: subprocess.Popen[Any]) -> bool:
+    """Whether the group of `process` still runs: its leader not ended and reaped, or another.
+
+    Once the leader is reaped, a group without members could take the same number as a new
+    one, between this look and a signal: accepted, as the IDs of the whole Machine would have
+    to wrap around in that moment.
+    """
+    if process.poll() is None:
+        return True
+    try:
+        os.killpg(process.pid, 0)
+    except (ProcessLookupError, PermissionError):  # as in `_signal`
+        return False
+    return True
+
+
+def _waited(
+    processes: Collection[subprocess.Popen[Any]], timeout: float
+) -> list[subprocess.Popen[Any]]:
+    """Those of `processes` whose group still runs after up to `timeout` seconds.
+
+    By looking again and again, with a delay that grows to 50 ms, as `Popen.wait` does: no call
+    waits for a group, whose processes are not all children of this one.
+    """
+    deadline = time.monotonic() + timeout
+    delay = 0.0005
+    while (left := [process for process in processes if _running(process)]) and (
+        remaining := deadline - time.monotonic()
+    ) > 0:
+        time.sleep(min(delay, remaining))
+        delay = min(delay * 2, 0.05)
+        processes = left
+    return left
+
+
+def run(
+    command: Sequence[str], *, timeout: float, errors: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Runs `command`, its output read as text, by `errors` if given, as `started` starts it.
+
+    Its exit code is not checked (`failure_text`); raises CommandError where it does not start,
+    or does not end within `timeout` seconds, after which it is stopped (`stop`).
+    """
+    with started(
+        command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors=errors
+    ) as process:
+        try:
+            out, err = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            raise CommandError(error) from None  # stopped by `started`
+    return subprocess.CompletedProcess(process.args, process.returncode, out, err)
 
 
 def failure_text(result: subprocess.CompletedProcess[str]) -> str:

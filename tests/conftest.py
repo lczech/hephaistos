@@ -177,10 +177,29 @@ def monkeypatch(guarded: None, monkeypatch: pytest.MonkeyPatch) -> pytest.Monkey
 
 
 @pytest.fixture(autouse=True)
-def commit_graphs_settled(guarded: None) -> Iterator[None]:
-    """No commit-graph file a test asked for is still being written in the next, nor once the
-    guards are undone."""
+def process_groups(guarded: None) -> Iterator[processes.Groups]:
+    """The process groups that a test starts (`processes.started`), apart from those of the
+    others, so that a test stopping them all (`stop_all`) leaves the next free to start some.
+
+    Fails a test that leaves one running, once the commit-graph files it asked for were
+    written (`commit_graphs_settled`, which requests this one, so is torn down before), after
+    killing what it left.
+    """
     del guarded
+    groups = processes.Groups()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(processes, "GROUPS", groups)
+        yield groups
+        if left := groups.close():
+            processes.kill_all()
+            pytest.fail(f"process groups left running: {[each.args for each in left]}")
+
+
+@pytest.fixture(autouse=True)
+def commit_graphs_settled(process_groups: processes.Groups) -> Iterator[None]:
+    """No commit-graph file a test asked for is still being written in the next, nor once the
+    guards are undone, nor as `process_groups` looks for groups left running."""
+    del process_groups
     yield
     commit_graph.settle()
 

@@ -1,9 +1,13 @@
+import contextlib
 import logging
 import os
+import signal
 import subprocess
+import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -247,3 +251,301 @@ def test_named_as_tmux_names_programs(tmp_path: Path, spawned: Spawn) -> None:
 def test_program_names(argument: str, name: str) -> None:
     """As `parse_window_name` of tmux."""
     assert processes.program_name(argument) == name
+
+
+#: A shell that ignores SIGTERM, as does the `sleep` it starts in its group, whose pid it writes
+#: to `child`, then waits for: so neither ends until killed.
+STAYS = "trap '' TERM; sleep 30 & echo $! > child; wait"
+#: A shell that ends on SIGTERM, leaving a child in its group that ignores it, its pid in `child`.
+LEAVES = "sh -c \"trap '' TERM; echo \\$\\$ > child; exec sleep 30\" & wait"
+
+
+def _child(directory: Path, reaped: Reaped) -> int:
+    """The pid that a command of these tests wrote to `child`, held to be killed after the test."""
+    pid = eventually(lambda: (directory / "child").exists() and (directory / "child").read_text())
+    child = int(pid)
+    reaped.append(child)
+    return child
+
+
+def _ended(pid: int) -> bool:
+    """Whether the process `pid` ended, within a few seconds: a zombie, or gone once reaped."""
+    return eventually(lambda: process_state(pid) in {"", "Z"})
+
+
+def test_started_in_a_session_and_group_of_its_own() -> None:
+    with processes.started(["sleep", "30"]) as process:
+        assert os.getsid(process.pid) == process.pid
+        assert os.getpgid(process.pid) == process.pid
+        assert processes.GROUPS.running == [process]
+    assert not processes.GROUPS.running
+    assert process.returncode == -signal.SIGTERM  # still running as the context ended
+
+
+def test_a_command_past_its_timeout_is_stopped_with_its_group(
+    tmp_path: Path, reaped: Reaped, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(processes, "STOP_GRACE", 0.5)
+    monkeypatch.chdir(tmp_path)
+    started = time.monotonic()
+    with pytest.raises(processes.CommandError) as slow:
+        processes.run(["sh", "-c", STAYS], timeout=0.5)
+    assert slow.value.timed_out
+    assert time.monotonic() - started < 5
+    assert _ended(_child(tmp_path, reaped))
+
+
+def test_stopping_asks_first(tmp_path: Path) -> None:
+    stops = "trap 'touch stopped; exit 1' TERM; touch ready; sleep 30 & wait"
+    with processes.started(["sh", "-c", stops], cwd=tmp_path) as process:
+        eventually((tmp_path / "ready").exists)  # the trap set
+        started = time.monotonic()
+        processes.stop(process, grace=10)
+        assert time.monotonic() - started < 5  # not waiting out the grace
+    assert (tmp_path / "stopped").exists()
+    assert process.returncode == 1
+
+
+def test_what_ignores_sigterm_is_killed_once_the_grace_ends(tmp_path: Path, reaped: Reaped) -> None:
+    with processes.started(["sh", "-c", STAYS], cwd=tmp_path) as process:
+        child = _child(tmp_path, reaped)
+        started = time.monotonic()
+        processes.stop(process, grace=0.5)
+        assert 0.5 <= time.monotonic() - started < 5
+        assert process.returncode == -signal.SIGKILL
+    assert _ended(child)
+
+
+def test_what_a_leader_stopped_leaves_in_its_group_is_killed(
+    tmp_path: Path, reaped: Reaped
+) -> None:
+    """The leader ends on SIGTERM, as git does; its child, ignoring it, is killed after the
+    grace rather than left running."""
+    with processes.started(["sh", "-c", LEAVES], cwd=tmp_path) as process:
+        child = _child(tmp_path, reaped)
+        started = time.monotonic()
+        processes.stop(process, grace=0.5)
+        assert 0.5 <= time.monotonic() - started < 5
+        assert process.returncode == -signal.SIGTERM
+    assert _ended(child)
+
+
+def test_an_exception_stops_the_group(tmp_path: Path, reaped: Reaped) -> None:
+    """E.g. Ctrl+C, which reaches this process but no longer the group, without a terminal."""
+    children: list[int] = []
+
+    def interrupted() -> None:
+        with processes.started(["sh", "-c", LEAVES], cwd=tmp_path):
+            children.append(_child(tmp_path, reaped))
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        interrupted()
+    assert _ended(children[0])
+    assert not processes.GROUPS.running
+
+
+def test_what_a_leader_that_ended_by_itself_left_runs_on(tmp_path: Path, reaped: Reaped) -> None:
+    """A program may mean what it starts to outlive it, e.g. a daemon of its own."""
+    with processes.started(["sh", "-c", "sleep 30 & echo $! > child"], cwd=tmp_path) as process:
+        process.wait()
+        child = _child(tmp_path, reaped)
+    assert process_state(child) not in {"", "Z"}
+    assert not processes.GROUPS.running
+
+
+def test_stop_all_stops_each_group_and_then_starts_none(tmp_path: Path, reaped: Reaped) -> None:
+    children: list[int] = []
+    with contextlib.ExitStack() as stack:
+        for name in ("one", "two"):
+            directory = tmp_path / name
+            directory.mkdir()
+            stack.enter_context(processes.started(["sh", "-c", STAYS], cwd=directory))
+            children.append(_child(directory, reaped))
+        started = time.monotonic()
+        processes.stop_all(grace=0.5)
+        assert time.monotonic() - started < 2  # together, not one grace after the other
+    assert all(_ended(child) for child in children)
+    with pytest.raises(processes.CommandError, match="this process is stopping"):
+        processes.run(["true"], timeout=5)
+
+
+def test_stop_all_ends_a_command_run_by_another_thread() -> None:
+    results: list[subprocess.CompletedProcess[str]] = []
+    thread = threading.Thread(
+        target=lambda: results.append(processes.run(["sleep", "30"], timeout=60))
+    )
+    thread.start()
+    eventually(lambda: processes.GROUPS.running)  # for it to start
+    processes.stop_all()
+    thread.join(5)
+    assert not thread.is_alive()
+    assert [result.returncode for result in results] == [-signal.SIGTERM]
+
+
+def test_kill_all_kills_at_once_without_waiting(tmp_path: Path, reaped: Reaped) -> None:
+    with processes.started(["sh", "-c", STAYS], cwd=tmp_path) as process:
+        child = _child(tmp_path, reaped)
+        started = time.monotonic()
+        processes.kill_all()
+        assert time.monotonic() - started < 2  # without waiting, but for a loaded Machine
+        assert process.wait(5) == -signal.SIGKILL
+    assert _ended(child)
+
+
+def test_a_group_that_does_not_end_is_left_with_a_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """As one stuck in a call to a hung filesystem, which not even SIGKILL ends until then;
+    another stop does not wait for it again."""
+    monkeypatch.setattr(processes, "_running", lambda _process: True)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    monkeypatch.setattr(processes, "KILL_WAIT", 0.3)
+    stops: list[object] = []
+    ended = processes._ended  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    def counted(*args: Any, **kwargs: Any) -> list[subprocess.Popen[Any]]:  # noqa: ANN401 - as _ended
+        stops.append(args)
+        return ended(*args, **kwargs)
+
+    monkeypatch.setattr(processes, "_ended", counted)
+    with processes.started(["sleep", "30"]) as process:
+        started = time.monotonic()
+        processes.stop(process, grace=0.2)
+        assert 0.5 <= time.monotonic() - started < 5
+        assert "did not end within 0.3 s of SIGKILL" in caplog.text
+        processes.stop(process, grace=0.2)
+        processes.stop_all(grace=0.2)
+        assert stops == [([process], 0.2), ([], 0.2), ([], 0.2)]  # not waited for again
+    assert process.wait(5) == -signal.SIGTERM  # it did end
+
+
+def test_a_command_that_does_not_start(tmp_path: Path) -> None:
+    with pytest.raises(processes.CommandError) as missing:
+        processes.started([str(tmp_path / "none")]).__enter__()
+    assert missing.value.missing
+    assert not processes.GROUPS.running
+
+
+@pytest.mark.parametrize("ending", [processes.stop_all, processes.kill_all])
+def test_a_command_being_started_is_not_missed_by_stopping(
+    monkeypatch: pytest.MonkeyPatch, ending: Callable[[], None]
+) -> None:
+    """Stopping while a thread starts a command: the stop does not wait for the start, which
+    may take long, e.g. its program on a hung filesystem; the start, once done, ends it."""
+    popen = subprocess.Popen
+    created = threading.Event()
+    release = threading.Event()
+    started: list[subprocess.Popen[Any]] = []
+    raised: list[BaseException] = []
+
+    def paused(*args: Any, **kwargs: Any) -> subprocess.Popen[Any]:  # noqa: ANN401 - of Popen
+        process = popen(*args, **kwargs)
+        started.append(process)
+        created.set()
+        assert release.wait(10)
+        return process
+
+    def run() -> None:
+        try:
+            with processes.started(["sleep", "30"]):
+                pass
+        except processes.CommandError as error:
+            raised.append(error)
+
+    monkeypatch.setattr(subprocess, "Popen", paused)
+    starting = threading.Thread(target=run)
+    starting.start()
+    try:
+        assert created.wait(10)
+        stopping = time.monotonic()
+        ending()
+        assert time.monotonic() - stopping < processes.STOP_GRACE  # not waiting for the start
+        release.set()
+        starting.join(15)
+        assert [str(error) for error in raised] == ["this process is stopping"]
+        assert started[0].wait(10) in {-signal.SIGTERM, -signal.SIGKILL}
+    finally:
+        release.set()
+        starting.join(15)
+    assert not starting.is_alive()
+
+
+def test_kill_all_reaches_a_group_whose_stop_has_not_yet_signalled_it(
+    tmp_path: Path, reaped: Reaped, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Between `stop_all` taking the groups and signalling them, a leader ends by itself, its
+    child, holding no pipe, running on; a second signal must still find that child."""
+    leaves = "sh -c \"trap '' TERM; echo \\$\\$ > child; exec sleep 30\" >/dev/null 2>&1"
+    taken = threading.Event()
+    go_on = threading.Event()
+    end = processes._end  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    def paused(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - as _end
+        """At its start: the groups taken, not yet marked by `_end` as being stopped."""
+        taken.set()
+        assert go_on.wait(10)
+        end(*args, **kwargs)
+
+    monkeypatch.setattr(processes, "_end", paused)
+    command = ["sh", "-c", f"{leaves} & read _"]
+    with processes.started(command, cwd=tmp_path, stdin=subprocess.PIPE) as process:
+        child = _child(tmp_path, reaped)
+        stopping = threading.Thread(target=processes.stop_all, kwargs={"grace": 30})
+        stopping.start()
+        assert taken.wait(10)
+        assert process.stdin is not None
+        process.stdin.close()
+        process.wait(5)  # its leader ended by itself, at the end of its input
+    assert not processes.GROUPS.running  # its context ended
+    try:
+        processes.kill_all()
+        assert _ended(child)
+    finally:
+        go_on.set()
+        stopping.join(35)
+
+
+def test_an_exception_stops_the_group_also_once_its_leader_ended(
+    tmp_path: Path, reaped: Reaped
+) -> None:
+    """Given up on, what the leader left goes with it, unlike once it ended by itself."""
+    children: list[int] = []
+
+    def interrupted() -> None:
+        command = ["sh", "-c", "sleep 30 & echo $! > child"]
+        with processes.started(command, cwd=tmp_path) as process:
+            process.wait(5)
+            children.append(_child(tmp_path, reaped))
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        interrupted()
+    assert _ended(children[0])
+
+
+def test_kill_all_reaches_a_group_still_being_stopped_once_its_context_ended(
+    tmp_path: Path, reaped: Reaped
+) -> None:
+    """The leader ends on SIGTERM, its context with it; its child, ignoring SIGTERM and holding
+    no pipe, waits for the grace of `stop_all`, which a second signal cuts short."""
+    leaves = "sh -c \"trap '' TERM; echo \\$\\$ > child; exec sleep 30\" >/dev/null 2>&1 & wait"
+    results: list[subprocess.CompletedProcess[str]] = []
+    running = threading.Thread(
+        target=lambda: results.append(processes.run(["sh", "-c", leaves], timeout=60))
+    )
+    with contextlib.chdir(tmp_path):
+        running.start()
+        child = _child(tmp_path, reaped)
+    stopping = threading.Thread(target=processes.stop_all, kwargs={"grace": 30})
+    stopping.start()
+    try:
+        running.join(5)
+        assert [result.returncode for result in results] == [-signal.SIGTERM]
+        assert not processes.GROUPS.running  # its context ended
+        started = time.monotonic()
+        processes.kill_all()
+        assert _ended(child)
+        assert time.monotonic() - started < 5
+    finally:
+        stopping.join(35)
+    assert not stopping.is_alive()
