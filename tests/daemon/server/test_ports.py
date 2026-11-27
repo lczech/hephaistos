@@ -76,8 +76,8 @@ def test_a_squatter_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
         with pytest.raises(PartError) as raised:
             server.bind(port)
     assert str(raised.value) == (
-        f"port {port} is held by another user (uid {os.getuid() + 1}); set server.port for this"
-        " host, and renew the token (`hephaistos daemon token --renew`) if a client may have"
+        f"port {port} is in use by another user (uid {os.getuid() + 1}); set server.port for this"
+        " machine, and renew the token (`hephaistos daemon token --renew`) if a client may have"
         " sent it there"
     )
 

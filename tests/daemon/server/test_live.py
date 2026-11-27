@@ -163,7 +163,7 @@ def test_hints_at_a_change_that_went_unnoticed(
     _write(paths)
     assert looker.changes() == []  # missed
     assert looker.changes(check=True) == ["data"]
-    assert "a change to the database went unnoticed" in caplog.text
+    assert "missed a database change" in caplog.text
     assert looker.changes(check=True) == []
     looker.close()
 
@@ -388,8 +388,8 @@ def test_websockets_that_give_no_token_in_time_wait_no_longer(
 @pytest.mark.parametrize(
     ("headers", "reason"),
     [
-        ({"Origin": "https://evil.example"}, "only this server's own page may connect"),
-        ({"Host": "evil.example:8264"}, "answers only to localhost, not to evil.example"),
+        ({"Origin": "https://evil.example"}, "only the page of this server may connect"),
+        ({"Host": "evil.example:8264"}, "host evil.example not allowed"),
     ],
 )
 def test_refuses_other_pages_and_hosts(

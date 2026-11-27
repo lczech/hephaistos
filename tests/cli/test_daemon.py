@@ -132,7 +132,7 @@ def test_token_url_only_for_our_own_server(paths: Paths) -> None:
         started = datetime.now(UTC)
         status.write(paths.state_dir, Status(os.getpid(), "0.1.0", started, server=listening))
         assert url() == (
-            f"your user does not hold port {port};"
+            f"port {port} is not in use by your user;"
             " hephaistos gives the token only to a server of your user"
         )
         ours.listen()

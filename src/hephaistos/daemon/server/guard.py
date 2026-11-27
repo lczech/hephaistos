@@ -66,7 +66,7 @@ def _hostname(connection: HTTPConnection) -> str:
 def _foreign_host(connection: HTTPConnection) -> str | None:
     """Why a request or live connection is refused for the host it names; None if it is not."""
     if (host := _hostname(connection)) not in HOSTS:
-        return f"this server answers only to localhost, not to {host}"
+        return f"host {host} not allowed: this server accepts only localhost"
     return None
 
 
@@ -135,9 +135,9 @@ class Guard:
             return foreign
         origin = websocket.headers.get("origin")
         if origin is not None and origin != f"http://{websocket.headers.get('host')}":
-            return f"only this server's own page may connect, not {origin}"
+            return f"origin {origin} not allowed: only the page of this server may connect"
         if self._unauthenticated >= MAX_UNAUTHENTICATED:
-            waiting = f"{MAX_UNAUTHENTICATED} connections wait for their token already"
+            waiting = f"too many connections waiting to authenticate ({MAX_UNAUTHENTICATED})"
             return f"{waiting}; try again later"
         return None
 

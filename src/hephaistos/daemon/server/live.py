@@ -151,7 +151,7 @@ class Looker:
             self._hinted_clock = self._clock()
         elif clock is not None and clock != self._hinted_clock:
             log.warning(
-                "a change to the database went unnoticed; hinting it now",
+                "missed a database change; sending a hint now",
                 extra={"clock": clock, "hinted_clock": self._hinted_clock},
             )
             self._hinted_clock = clock

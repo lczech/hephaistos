@@ -379,7 +379,7 @@ def _own_server_port(paths: Paths) -> int:
         raise HephaistosError("the server is not running; see `hephaistos daemon status`")
     if ports.holder(server.port) != os.getuid():
         raise HephaistosError(
-            f"your user does not hold port {server.port};"
+            f"port {server.port} is not in use by your user;"
             " hephaistos gives the token only to a server of your user"
         )
     return server.port

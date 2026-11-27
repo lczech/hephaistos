@@ -104,11 +104,11 @@ def bind(port: int) -> socket.socket:
         held_by = ports.holder(port)
         if held_by is not None and held_by != os.getuid():
             raise PartError(
-                f"port {port} is held by another user (uid {held_by}); set server.port for"
-                " this host, and renew the token (`hephaistos daemon token --renew`) if a client"
+                f"port {port} is in use by another user (uid {held_by}); set server.port for"
+                " this machine, and renew the token (`hephaistos daemon token --renew`) if a client"
                 " may have sent it there"
             ) from None
-        raise PartError(f"port {port} is in use; set server.port for this host") from None
+        raise PartError(f"port {port} is in use; set server.port for this machine") from None
     return sock
 
 

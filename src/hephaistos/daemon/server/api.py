@@ -479,8 +479,10 @@ def _working_tree(
 
     A bare Clone's repository instead, if `bare` allows it, for what only compares commits.
     """
-    if (clone is None) == (worktree is None):
-        raise HTTPException(400, "give either clone or worktree")
+    if clone is not None and worktree is not None:
+        raise HTTPException(400, "clone and worktree are mutually exclusive")
+    if clone is None and worktree is None:
+        raise HTTPException(400, "clone or worktree is required")
     with read_session(paths) as session:
         local = {details.clone.id for details in clones.on_this_machine(session)}
         for details in clones.details(session):
@@ -523,10 +525,12 @@ def _revisions(top: Path, from_: str | None, to: str | None, commit: str | None)
     """The revisions compared: `from` and `to`, or a commit's parent and itself."""
     if commit is not None:
         if from_ is not None or to is not None:
-            raise HTTPException(400, "give commit, or from and to, not both")
+            other = "from" if from_ is not None else "to"
+            raise HTTPException(400, f"commit and {other} are mutually exclusive")
         return changes.commit_revisions(top, commit)
     if from_ is None or to is None:
-        raise HTTPException(400, "give from and to, or commit")
+        missing = "from" if from_ is None else "to"
+        raise HTTPException(400, f"{missing} is required unless commit is set")
     return from_, to
 
 
@@ -731,8 +735,11 @@ def history_show(  # noqa: PLR0913 - one parameter per choice
     """
     top = _working_tree(paths, clone, worktree, bare=True)
     if tips_only:
-        if branches is None or path is not None or search is not None:
-            raise HTTPException(400, "tips need branches, and take no path or search")
+        if branches is None:
+            raise HTTPException(400, "tips requires branches")
+        if path is not None or search is not None:
+            other = "path" if path is not None else "search"
+            raise HTTPException(400, f"tips and {other} are mutually exclusive")
         known = history.refs(top)
         commit_graph.refresh_soon(top)
         starts = graph.starts(top, branches, hide or (), known)
@@ -741,7 +748,7 @@ def history_show(  # noqa: PLR0913 - one parameter per choice
         return serialize.history_json(known, found, lines=kept.lines)
     first = start is None and skip == 0
     if not first and start is None and not everywhere and branches is None:
-        raise HTTPException(400, "give start to go on, unless everywhere or branches")
+        raise HTTPException(400, "start is required unless everywhere or branches is set")
     after = None if first else history.Next(start, path, skip)
     starts = (
         None if branches is None else graph.starts(top, branches, hide or (), history.refs(top))

@@ -80,7 +80,7 @@ def test_needs_the_token(
     foreign = client.get("/api/info", headers={"Host": "evil.example:8264"})
     assert (foreign.status_code, foreign.json()["error"]) == (
         400,
-        "this server answers only to localhost, not to evil.example",
+        "host evil.example not allowed: this server accepts only localhost",
     )
     assert client.get("/api/info").status_code == 200
     assert (counts.refused, counts.requests) == (3, 1)
@@ -91,7 +91,7 @@ def test_needs_the_token(
         ("refused GET /api/info?x=1 from testclient: wrong token; see `hephaistos daemon token`"),
         (
             "refused GET /api/info from testclient:"
-            " this server answers only to localhost, not to evil.example"
+            " host evil.example not allowed: this server accepts only localhost"
         ),
     ]
     assert re.fullmatch(r"GET /api/info 200 \d+ ms", messages[3])
@@ -285,7 +285,7 @@ def test_events_of_a_checkout_or_priority_as_the_cli_lists_them(
         ("/api/db/tables/events?column=nope", 400, "events has no column nope"),
         ("/api/log?until=soon", 400, "until: 'soon' is neither a duration like 2h"),
         ("/api/log?before=yesterday", 400, "before: 'yesterday' is not a position like"),
-        ("/api/changes", 400, "give either clone or worktree"),
+        ("/api/changes", 400, "clone or worktree is required"),
         ("/api/changes?clone={id}", 404, "no clone with ID {id}"),
         ("/api/changes?worktree={id}", 404, "no worktree with ID {id}"),
         ("/api/diff?clone={id}&from=HEAD&to=index", 400, "query path: Field required"),
@@ -591,7 +591,7 @@ def test_history_in_pages_with_the_refs(client: TestClient, repo: Path) -> None:
     refused = client.get("/api/history", params={"clone": clone["id"], "skip": 1})
     assert (refused.status_code, refused.json()["error"]) == (
         400,
-        "give start to go on, unless everywhere or branches",
+        "start is required unless everywhere or branches is set",
     )
     ordered = {"clone": clone["id"], "everywhere": True, "order": "topo"}
     topological = client.get("/api/history", params=ordered).json()["commits"]
@@ -739,10 +739,11 @@ def test_a_commits_changes_and_diff(client: TestClient, repo: Path) -> None:
     both = client.get("/api/diff", params={**asked, "path": "new.txt", "from": "HEAD"})
     assert (both.status_code, both.json()["error"]) == (
         400,
-        "give commit, or from and to, not both",
+        "commit and from are mutually exclusive",
     )
     neither = client.get("/api/diff", params={"clone": clone["id"], "path": "new.txt"})
-    assert (neither.status_code, neither.json()["error"]) == (400, "give from and to, or commit")
+    required = "from is required unless commit is set"
+    assert (neither.status_code, neither.json()["error"]) == (400, required)
 
 
 def test_a_commit_amended_away(client: TestClient, repo: Path) -> None:
