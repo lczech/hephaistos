@@ -308,8 +308,8 @@ It opens from the rows of Clones and Worktrees in Repositories, and from the bar
 The Explorer View shows what a Directory holds, as a tree (`explorer?path=…`), on disk, as `/api/files` lists it: any Directory this user may list, the home directory without `path`.
 With `root`, it never shows a Directory above that one, `root` itself without `path` or for a `path` outside it.
 `root` shapes the View only: the Server lists any Directory for the Token, as the command line would.
-The bar shows the path, from the name of `root`, else from `~` under the home directory, each part showing that Directory instead, in the same Panel; it shows once the home directory is known, so that it does not change from `/home/me` to `~`.
-"Go into folder", in the menu of the row of a directory, shows that directory instead, as the parts of the path go back up.
+The bar shows the path, from the name of `root`, else from `~` under the home directory, as breadcrumbs, each showing that Directory instead, in the same Panel; it shows once the home directory is known, so that it does not change from `/home/me` to `~`.
+"Go into folder", in the menu of the row of a directory, shows that directory instead, as the breadcrumbs go back up.
 The bar makes a new Terminal in the Directory shown; where it lies in a registered Checkout, it links after that to its History, Changes and Diff, as the row of the Checkout in Repositories does, after the reload button, as Changes and the Diff place theirs.
 Directories come first, then files, by name as people sort them: case ignored, numbers by their value, as VS Code does.
 A directory opens and closes; it is asked for once opened, or once pointed at or focused, so that opening shows it at once.

@@ -19,7 +19,7 @@ import {
 import { expectSettled, InPanel } from "../../test/view";
 import type { Params } from "../address";
 import { type OpenView, OpenViewContext, ShownContext } from "../opening";
-import { bareDir, crumbs, ExplorerView } from "./ExplorerView";
+import { bareDir, breadcrumbs, ExplorerView } from "./ExplorerView";
 import type { FileEntry } from "./rows";
 
 const entry = fileEntry;
@@ -619,25 +619,25 @@ describe("the Explorer View", () => {
     expect(bareDir("/home/me/proj/../../../etc/")).toBe("/etc"); // not within /home/me/proj
   });
 
-  it("names a path's parts from a limit, by its name", () => {
-    expect(crumbs("/home/me/a/b", "/home/me", "/home/me/a")).toEqual([
+  it("names the breadcrumbs of a path from a limit, by its name", () => {
+    expect(breadcrumbs("/home/me/a/b", "/home/me", "/home/me/a")).toEqual([
       ["a", "/home/me/a"],
       ["b", "/home/me/a/b"],
     ]);
-    expect(crumbs("/srv/x", "/home/me", "/")[0]).toEqual(["/", "/"]);
+    expect(breadcrumbs("/srv/x", "/home/me", "/")[0]).toEqual(["/", "/"]);
   });
 
-  it("names a path's parts from home or the root", () => {
-    expect(crumbs("/home/me/a/b", "/home/me")).toEqual([
+  it("names the breadcrumbs of a path from home or the root", () => {
+    expect(breadcrumbs("/home/me/a/b", "/home/me")).toEqual([
       ["~", "/home/me"],
       ["a", "/home/me/a"],
       ["b", "/home/me/a/b"],
     ]);
-    expect(crumbs("/srv/x", "/home/me")).toEqual([
+    expect(breadcrumbs("/srv/x", "/home/me")).toEqual([
       ["/", "/"],
       ["srv", "/srv"],
       ["x", "/srv/x"],
     ]);
-    expect(crumbs("/home/meadow", "/home/me")[0]).toEqual(["/", "/"]);
+    expect(breadcrumbs("/home/meadow", "/home/me")[0]).toEqual(["/", "/"]);
   });
 });

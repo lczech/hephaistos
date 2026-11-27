@@ -37,7 +37,7 @@
   color: var(--text-muted);
 }
 
-/* The Directory's path in the bar, each part a button showing that one instead. */
+/* The Directory's path in the bar, each breadcrumb a button showing that one instead. */
 /* As high as the buttons of the bar, so that it stays in place when they wrap below it. */
 .path {
   display: flex;
@@ -48,7 +48,7 @@
   white-space: nowrap;
 }
 
-.part {
+.breadcrumb {
   padding: 0;
   border: none;
   background: none;
@@ -57,11 +57,11 @@
   cursor: pointer;
 }
 
-.part:last-child {
+.breadcrumb:last-child {
   color: var(--text);
 }
 
-.part:is(:hover, :focus-visible) {
+.breadcrumb:is(:hover, :focus-visible) {
   color: var(--text);
   text-decoration: underline;
 }

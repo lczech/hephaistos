@@ -243,10 +243,13 @@ describe("the Explorer's tree, as drawn", () => {
     const where = async (width: number) => {
       document.body.replaceChildren();
       await explorer(width);
-      const part = screen.getByRole("button", { name: "r" });
-      const bar = part.closest("header") as HTMLElement;
+      const breadcrumb = screen.getByRole("button", { name: "r" });
+      const bar = breadcrumb.closest("header") as HTMLElement;
       const buttons = screen.getByRole("button", { name: "Hidden files" });
-      return { path: box(part).top - box(bar).top, wrapped: box(buttons).top > box(part).bottom };
+      return {
+        path: box(breadcrumb).top - box(bar).top,
+        wrapped: box(buttons).top > box(breadcrumb).bottom,
+      };
     };
     const wide = await where(700);
     const narrow = await where(140);

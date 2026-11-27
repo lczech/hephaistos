@@ -109,7 +109,11 @@ export function bareDir(path: string | undefined): string | undefined {
  * The breadcrumbs of a path: its parts, each with the path it names: from `limit`, by its name, if given; else from
  * `~` if under `home`, else from `/`.
  */
-export function crumbs(path: string, home: string | undefined, limit?: string): [string, string][] {
+export function breadcrumbs(
+  path: string,
+  home: string | undefined,
+  limit?: string,
+): [string, string][] {
   const inHome = home !== undefined && home !== "/" && within(path, home);
   const [first, start]: [string, string] =
     limit !== undefined && limit !== "/"
@@ -126,7 +130,7 @@ export function crumbs(path: string, home: string | undefined, limit?: string): 
   return parts;
 }
 
-/** The Directory's path in the bar, from `limit` if given: each part shows that Directory instead. */
+/** The Directory's path in the bar, from `limit` if given: each breadcrumb shows that Directory instead. */
 function PathBar({
   path,
   home,
@@ -138,15 +142,15 @@ function PathBar({
   limit?: string;
   onShow: (path: string) => void;
 }) {
-  const parts = crumbs(path, home, limit);
-  // After each part a `/`, but the root's own.
+  const parts = breadcrumbs(path, home, limit);
+  // After each breadcrumb a `/`, but the root's own.
   const after = (index: number) => index > 0 && parts[index - 1]?.[0] !== "/";
   return (
     <span className={styles.path}>
       {parts.map(([name, at], index) => (
         <span key={at}>
           {after(index) && <span className={styles.separator}>/</span>}
-          <button type="button" className={styles.part} onClick={() => onShow(at)} title={at}>
+          <button type="button" className={styles.breadcrumb} onClick={() => onShow(at)} title={at}>
             {name}
           </button>
         </span>
