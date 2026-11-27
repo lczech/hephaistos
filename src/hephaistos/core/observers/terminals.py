@@ -20,7 +20,7 @@ from hephaistos.core.terminals.keeper import (
 )
 from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils.ids import new_id
-from hephaistos.core.utils.paths import Paths
+from hephaistos.core.utils.paths import Paths, read_stripped
 from hephaistos.core.utils.text import escaped
 
 log = logging.getLogger(__name__)
@@ -42,10 +42,7 @@ class Result:
 
 def boot_id(path: Path = BOOT_ID) -> str:
     """The ID of this boot, or UNKNOWN_BOOT where there is none."""
-    try:
-        return path.read_text().strip() or UNKNOWN_BOOT
-    except OSError:
-        return UNKNOWN_BOOT
+    return read_stripped(path) or UNKNOWN_BOOT
 
 
 def _adopted(

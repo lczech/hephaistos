@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 from hephaistos.core.serialize import CodeJson, HephaistosPathsJson, PathJson
-from hephaistos.core.utils.paths import DAEMON_STATUS_NAME, private_directory
+from hephaistos.core.utils.paths import DAEMON_STATUS_NAME, private_directory, write_atomically
 from hephaistos.core.utils.times import iso_text
 from hephaistos.daemon.errors import NotStartedError
 
@@ -261,10 +261,7 @@ def _status_from(data: Any) -> Status:  # noqa: ANN401 - JSON, checked here
 
 def write(directory: Path, status: Status) -> None:
     """Replaces the status file in `directory` as a whole."""
-    path = directory / STATUS_NAME
-    written = path.with_name(f"{path.name}.new")
-    written.write_text(json.dumps(_status_json(status), indent=2) + "\n")
-    written.replace(path)
+    write_atomically(directory / STATUS_NAME, json.dumps(_status_json(status), indent=2) + "\n")
 
 
 def read(directory: Path) -> Status | None:

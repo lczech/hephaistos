@@ -17,7 +17,6 @@ import re
 import shutil
 import socket
 import subprocess
-import tempfile
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from functools import cached_property
@@ -47,7 +46,7 @@ from hephaistos.core.terminals.tmux_stream import (
 from hephaistos.core.utils import logs, processes
 from hephaistos.core.utils import scopes as scopes_module
 from hephaistos.core.utils.errors import HephaistosError
-from hephaistos.core.utils.paths import HOME_VARIABLE, Paths, stat_or_none
+from hephaistos.core.utils.paths import HOME_VARIABLE, Paths, stat_or_none, write_atomically
 from hephaistos.core.utils.scopes import Scopes
 
 log = logging.getLogger(__name__)
@@ -633,11 +632,7 @@ class TmuxKeeper:
         except OSError:
             pass
         self.config_file.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            "w", dir=self.config_file.parent, prefix=f".{self.config_file.name}.", delete=False
-        ) as partial:
-            partial.write(self.config)
-        Path(partial.name).replace(self.config_file)
+        write_atomically(self.config_file, self.config)
 
     def check(self) -> None:
         """Raises KeeperError unless tmux is here and new enough; writes our config."""

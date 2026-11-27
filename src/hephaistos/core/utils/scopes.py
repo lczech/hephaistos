@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hephaistos.core.utils import processes as processes_module
+from hephaistos.core.utils.paths import read_stripped
 
 log = logging.getLogger(__name__)
 
@@ -125,7 +126,7 @@ def processes(cgroup: Path) -> list[int]:
     """
     pids: set[int] = set()
     for listed in cgroup.glob("**/cgroup.procs"):  # its own too
-        pids.update(int(line) for line in _read(listed).split() if line.isdecimal())
+        pids.update(int(line) for line in read_stripped(listed).split() if line.isdecimal())
     return sorted(pids)
 
 
@@ -164,14 +165,7 @@ def _empty(block: str) -> bool:
     path = _property(block, "ControlGroup")
     if not path:
         return False
-    return "populated 0" in _read(CGROUPS / path.lstrip("/") / "cgroup.events").splitlines()
-
-
-def _read(path: Path) -> str:
-    try:
-        return path.read_text()
-    except OSError:  # gone meanwhile
-        return ""
+    return "populated 0" in read_stripped(CGROUPS / path.lstrip("/") / "cgroup.events").splitlines()
 
 
 def parse_environment(text: str) -> dict[str, str]:

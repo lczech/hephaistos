@@ -23,6 +23,7 @@ from hephaistos.core.utils.paths import (
     shell_path,
     stat_or_none,
     tree_size,
+    write_atomically,
 )
 
 MOUNTINFO = r"""
@@ -202,3 +203,32 @@ def test_stat_or_none_raises_where_it_cannot_tell(tmp_path: Path) -> None:
             stat_or_none(closed / "inside")
     finally:
         closed.chmod(0o700)
+
+
+def test_written_atomically_with_its_mode_from_creation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "secret"
+    target.write_text("old\n")
+    seen: list[tuple[int, str]] = []  # the mode of each new file, and the old content then
+    replace = Path.replace
+
+    def replaced(self: Path, to: Path) -> Path:
+        seen.append((stat.S_IMODE(self.stat().st_mode), target.read_text()))
+        return replace(self, to)
+
+    monkeypatch.setattr(Path, "replace", replaced)
+    write_atomically(target, "new\n", mode=0o600)
+    assert (target.read_text(), seen) == ("new\n", [(0o600, "old\n")])
+    write_atomically(target, b"bytes")
+    umask = os.umask(0)
+    os.umask(umask)
+    assert (target.read_bytes(), seen[1]) == (b"bytes", (0o666 & ~umask, "new\n"))
+    assert [path.name for path in tmp_path.iterdir()] == ["secret"]
+
+
+def test_written_atomically_leaves_nothing_where_it_fails(tmp_path: Path) -> None:
+    (tmp_path / "directory").mkdir()
+    with pytest.raises(IsADirectoryError):
+        write_atomically(tmp_path / "directory", "x")
+    assert [path.name for path in tmp_path.iterdir()] == ["directory"]

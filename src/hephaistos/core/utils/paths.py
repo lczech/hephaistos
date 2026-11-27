@@ -3,6 +3,7 @@
 import errno
 import os
 import re
+import secrets
 import shlex
 import socket
 import stat
@@ -83,13 +84,51 @@ def tree_size(directory: Path) -> int:
 def os_machine_id() -> str | None:
     """The operating system's ID of this installation, readable without root."""
     for path in (Path("/etc/machine-id"), Path("/var/lib/dbus/machine-id")):
-        try:
-            value = path.read_text().strip()
-        except OSError:
-            continue
-        if value:
+        if value := read_stripped(path):
             return value
     return None
+
+
+def read_stripped(path: Path) -> str:
+    """The text of a small file, e.g. of /proc, without whitespace around; empty if unreadable."""
+    try:
+        return path.read_text().strip()
+    except OSError:  # e.g. not there, or gone meanwhile
+        return ""
+
+
+def write_atomically(path: Path, data: str | bytes, *, mode: int | None = None) -> None:
+    """Replaces `path` as a whole: whoever reads it reads the old file or the new one, not a part.
+
+    Written to a file of a unique name in the same directory, then renamed over `path`; with
+    `mode` (as the umask allows) from its creation, else as a new file gets. Text as UTF-8.
+    """
+    content = data.encode() if isinstance(data, str) else data
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    while True:
+        partial = path.with_name(f".{path.name}.{secrets.token_hex(4)}")
+        try:
+            descriptor = os.open(partial, flags, 0o666 if mode is None else mode)
+        except FileExistsError:  # left by one that crashed, or taken meanwhile
+            continue
+        break
+    try:
+        with os.fdopen(descriptor, "wb") as file:
+            file.write(content)
+        partial.replace(path)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+
+
+def xdg_directory(env: Mapping[str, str], variable: str, default: str) -> Path:
+    """An XDG base directory: `variable` if set and absolute, else `default` in the home directory.
+
+    E.g. `XDG_DATA_HOME`, else `.local/share`.
+    """
+    value = env.get(variable, "")
+    # The XDG specification says to ignore relative paths.
+    return Path(value) if Path(value).is_absolute() else Path.home() / default
 
 
 def absolute_home(env: MutableMapping[str, str] = os.environ) -> None:
@@ -215,17 +254,10 @@ class Paths:
         if home := env.get(HOME_VARIABLE):
             base = Path(home)
             return cls(base, base / "data" / key, base / "state" / key)
-
-        def xdg(variable: str, default: str) -> Path:
-            """An XDG base directory: the variable if set and absolute, else the default."""
-            value = env.get(variable, "")
-            # The XDG specification says to ignore relative paths.
-            return Path(value) if Path(value).is_absolute() else Path.home() / default
-
         return cls(
-            xdg("XDG_CONFIG_HOME", ".config") / "hephaistos",
-            xdg("XDG_DATA_HOME", ".local/share") / "hephaistos" / key,
-            xdg("XDG_STATE_HOME", ".local/state") / "hephaistos" / key,
+            xdg_directory(env, "XDG_CONFIG_HOME", ".config") / "hephaistos",
+            xdg_directory(env, "XDG_DATA_HOME", ".local/share") / "hephaistos" / key,
+            xdg_directory(env, "XDG_STATE_HOME", ".local/state") / "hephaistos" / key,
         )
 
 

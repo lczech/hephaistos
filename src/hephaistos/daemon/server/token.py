@@ -4,12 +4,11 @@ One per Machine, in its data directory, readable only by its user. Whoever can l
 user, e.g. over SSH, can read it (`hephaistos daemon token`); nobody else can.
 """
 
-import contextlib
 import os
 import secrets
 from pathlib import Path
 
-from hephaistos.core.utils.paths import Paths, private_directory
+from hephaistos.core.utils.paths import Paths, private_directory, write_atomically
 
 TOKEN_BYTES = 32  # random bytes; 43 characters of URL-safe base64
 MODE = 0o600
@@ -23,10 +22,9 @@ def _read(path: Path) -> str | None:
         return None
 
 
-def _written(path: Path, value: str, *, exclusive: bool) -> None:
-    """Writes `value` to a new file only the user can read; raises FileExistsError if exclusive."""
-    flags = os.O_WRONLY | os.O_CREAT | (os.O_EXCL if exclusive else os.O_TRUNC)
-    descriptor = os.open(path, flags, MODE)
+def _written(path: Path, value: str) -> None:
+    """Writes `value` to a new file only the user can read; raises FileExistsError if it exists."""
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, MODE)
     with os.fdopen(descriptor, "w") as file:
         file.write(value + "\n")
 
@@ -35,12 +33,8 @@ def renew(paths: Paths) -> str:
     """Replaces the token with a new one, which every client then needs; returns it."""
     path = paths.token
     private_directory(path.parent)
-    new = path.with_name(f"{path.name}.new")
-    with contextlib.suppress(FileNotFoundError):
-        new.unlink()
     value = secrets.token_urlsafe(TOKEN_BYTES)
-    _written(new, value, exclusive=True)
-    new.replace(path)
+    write_atomically(path, value + "\n", mode=MODE)
     return value
 
 
@@ -54,7 +48,7 @@ def token(paths: Paths) -> str:
     private_directory(path.parent)
     value = secrets.token_urlsafe(TOKEN_BYTES)
     try:
-        _written(path, value, exclusive=True)
+        _written(path, value)
     except FileExistsError:  # created meanwhile, e.g. by the Server
         return token(paths)
     return value

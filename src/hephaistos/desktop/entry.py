@@ -11,17 +11,11 @@ from pathlib import Path
 
 from hephaistos import __description__
 from hephaistos.core.utils.installation import Difference
-from hephaistos.core.utils.paths import PATH_VARIABLES
+from hephaistos.core.utils.paths import PATH_VARIABLES, xdg_directory
 
 APP_ID = "hephaistos"
 ICON = Path("assets", "icon.svg")  # in the checkout
 _RESERVED = re.compile(r'[\s"\'\\><~|&;$*?#()`]')  # what makes an Exec argument need quotes
-
-
-def _data_home(env: Mapping[str, str]) -> Path:
-    """XDG's data directory, where desktops look for entries and icons."""
-    value = env.get("XDG_DATA_HOME", "")
-    return Path(value) if Path(value).is_absolute() else Path.home() / ".local" / "share"
 
 
 @dataclass(frozen=True)
@@ -34,7 +28,7 @@ class Files:
     @classmethod
     def from_environment(cls, env: Mapping[str, str]) -> "Files":
         """Those of the user's desktop."""
-        data = _data_home(env)
+        data = xdg_directory(env, "XDG_DATA_HOME", ".local/share")  # where desktops look
         return cls(
             data / "applications" / f"{APP_ID}.desktop",
             data / "icons" / "hicolor" / "scalable" / "apps" / f"{APP_ID}.svg",

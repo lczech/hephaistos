@@ -8,6 +8,8 @@ import os
 import shlex
 from pathlib import Path
 
+from hephaistos.core.utils.paths import read_stripped
+
 RESTRICTION = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
 NAME = "hephaistos-desktop"
 INSTALLED = Path("/etc/apparmor.d") / NAME
@@ -15,10 +17,7 @@ INSTALLED = Path("/etc/apparmor.d") / NAME
 
 def needed() -> bool:
     """Whether this Machine restricts user namespaces to programs with a profile."""
-    try:
-        return RESTRICTION.read_text().strip() == "1"
-    except OSError:
-        return False
+    return read_stripped(RESTRICTION) == "1"
 
 
 def profile_text(electron: Path) -> str:
