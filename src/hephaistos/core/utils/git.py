@@ -4,13 +4,14 @@ Knows nothing about our records. Paths passed in must be existing directories.
 """
 
 import contextlib
+import dataclasses
 import functools
 import logging
 import os
 import re
+import selectors
 import shlex
 import shutil
-import signal
 import subprocess
 import tempfile
 import threading
@@ -19,6 +20,7 @@ from collections.abc import Collection, Generator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import IO, Any
 from urllib.parse import urlsplit, urlunsplit
 
 from hephaistos.core import config
@@ -39,8 +41,6 @@ class GitTimeoutError(GitError):
 class NotInRepositoryError(GitError):
     """A path is not in a git repository."""
 
-
-STOP_GRACE = 5.0  # s: how long git has to stop once asked, before it is killed
 
 # The variables that tie git to one repository, as `git rev-parse --local-env-vars` lists them.
 # Set when we run inside a git hook or `git rebase --exec`; they would override `git -C`.
@@ -91,15 +91,12 @@ def installation() -> Installation:
     if executable is None:
         raise GitError("git is not installed")
     try:
-        result = subprocess.run(  # noqa: S603 - arguments are a list, never passed through a shell
-            [executable, "--version"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=config.settings().git.timeout,
-        )
-    except (OSError, subprocess.SubprocessError) as error:
+        result = processes.run([executable, "--version"], timeout=config.settings().git.timeout)
+    except processes.CommandError as error:
         raise GitError(f"cannot run {executable}: {error}") from None
+    if result.returncode != 0:
+        why = processes.failure_text(result)
+        raise GitError(f"cannot run {executable}: {why}")
     return Installation(Path(executable), result.stdout.strip())
 
 
@@ -122,6 +119,20 @@ def _timed_out(path: Path, args: tuple[str, ...], started: float, timeout: float
     return GitTimeoutError(f"`git {command}` timed out after {timeout:g} s in {path}")
 
 
+@contextlib.contextmanager
+def _started(command: list[str], **options: Any) -> Generator[subprocess.Popen[bytes]]:  # noqa: ANN401 - those of Popen
+    """git, started as `processes.started` starts a command: what it starts is stopped with it.
+
+    Raises GitError where it cannot start.
+    """
+    with contextlib.ExitStack() as stack:
+        try:
+            process = stack.enter_context(processes.started(command, **options))
+        except processes.CommandError as error:
+            raise GitError(f"cannot run git: {error}") from None
+        yield process
+
+
 def run(
     path: Path, *args: str, stdin: str | None = None, timeout: float | None = None
 ) -> subprocess.CompletedProcess[str]:
@@ -133,7 +144,7 @@ def run(
     if timeout is None:
         timeout = config.settings().git.timeout  # a hung network filesystem must not block us
     started = time.monotonic()
-    with subprocess.Popen(  # noqa: S603 - arguments are a list, never passed through a shell
+    with _started(
         command,
         stdin=None if stdin is None else subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -144,9 +155,7 @@ def run(
             given = None if stdin is None else stdin.encode("utf-8", "surrogateescape")
             out, err = process.communicate(given, timeout=timeout)
         except subprocess.TimeoutExpired:
-            # Its output not read on: what git started may hold it open, e.g. an alias command.
-            _stop(process, group=False)
-            raise _timed_out(path, args, started, timeout) from None
+            raise _timed_out(path, args, started, timeout) from None  # stopped by `_started`
     # Decoded here, as `run_bounded` does: text mode would turn a `\r`, e.g. in a path, into `\n`.
     stdout = out.decode("utf-8", "surrogateescape")
     stderr = err.decode("utf-8", "surrogateescape")
@@ -154,49 +163,129 @@ def run(
     return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
 
+class _ExpiredError(Exception):
+    """git did not end within its timeout, nor close its output."""
+
+
+_CHUNK = 1 << 16  # bytes read at most at once, as `communicate` reads
+
+
+@dataclass
+class _Reading:
+    """git started for its output to be read as it comes, within `git.timeout` (`_reading`)."""
+
+    path: Path
+    args: tuple[str, ...]
+    command: list[str]
+    process: subprocess.Popen[bytes]
+    errors: IO[bytes]  # a file for what git writes on stderr, never too much for a pipe
+    started: float  # by `time.monotonic`
+    deadline: float
+    # Set as the timer stopped git at the deadline, also while the caller did not read.
+    expired: threading.Event = dataclasses.field(default_factory=threading.Event)
+
+    def chunks(self) -> Generator[bytes]:
+        """What git writes, as it comes, until it closes its output; _ExpiredError at deadline.
+
+        Read as `communicate` reads, by a selector, so that no read waits past the deadline, e.g.
+        for what git started that holds the output open while stuck in a hung filesystem.
+        """
+        if self.process.stdout is None:
+            return
+        descriptor = self.process.stdout.fileno()
+        with selectors.DefaultSelector() as selector:
+            selector.register(descriptor, selectors.EVENT_READ)
+            while True:
+                remaining = self.deadline - time.monotonic()
+                if remaining <= 0 or not selector.select(remaining):
+                    raise _ExpiredError
+                if not (chunk := os.read(descriptor, _CHUNK)):
+                    if self.expired.is_set():  # ended by the timer
+                        raise _ExpiredError
+                    return
+                yield chunk
+
+    def ended(self) -> tuple[int, str]:
+        """The exit code of git, once it ended, and what it wrote on stderr; logged.
+
+        Raises _ExpiredError if it did not end by the deadline.
+        """
+        try:
+            returncode = self.process.wait(max(0.0, self.deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            raise _ExpiredError from None
+        if self.expired.is_set():
+            raise _ExpiredError
+        self.errors.seek(0)
+        stderr = self.errors.read().decode("utf-8", "surrogateescape")
+        _log_call(self.path, self.args, self.started, returncode, stderr)
+        return returncode, stderr
+
+    def stopped(self) -> None:
+        """Stops git, with what it started, as its output is no longer read; logged."""
+        processes.stop(self.process)
+        _log_call(self.path, self.args, self.started, self.process.poll(), None)
+
+
+@contextlib.contextmanager
+def _reading(path: Path, args: tuple[str, ...]) -> Generator[_Reading]:
+    """Starts git in `path` with `args`, without input, for its output to be read as it comes.
+
+    What `run_bounded` and `read_lines` share. Raises GitTimeoutError where git does not end, nor
+    close its output, within `git.timeout`. git is stopped, with what it started, on any
+    exception, e.g. as a generator reading it is closed early (`_started`).
+    """
+    command, env = _command(path, args)
+    timeout = config.settings().git.timeout
+    started = time.monotonic()
+    with (
+        tempfile.TemporaryFile() as errors,
+        _started(
+            command,
+            bufsize=0,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=errors,
+            env=env,
+        ) as process,
+    ):
+        reading = _Reading(path, args, command, process, errors, started, started + timeout)
+
+        def expire() -> None:
+            reading.expired.set()
+            processes.stop(process)
+
+        # Also while the caller does not read, e.g. between two lines of `read_lines`; the
+        # reads and waits stop at the deadline by themselves.
+        timer = threading.Timer(max(0.0, reading.deadline - time.monotonic()), expire)
+        timer.daemon = True
+        timer.start()
+        try:
+            yield reading
+        except _ExpiredError:
+            raise _timed_out(path, args, started, timeout) from None  # stopped by `_started`
+        finally:
+            # Waited for too: one that fired with the reads at the deadline would otherwise go
+            # on stopping git after the reading ended. Within one stop, often of a group gone.
+            timer.cancel()
+            timer.join()
+
+
 def run_bounded(path: Path, *args: str, max_bytes: int) -> subprocess.CompletedProcess[str] | None:
     """Like `run` without input; None as soon as git writes more than `max_bytes`, stopping it.
 
     So output too large to use is never held in full.
     """
-    command, env = _command(path, args)
-    timeout = config.settings().git.timeout
-    started = time.monotonic()
-    expired = threading.Event()
-
-    def expire(process: subprocess.Popen[bytes]) -> None:
-        expired.set()
-        _stop(process)
-
-    with (
-        tempfile.TemporaryFile() as errors,
-        subprocess.Popen(  # noqa: S603 - arguments are a list, never passed through a shell
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=errors,
-            env=env,
-            start_new_session=True,
-        ) as process,
-    ):
-        timer = threading.Timer(timeout, expire, (process,))
-        timer.start()
-        try:
-            output = process.stdout.read(max_bytes + 1) if process.stdout else b""
-            if too_large := len(output) > max_bytes:
-                _stop(process)
-        finally:
-            timer.cancel()
-        returncode = process.wait()
-        errors.seek(0)
-        stderr = errors.read().decode("utf-8", "surrogateescape")
-    if expired.is_set() and not too_large:
-        raise _timed_out(path, args, started, timeout)
-    _log_call(path, args, started, returncode, stderr)
-    if too_large:
-        return None
+    output = bytearray()
+    with _reading(path, args) as reading:
+        for chunk in reading.chunks():
+            output += chunk
+            if len(output) > max_bytes:
+                reading.stopped()
+                return None
+        returncode, stderr = reading.ended()
     return subprocess.CompletedProcess(
-        command, returncode, output.decode("utf-8", "surrogateescape"), stderr
+        reading.command, returncode, output.decode("utf-8", "surrogateescape"), stderr
     )
 
 
@@ -204,67 +293,21 @@ def read_lines(path: Path, *args: str) -> Generator[str]:
     """The lines git writes, as it writes them; raises GitError if it fails.
 
     Read only as far as needed, e.g. a walk until some commits have come: closing the iterator
-    early (`contextlib.closing`) stops git, with what it started. Within `git.timeout` overall.
+    early (`contextlib.closing`) stops git, with what it started, also once git itself ended.
+    Within `git.timeout` overall.
     """
-    command, env = _command(path, args)
-    timeout = config.settings().git.timeout
-    started = time.monotonic()
-    expired = threading.Event()
-
-    def expire(process: subprocess.Popen[bytes]) -> None:
-        expired.set()
-        _stop(process)
-
-    with (
-        tempfile.TemporaryFile() as errors,
-        subprocess.Popen(  # noqa: S603 - arguments are a list, never passed through a shell
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=errors,
-            env=env,
-            start_new_session=True,
-        ) as process,
-    ):
-        timer = threading.Timer(timeout, expire, (process,))
-        timer.start()
-        try:
-            for line in process.stdout or ():
-                yield line.decode("utf-8", "surrogateescape").removesuffix("\n")
-        finally:  # also when closed early: git is stopped, not left writing to no one
-            timer.cancel()
-            if process.poll() is None:
-                _stop(process)
-            returncode = process.wait()
-            errors.seek(0)
-            stderr = errors.read().decode("utf-8", "surrogateescape")
-    if expired.is_set():
-        raise _timed_out(path, args, started, timeout)
-    _log_call(path, args, started, returncode, stderr)
+    with _reading(path, args) as reading:
+        rest = b""
+        for chunk in reading.chunks():
+            *lines, rest = (rest + chunk).split(b"\n")
+            for line in lines:
+                yield line.decode("utf-8", "surrogateescape")
+        if rest:
+            yield rest.decode("utf-8", "surrogateescape")
+        returncode, stderr = reading.ended()
     if returncode != 0:
-        why = processes.failure_text(subprocess.CompletedProcess(command, returncode, None, stderr))
-        raise GitError(f"`git {' '.join(args)}` failed in {path}: {why}")
-
-
-def _stop(process: subprocess.Popen[bytes] | subprocess.Popen[str], *, group: bool = True) -> None:
-    """Stops git, with what it started if in a `group` of its own.
-
-    Asked first (SIGTERM), on which git removes its lock files, e.g. of a commit-graph file being
-    written, which would block git for the user; killed only if still running after STOP_GRACE.
-    """
-
-    def send(number: signal.Signals) -> None:
-        with contextlib.suppress(ProcessLookupError):  # ended meanwhile
-            if group:
-                os.killpg(process.pid, number)
-            else:
-                process.send_signal(number)
-
-    send(signal.SIGTERM)
-    try:
-        process.wait(STOP_GRACE)
-    except subprocess.TimeoutExpired:
-        send(signal.SIGKILL)
+        result = subprocess.CompletedProcess(reading.command, returncode, None, stderr)
+        raise GitError(f"`git {' '.join(args)}` failed in {path}: {processes.failure_text(result)}")
 
 
 def _log_call(

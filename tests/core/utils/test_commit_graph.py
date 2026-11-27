@@ -1,14 +1,15 @@
 import dataclasses
 import logging
 import os
+import shutil
 from pathlib import Path
 
 import pytest
 
 from hephaistos.core import config
-from hephaistos.core.utils import commit_graph
+from hephaistos.core.utils import commit_graph, processes
 from hephaistos.core.utils.history import history
-from support import create, git
+from support import Reaped, create, eventually, git, process_state, shell_script
 
 
 @pytest.fixture
@@ -127,3 +128,30 @@ def test_settled_between_tests_waits_for_writes(repo: Path) -> None:
     assert commit_graph.due(repo) is False  # written now, and young
     _age_files(repo, commit_graph.REFRESH + 60)
     assert commit_graph.due(repo)  # forgotten when tried: due by its age alone
+
+
+def test_a_write_running_as_this_process_stops_is_stopped_with_what_it_started(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: Reaped
+) -> None:
+    """As the Daemon stops: the write, in a thread of its own, would outlive it by up to
+    WRITE_TIMEOUT; git that ignores SIGTERM stands in for one waiting for what it started."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    shell_script(
+        bin_dir / "git",
+        f'case "$*" in *commit-graph*) ;; *) exec {shutil.which("git")} "$@" ;; esac\n'
+        f"trap '' TERM\nsleep 30 & echo $! > {tmp_path / 'child'}\nwait",
+    )
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(processes, "STOP_GRACE", 0.5)
+    thread = commit_graph.refresh_soon(repo)
+    assert thread is not None
+    child = int(
+        eventually(lambda: (tmp_path / "child").exists() and (tmp_path / "child").read_text())
+    )
+    reaped.append(child)
+    processes.stop_all()
+    thread.join(5)
+    assert not thread.is_alive()
+    assert eventually(lambda: process_state(child) in {"", "Z"})
+    assert not list(_info(repo).rglob("commit-graph*"))  # nothing written

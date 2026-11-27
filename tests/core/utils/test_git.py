@@ -1,13 +1,20 @@
 import contextlib
 import dataclasses
 import os
+import re
+import shlex
+import subprocess
+import sys
 import time
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from hephaistos.core import config
 from hephaistos.core.utils import git as git_facts
+from hephaistos.core.utils import processes
 from hephaistos.core.utils.git import (
     Entry,
     GitError,
@@ -31,7 +38,18 @@ from hephaistos.core.utils.git import (
     without_credentials,
     worktrees,
 )
-from support import clone, commit, create, git, needs_git, submodule
+from support import (
+    Reaped,
+    clone,
+    commit,
+    create,
+    eventually,
+    git,
+    needs_git,
+    process_state,
+    shell_script,
+    submodule,
+)
 
 
 def test_locate_from_a_subdirectory_through_a_symlink(tmp_path: Path) -> None:
@@ -625,34 +643,310 @@ def test_a_timed_out_git_is_asked_to_stop_before_it_is_killed(tmp_path: Path) ->
         assert (repo / "stopped").exists()
 
 
-def test_a_timed_out_git_that_does_not_stop_is_killed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+#: An alias whose shell ignores SIGTERM, as does the `sleep` it starts, whose pid it writes to
+#: `child`, then waits for: what git started outlives git unless killed with it.
+STAYS = "alias.stays=!trap '' TERM; sleep 30 & echo $! > child; wait"
+
+
+def _child(repo: Path, reaped: Reaped) -> int:
+    """The pid that the alias STAYS wrote, held to be killed after the test, whatever it did."""
+    pid = int(eventually(lambda: (repo / "child").exists() and (repo / "child").read_text()))
+    reaped.append(pid)
+    return pid
+
+
+def _ended(pid: int) -> bool:
+    """Whether the process `pid` ended, within a few seconds: a zombie, or gone once reaped."""
+    return eventually(lambda: process_state(pid) in {"", "Z"})
+
+
+def test_a_timed_out_git_that_does_not_stop_is_killed_with_its_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: Reaped
 ) -> None:
+    """What git started is killed too, not left running once git ended."""
     repo = create(tmp_path / "repo")
-    monkeypatch.setattr(git_facts, "STOP_GRACE", 0.5)
+    monkeypatch.setattr(processes, "STOP_GRACE", 0.5)
     started = time.monotonic()
     with pytest.raises(GitTimeoutError):
-        git_facts.run(repo, "-c", "alias.stays=!trap '' TERM; sleep 30", "stays", timeout=0.5)
+        git_facts.run(repo, "-c", STAYS, "stays", timeout=0.5)
     assert time.monotonic() - started < 5
+    assert _ended(_child(repo, reaped))
+
+
+def test_what_git_leaves_as_it_stops_is_killed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: Reaped
+) -> None:
+    """git and its alias end on SIGTERM; what the alias started ignores it, and is killed."""
+    repo = create(tmp_path / "repo")
+    monkeypatch.setattr(processes, "STOP_GRACE", 0.5)
+    leaves = "alias.leaves=!sh -c \"trap '' TERM; echo \\$\\$ > child; exec sleep 30\" & wait"
+    with pytest.raises(GitTimeoutError):
+        git_facts.run(repo, "-c", leaves, "leaves", timeout=0.5)
+    assert _ended(_child(repo, reaped))
+
+
+def test_an_interrupted_git_is_stopped_with_its_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: Reaped
+) -> None:
+    """Ctrl+C reaches this process, not git in its own session: so git is stopped here."""
+    repo = create(tmp_path / "repo")
+    monkeypatch.setattr(processes, "STOP_GRACE", 0.5)
+    children: list[int] = []
+
+    def interrupted(*_: object, **__: object) -> None:
+        children.append(_child(repo, reaped))
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        git_facts.run(repo, "-c", STAYS, "stays")
+    assert _ended(children[0])
+
+
+def test_a_reading_left_early_stops_git_with_its_group(tmp_path: Path, reaped: Reaped) -> None:
+    repo = create(tmp_path / "repo")
+    writes = "alias.writes=!trap '' TERM; sleep 30 & echo $! > child; yes"
+    lines = git_facts.read_lines(repo, "-c", writes, "writes")
+    with contextlib.closing(lines):
+        assert next(lines) == "y"
+        child = _child(repo, reaped)
+    assert _ended(child)
+
+
+def test_no_git_starts_once_this_process_is_stopping(tmp_path: Path) -> None:
+    repo = create(tmp_path / "repo")
+    processes.stop_all()
+    with pytest.raises(GitError, match="cannot run git: this process is stopping"):
+        git_facts.run(repo, "status")
+    with pytest.raises(GitError, match="this process is stopping"):
+        list(git_facts.read_lines(repo, "log"))
+    with pytest.raises(GitError, match="this process is stopping"):
+        git_facts.run_bounded(repo, "log", max_bytes=10)
 
 
 def test_a_timed_out_reading_that_does_not_stop_is_killed_with_its_group(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: Reaped
 ) -> None:
     """What git started holds the output open too, unless killed along with it."""
     repo = create(tmp_path / "repo")
-    monkeypatch.setattr(git_facts, "STOP_GRACE", 0.5)
+    monkeypatch.setattr(processes, "STOP_GRACE", 0.5)
     config.activate(
         dataclasses.replace(
             config.DEFAULTS, git=dataclasses.replace(config.DEFAULTS.git, timeout=0.5)
         )
     )
-    stays = "alias.stays=!trap '' TERM; sleep 30"  # sleep ignores SIGTERM too
     for read in (
-        lambda: git_facts.run_bounded(repo, "-c", stays, "stays", max_bytes=10),
-        lambda: list(git_facts.read_lines(repo, "-c", stays, "stays")),
+        lambda: git_facts.run_bounded(repo, "-c", STAYS, "stays", max_bytes=10),
+        lambda: list(git_facts.read_lines(repo, "-c", STAYS, "stays")),
     ):
+        (repo / "child").unlink(missing_ok=True)
         started = time.monotonic()
         with pytest.raises(GitTimeoutError):
             read()
         assert time.monotonic() - started < 5
+        assert _ended(_child(repo, reaped))
+
+
+def test_a_reading_left_early_ends_what_git_started_once_git_ended(
+    tmp_path: Path, reaped: Reaped
+) -> None:
+    """What git started may hold the output open after git ended; left early, it is stopped."""
+    repo = create(tmp_path / "repo")
+    leaves = "alias.leaves=!sleep 30 & echo $! > child; echo ready"
+    lines = git_facts.read_lines(repo, "-c", leaves, "leaves")
+    with contextlib.closing(lines):
+        assert next(lines) == "ready"
+        child = _child(repo, reaped)
+        (leader,) = processes.GROUPS.running
+        eventually(lambda: leader.poll() is not None)
+    assert _ended(child)
+    assert not processes.GROUPS.running
+
+
+def test_output_too_large_ends_what_git_started_that_ignores_sigterm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: Reaped
+) -> None:
+    repo = create(tmp_path / "repo")
+    monkeypatch.setattr(processes, "STOP_GRACE", 0.5)
+    writes = "alias.writes=!trap '' TERM; sleep 30 & echo $! > child; printf 123456; wait"
+    assert git_facts.run_bounded(repo, "-c", writes, "writes", max_bytes=5) is None
+    assert _ended(_child(repo, reaped))
+
+
+def test_a_timed_out_hook_is_stopped_with_what_it_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: Reaped
+) -> None:
+    """A hook, as git runs it, rather than an alias; git removes its lock file as it stops."""
+    repo = create(tmp_path / "repo")
+    head = git(repo, "rev-parse", "HEAD")
+    shell_script(repo / ".git" / "hooks" / "pre-commit", STAYS.removeprefix("alias.stays=!"))
+    monkeypatch.setattr(processes, "STOP_GRACE", 0.5)
+    with pytest.raises(GitTimeoutError):
+        git_facts.run(repo, "commit", "--allow-empty", "-m", "hooked", timeout=0.5)
+    assert _ended(_child(repo, reaped))
+    assert not (repo / ".git" / "index.lock").exists()
+    assert git(repo, "rev-parse", "HEAD") == head
+
+
+def test_input_larger_than_a_pipe_does_not_keep_a_timed_out_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: Reaped
+) -> None:
+    """Given to git that never reads it: `communicate` blocks on writing, within the timeout."""
+    repo = create(tmp_path / "repo")
+    monkeypatch.setattr(processes, "STOP_GRACE", 0.5)
+    started = time.monotonic()
+    with pytest.raises(GitTimeoutError):
+        git_facts.run(repo, "-c", STAYS, "stays", stdin="x" * (2 << 20), timeout=0.5)
+    assert time.monotonic() - started < 5
+    assert _ended(_child(repo, reaped))
+
+
+def test_large_input_reaches_git_intact(tmp_path: Path) -> None:
+    repo = create(tmp_path / "repo")
+    text = "line\r\n\udcff" * (1 << 16)  # CRLF, and a byte that is not UTF-8
+    blob = git_facts.read(repo, "hash-object", "-w", "--stdin", stdin=text)
+    result = git_facts.run(repo, "cat-file", "blob", blob)
+    assert result.stdout == text
+
+
+@pytest.mark.parametrize("runner", ["run", "run_bounded", "read_lines"])
+def test_much_on_stderr_neither_blocks_git_nor_is_lost(tmp_path: Path, runner: str) -> None:
+    repo = create(tmp_path / "repo")
+    script = tmp_path / "writes.py"
+    script.write_text(
+        "import os\nos.write(2, b'x' * (1 << 20))\nos.write(1, b'ok\\n')\nraise SystemExit(7)\n"
+    )
+    args = (
+        "-c",
+        f"alias.writes=!{shlex.quote(sys.executable)} {shlex.quote(str(script))}",
+        "writes",
+    )
+    if runner == "read_lines":
+        with pytest.raises(GitError, match="x" * 1024):
+            list(git_facts.read_lines(repo, *args))
+    else:
+        result = (
+            git_facts.run(repo, *args)
+            if runner == "run"
+            else git_facts.run_bounded(repo, *args, max_bytes=10)
+        )
+        assert result is not None
+        assert (result.returncode, result.stdout, result.stderr) == (7, "ok\n", "x" * (1 << 20))
+    assert not processes.GROUPS.running
+
+
+@pytest.mark.parametrize("runner", ["run", "run_bounded", "read_lines", "installation"])
+def test_git_missing_is_said_by_each_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: str
+) -> None:
+    monkeypatch.setattr(git_facts.shutil, "which", lambda _program: None)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    calls = {
+        "run": lambda: git_facts.run(tmp_path, "status"),
+        "run_bounded": lambda: git_facts.run_bounded(tmp_path, "status", max_bytes=10),
+        "read_lines": lambda: list(git_facts.read_lines(tmp_path, "status")),
+        "installation": git_facts.installation,
+    }
+    with pytest.raises(GitError, match="git is not installed"):
+        calls[runner]()
+    assert not processes.GROUPS.running
+
+
+def test_git_gone_once_found_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Found on the PATH, gone as it starts: our error, not that of Python."""
+    monkeypatch.setattr(git_facts.shutil, "which", lambda _program: str(tmp_path / "git"))  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    with pytest.raises(GitError, match=r"cannot run git: .*No such file"):
+        git_facts.run(tmp_path, "status")
+    with pytest.raises(
+        GitError, match=rf"cannot run {re.escape(str(tmp_path / 'git'))}: .*No such file"
+    ):
+        git_facts.installation()
+
+
+def test_a_timed_out_installation_check_ends_what_it_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: Reaped
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    shell_script(bin_dir / "git", f"cd {tmp_path}\n{STAYS.removeprefix('alias.stays=!')}")
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(processes, "STOP_GRACE", 0.5)
+    config.activate(
+        dataclasses.replace(
+            config.DEFAULTS, git=dataclasses.replace(config.DEFAULTS.git, timeout=0.5)
+        )
+    )
+    with pytest.raises(GitError, match=r"cannot run .*timed out"):
+        git_facts.installation()
+    assert _ended(_child(tmp_path, reaped))
+
+
+@pytest.mark.parametrize("runner", ["run_bounded", "read_lines"])
+def test_a_git_that_closes_its_output_and_runs_on_times_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: Reaped, runner: str
+) -> None:
+    """Its output ended, git is still waited for within the timeout, not past it."""
+    repo = create(tmp_path / "repo")
+    monkeypatch.setattr(processes, "STOP_GRACE", 0.5)
+    config.activate(
+        dataclasses.replace(
+            config.DEFAULTS, git=dataclasses.replace(config.DEFAULTS.git, timeout=0.5)
+        )
+    )
+    closes = "alias.closes=!exec >&-; trap '' TERM; sleep 30 & echo $! > child; wait"
+    calls = {
+        "run_bounded": lambda: git_facts.run_bounded(repo, "-c", closes, "closes", max_bytes=10),
+        "read_lines": lambda: list(git_facts.read_lines(repo, "-c", closes, "closes")),
+    }
+    started = time.monotonic()
+    with pytest.raises(GitTimeoutError):
+        calls[runner]()
+    assert time.monotonic() - started < 5
+    assert _ended(_child(repo, reaped))
+
+
+def test_a_reading_paused_by_its_caller_still_times_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: Reaped
+) -> None:
+    """`git.timeout` covers the whole reading, also while the caller does not ask for lines."""
+    repo = create(tmp_path / "repo")
+    monkeypatch.setattr(processes, "STOP_GRACE", 0.5)
+    config.activate(
+        dataclasses.replace(
+            config.DEFAULTS, git=dataclasses.replace(config.DEFAULTS.git, timeout=0.5)
+        )
+    )
+    pauses = "alias.pauses=!echo ready; sleep 30 & echo $! > child; wait"
+    lines = git_facts.read_lines(repo, "-c", pauses, "pauses")
+    with contextlib.closing(lines):
+        assert next(lines) == "ready"
+        assert _ended(_child(repo, reaped))  # stopped while the caller did not read
+        with pytest.raises(GitTimeoutError):
+            next(lines)
+
+
+def test_a_reading_slow_to_start_times_out_at_the_same_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: Reaped
+) -> None:
+    """Its timer counts to the deadline of the reads, from before git started, not anew."""
+    repo = create(tmp_path / "repo")
+    config.activate(
+        dataclasses.replace(
+            config.DEFAULTS, git=dataclasses.replace(config.DEFAULTS.git, timeout=1.0)
+        )
+    )
+    starting = git_facts._started  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    @contextlib.contextmanager
+    def slow(*args: Any, **kwargs: Any) -> Generator[subprocess.Popen[bytes]]:  # noqa: ANN401 - as _started
+        with starting(*args, **kwargs) as process:
+            time.sleep(0.9)  # most of the timeout
+            yield process
+
+    monkeypatch.setattr(git_facts, "_started", slow)
+    pauses = "alias.pauses=!echo ready; sleep 30 & echo $! > child; wait"
+    began = time.monotonic()
+    lines = git_facts.read_lines(repo, "-c", pauses, "pauses")
+    with contextlib.closing(lines):
+        assert next(lines) == "ready"
+        assert _ended(_child(repo, reaped))
+        assert time.monotonic() - began < 1.7  # by the deadline at 1 s, not a timeout later

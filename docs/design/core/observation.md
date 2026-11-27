@@ -16,7 +16,11 @@ The first observer is `clones` (git), which also finds the Clones' Worktrees.
 A Worktree at a path that is not UTF-8 is left out, its row as it was, and the pass says so as one of its problems ([Watcher](../daemon/watcher.md#failures)).
 The second, `terminals`, asks the Keeper ([terminals](terminals.md#observing)); the Watcher runs both in each pass.
 git runs outside any transaction, for several Clones in parallel, each command with a timeout (`git.timeout`).
-A command past its timeout is asked to stop (SIGTERM), on which git removes its lock files, and killed only if it is still running five seconds later.
+Each git runs in a session of its own, so in a process group of its own, which what it starts joins, e.g. an alias, a hook or a credential helper, and without a terminal, on which a prompt would stop it until its timeout.
+A command past its timeout is stopped with its whole group: asked to stop (SIGTERM), on which git removes its lock files, and killed (SIGKILL) if anything of the group still runs five seconds later.
+One stuck even then, e.g. in a call to a hung filesystem, ends once that call returns; the caller waits for it one second more, then goes on with a warning, and does not wait for it again.
+A git is stopped so too where its caller gives up, e.g. on Ctrl+C, which no longer reaches it, or on enough of its output, also once git itself ended; once git ended by itself and its output was read to the end, what it left in its group runs on.
+Other commands that hephaistos runs and waits for, e.g. `ps` and `systemctl`, run so too.
 Then one write session stores the results, keeping any State another process observed meanwhile.
 Commands run with `GIT_OPTIONAL_LOCKS=0`, so they never block the user's own.
 
