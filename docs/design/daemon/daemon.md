@@ -43,7 +43,7 @@ A second signal exits at once.
 - the checks of the setup it ran last, and when ([Status](status.md#checks)).
 
 It is written at most every 2 s, replaced as a whole and never half written.
-A start that finds no stop time logs that the previous Daemon ended without stopping.
+A start that finds no stop time logs that the previous Daemon did not shut down cleanly.
 
 ## Log
 
@@ -83,6 +83,6 @@ Without systemd user services, `daemon run` in tmux takes their place.
 - the Watcher's timer: `stalled` if the last pass is more than 3 intervals plus `git.timeout` ago;
 - the Server.
 
-It warns of the problems that the checks in this shell find with the systemd unit for the daemon: a unit not written by hephaistos, its program gone, or other directories than those of this shell.
+It warns of the problems that the checks in this shell find with the systemd unit for the daemon: a unit not written by hephaistos, its program gone, or an environment that differs from that of this shell.
 It exits with 0 if the Daemon runs, 3 if not.
 `--json` gives what the Server's `/api/daemon` gives.

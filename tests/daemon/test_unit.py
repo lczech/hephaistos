@@ -44,7 +44,7 @@ def test_unit_text_round_trip() -> None:
         Difference("XDG_DATA_HOME", None, "/d"),
     ]
     assert unit.other_directories_text(differences) == (
-        "the systemd unit for the daemon uses other directories than this shell"
+        "the environment of the systemd unit for the daemon differs from that of this shell"
         " (HEPHAISTOS_HOME: /data/100% mine in the unit, not set in this shell;"
         " XDG_DATA_HOME: not set in the unit, /d in this shell)"
     )
@@ -132,8 +132,8 @@ def test_install_start_stop_uninstall(
         assert run("restart") == 1
         err = capsys.readouterr().err
         assert err.startswith(
-            "error: the systemd unit for the daemon uses other directories than this shell"
-            f" (HEPHAISTOS_HOME: {home} in the unit, {tmp_path / 'scratch'} in this shell)"
+            "error: the environment of the systemd unit for the daemon differs from that of this"
+            f" shell (HEPHAISTOS_HOME: {home} in the unit, {tmp_path / 'scratch'} in this shell)"
         )
         assert err.endswith("; `hephaistos daemon install` replaces the unit\n")
 
@@ -357,11 +357,33 @@ def test_status_warns_about_its_unit(
             " `hephaistos daemon install`"
         ),
         (
-            "warning: unit: it uses other directories than this shell"
+            "warning: unit: its environment differs from that of this shell"
             f" (XDG_STATE_HOME: not set in the unit, {tmp_path / 's'} in this shell);"
             " `hephaistos daemon install`"
         ),
     ]
+
+
+def test_output_of_systemctl_that_is_not_utf8_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # E.g. messages in the encoding of another locale: read, or a SystemdError, never a crash.
+    systemctl = tmp_path / "systemctl"
+    systemctl.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        "  --version) printf 'systemd 255 (\\377)\\n' ;;\n"
+        "  '--user show-environment') printf 'LANG=C\\nNAME=\\377\\n' ;;\n"
+        "  *) printf 'Failed \\377\\n' >&2; exit 1 ;;\n"
+        "esac\n"
+    )
+    systemctl.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    assert unit.version() == "systemd 255 (\udcff)"
+    assert unit.user_environment() == {"LANG": "C", "NAME": "\udcff"}
+    with pytest.raises(unit.SystemdError) as failed:
+        unit.unit_state()
+    assert str(failed.value).endswith("failed: Failed \udcff")
 
 
 def test_status_shows_a_daemon_that_ended_without_stopping(
@@ -374,7 +396,7 @@ def test_status_shows_a_daemon_that_ended_without_stopping(
     assert run_cli(monkeypatch, "daemon", "status") == 3
     assert capsys.readouterr().out.splitlines() == [
         "Unit    systemd not available",
-        "Daemon  not running; ended without stopping, last seen now",
+        "Daemon  not running; did not shut down cleanly, last seen now",
     ]
 
 

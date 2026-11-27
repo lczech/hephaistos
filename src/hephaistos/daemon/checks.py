@@ -88,12 +88,12 @@ def _unit(shell: Shell) -> list[Check]:
         found.append(Check("unit", "problem", text, INSTALL))
     if shell is not None and (differences := unit.path_differences(installed, shell)):
         compared = inline_text(differences, "the unit", "this shell")
-        text = f"it uses other directories than this shell ({compared})"
+        text = f"its environment differs from that of this shell ({compared})"
         found.append(Check("unit", "problem", text, INSTALL))
     try:
         state = unit.unit_state()
     except SystemdError as error:  # it answered just before, e.g. now stuck under heavy load
-        text = f"systemd did not say how the unit is: {error}"
+        text = f"cannot read the state of the systemd unit: {error}"
         return [*found, Check("unit", "problem", text, "run `hephaistos status` again shortly")]
     if state is not None and not state.enabled:
         text = "installed, but disabled: the daemon does not start at login"
@@ -112,7 +112,7 @@ def _unit(shell: Shell) -> list[Check]:
 
 def _systemd(shell: Shell) -> list[Check]:
     if not unit.is_available():
-        text = "no user services here"
+        text = "systemd user manager not available"
         return [Check("systemd", "note", text, "run `hephaistos daemon run`, e.g. in tmux")]
     return [Check("systemd", "ok", unit.version() or "user services available"), *_unit(shell)]
 

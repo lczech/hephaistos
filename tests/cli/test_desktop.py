@@ -113,7 +113,7 @@ def test_the_apparmor_profile_takes_root_only_when_asked(
     installed.touch()
     lines = runner.invoke(app, ["desktop", "uninstall"]).output.splitlines()
     assert lines[1:] == [
-        f"Unloading and removing {installed} takes root:",
+        f"Unloading and removing {installed} needs root:",
         f"  sudo apparmor_parser -R {installed}",
         f"  sudo rm {installed}",
         "Run them to remove it",

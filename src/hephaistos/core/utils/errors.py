@@ -28,7 +28,7 @@ class DatabaseBusyError(HephaistosError):
 
     def __init__(self, seconds: float) -> None:
         """Creates the error, saying how long we waited."""
-        super().__init__(f"the database stayed busy for {seconds:g} s; try again")
+        super().__init__(f"the database is locked (waited {seconds:g} s); try again")
 
 
 class SchemaMismatchError(HephaistosError):

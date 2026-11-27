@@ -112,7 +112,7 @@ def test_a_killed_worker_is_reported(paths: Paths) -> None:
         assert started.pid is not None
         signal_own(started.pid, signal.SIGKILL)
         try:
-            with pytest.raises(WorkerDiedError, match="killed by SIGKILL"):
+            with pytest.raises(WorkerDiedError, match=r"killed by signal 9 \(SIGKILL\)"):
                 await started.run_pass()
         finally:
             started.stop()
@@ -148,7 +148,7 @@ def test_a_busy_database_is_retried(paths: Paths, monkeypatch: pytest.MonkeyPatc
     assert len(attempts) == 4
     assert isinstance(done, Done)
     [problem] = done.problems
-    assert problem.startswith("clones not observed: the database stayed busy")
+    assert problem.startswith("clones not observed: the database is locked")
 
 
 def test_terminals_not_observed_are_a_problem_of_the_pass(

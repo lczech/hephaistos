@@ -143,7 +143,7 @@ def test_watcher_replaces_a_dead_worker(paths: Paths) -> None:
     asyncio.run(asyncio.wait_for(watched(), WAIT))
     assert [done.error for done in reported[:3]] == [
         None,
-        "the worker died: killed by SIGKILL",
+        "the worker died: killed by signal 9 (SIGKILL)",
         None,
     ]
 
@@ -413,7 +413,7 @@ def test_ctrl_c_stops_it_and_a_crash_is_noticed(paths: Paths, daemons: Daemons) 
     daemon.send_signal(signal.SIGINT)
     daemon.communicate(timeout=WAIT)
     assert daemon.returncode == 0
-    assert "the previous daemon (pid 41233) ended without stopping" in _messages(paths)
+    assert "the previous daemon (pid 41233) did not shut down cleanly" in _messages(paths)
     assert "stopped: SIGINT" in _messages(paths)
 
 
@@ -616,7 +616,7 @@ def test_a_second_signal_exits_at_once(paths: Paths, slow_git: SlowGit, daemons:
     daemon.send_signal(signal.SIGTERM)
     daemon.communicate(timeout=WAIT)
     assert daemon.returncode == 128 + signal.SIGTERM
-    assert "SIGTERM while stopping: exiting at once" in _messages(paths)
+    assert "SIGTERM while stopping: exiting immediately" in _messages(paths)
 
 
 @pytest.mark.usefixtures("repo")

@@ -330,7 +330,8 @@ def test_our_directories_are_made_private(
     capsys.readouterr()
     assert run_cli(monkeypatch, "machine", "show") == 0
     shown = short_path(paths.state_dir)
-    assert capsys.readouterr().err == f"warning: others could enter {shown}; now only you can\n"
+    too_open = f"permissions of {shown} were too open; changed them to 700"
+    assert capsys.readouterr().err == f"warning: {too_open}\n"
     assert run_cli(monkeypatch, "machine", "show") == 0
     assert capsys.readouterr().err == ""
     assert stat.S_IMODE(paths.config_dir.stat().st_mode) == 0o755

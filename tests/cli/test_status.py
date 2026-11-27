@@ -42,7 +42,7 @@ def test_status_without_a_daemon(paths: Paths) -> None:
     assert lines[4].split(maxsplit=2) == [
         "systemd",
         "note",
-        "no user services here; run `hephaistos daemon run`, e.g. in tmux",
+        "systemd user manager not available; run `hephaistos daemon run`, e.g. in tmux",
     ]
     assert "checked by the daemon" not in result.output  # none runs
     assert lines[lines.index("Running:") + 2] == "  Daemon  not running; never ran"

@@ -175,7 +175,7 @@ class Daemon:
     def _on_signal(self, number: signal.Signals) -> None:
         """Stops at the first signal; exits at once at the second."""
         if self._stopping.is_set():
-            log.warning("%s while stopping: exiting at once", number.name)
+            log.warning("%s while stopping: exiting immediately", number.name)
             self._watcher.kill()
             for part in self._parts:
                 part.kill()
@@ -258,7 +258,7 @@ def run(paths: Paths, announce: Callable[[str], None]) -> None:
     with status.held_lock(paths.state_dir):
         previous = status.read(paths.state_dir)
         if previous is not None and previous.stopped_at is None:
-            log.warning("the previous daemon (pid %d) ended without stopping", previous.pid)
+            log.warning("the previous daemon (pid %d) did not shut down cleanly", previous.pid)
         try:
             machines.update(paths)
         except HephaistosError as error:

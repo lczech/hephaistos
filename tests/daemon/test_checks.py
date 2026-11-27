@@ -135,7 +135,7 @@ def test_systemd_failing_after_it_answered(
     monkeypatch.setenv("FAKE_SYSTEMD_SHOW_FAILS", "1")
     (check,) = [check for check in checks.run() if check.name == "unit"]  # as the Daemon starts
     assert check.outcome == "problem"
-    assert check.text.startswith("systemd did not say how the unit is: systemctl --user show")
+    assert check.text.startswith("cannot read the state of the systemd unit: systemctl --user show")
     assert report.report(paths).unit is None
 
 
@@ -163,7 +163,7 @@ def test_the_unit_as_installed(
     assert [(c.outcome, c.text) for c in by_the_daemon] == [("ok", "installed and enabled")]
     assert [check.text for check in checks.unit_problems(elsewhere)] == [
         (
-            "it uses other directories than this shell"
+            "its environment differs from that of this shell"
             " (XDG_STATE_HOME: not set in the unit, /s in this shell)"
         )
     ]

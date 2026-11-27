@@ -599,4 +599,4 @@ def test_the_server_makes_the_token_private_at_start(
     with pytest.raises(PartError):
         asyncio.run(server.run())
     assert stat.S_IMODE(paths.token.stat().st_mode) == 0o600
-    assert f"others could read {paths.token}; now only you can" in caplog.messages
+    assert f"permissions of {paths.token} were too open; changed them to 600" in caplog.messages

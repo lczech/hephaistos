@@ -227,7 +227,7 @@ def _daemon_text(found: Report, when: Callable[[datetime], str]) -> str:
         return "not running; never ran"
     if last.stopped_at is not None:
         return f"not running; stopped {when(last.stopped_at)}"
-    return f"not running; ended without stopping, last seen {when(last.last_seen_at)}"
+    return f"not running; did not shut down cleanly, last seen {when(last.last_seen_at)}"
 
 
 def _last_pass_text(done: PassStatus | None, when: Callable[[datetime], str]) -> str:

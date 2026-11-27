@@ -144,9 +144,10 @@ def path_differences(text: str, env: Mapping[str, str]) -> list[Difference]:
 
 
 def other_directories_text(differences: Sequence[Difference]) -> str:
-    """That the unit uses other directories than this shell, and which."""
+    """That the environment of the unit differs from that of this shell, and how."""
     found = inline_text(differences, "the unit", "this shell")
-    return f"the systemd unit for the daemon uses other directories than this shell ({found})"
+    what = "the environment of the systemd unit for the daemon"
+    return f"{what} differs from that of this shell ({found})"
 
 
 def installation_differences(
@@ -172,9 +173,13 @@ def settings_variables(env: Mapping[str, str]) -> list[str]:
 
 
 def _run(*command: str) -> subprocess.CompletedProcess[str]:
-    """Runs systemctl or loginctl; raises SystemdError if it cannot run."""
+    """Runs systemctl or loginctl; raises SystemdError if it cannot run.
+
+    Output that is not UTF-8, e.g. a message in the encoding of another locale, survives as
+    surrogates, as in `scopes`, rather than fail to decode.
+    """
     try:
-        return processes.run(command, timeout=TIMEOUT)
+        return processes.run(command, timeout=TIMEOUT, errors="surrogateescape")
     except processes.CommandError as error:
         raise SystemdError(f"{command[0]} failed: {error}") from None
 

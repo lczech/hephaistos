@@ -203,7 +203,7 @@ def test_database_busy_too_long_is_reported(
     holder = sqlite3.connect(machine.database, autocommit=True)
     try:
         holder.execute("BEGIN IMMEDIATE")  # another writer, writing for long
-        busy = r"^the database stayed busy for 0\.05 s; try again$"
+        busy = r"^the database is locked \(waited 0\.05 s\); try again$"
         with pytest.raises(DatabaseBusyError, match=busy), write_session(machine):
             pass
         with read_session(machine) as session:  # reading does not wait

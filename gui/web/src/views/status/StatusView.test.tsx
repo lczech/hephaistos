@@ -18,7 +18,7 @@ const NOTE = { name: "ionice", outcome: "note" as const, text: "not installed", 
 const PATHS = {
   name: "unit",
   outcome: "problem" as const,
-  text: "it uses other directories than this shell (HEPHAISTOS_HOME: not set in the unit, /home/me/h in this shell)",
+  text: "its environment differs from that of this shell (HEPHAISTOS_HOME: not set in the unit, /home/me/h in this shell)",
   fix: "`hephaistos daemon install`",
 };
 
@@ -142,7 +142,7 @@ describe("the Status View", () => {
     expect(text).toContain("- ionice (note): not installed\n");
     expect(text).not.toContain("laptop"); // the name of the Machine
     expect(text).toContain(
-      "- unit (problem): it uses other directories than this shell (HEPHAISTOS_HOME: not set in the unit, ~/h in this shell)\n",
+      "- unit (problem): its environment differs from that of this shell (HEPHAISTOS_HOME: not set in the unit, ~/h in this shell)\n",
     );
     expect(text).not.toContain("/home/");
   });

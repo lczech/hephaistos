@@ -169,7 +169,8 @@ class Server:
         where = address(port)
         token.token(self._paths)
         if token.tighten(self._paths):
-            log.warning("others could read %s; now only you can", self._paths.token)
+            too_open = "permissions of %s were too open; changed them to %o"
+            log.warning(too_open, self._paths.token, token.MODE)
         try:
             _check_websockets()
             sock = bind(port)

@@ -34,6 +34,7 @@ from hephaistos.core.registry import machines
 from hephaistos.core.utils import logs
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import (
+    PRIVATE_MODE,
     ForeignDirectoryError,
     MissingDirectoryError,
     Paths,
@@ -163,11 +164,10 @@ def run() -> None:
             "start: %s", command, extra={"version": __version__, "cwd": working_directory()}
         )
     for directory in opened:
-        logger.warning("others could enter %s; now only you can", directory)
+        too_open = "permissions of %s were too open; changed them to %o"
+        logger.warning(too_open, directory, PRIVATE_MODE)
         if not debug:  # shown already
-            typer.echo(
-                f"warning: others could enter {short_path(directory)}; now only you can", err=True
-            )
+            typer.echo(f"warning: {too_open % (short_path(directory), PRIVATE_MODE)}", err=True)
     try:
         code, outcome = _invoke(args, logged, problem)
         duration = round(time.monotonic() - started, 3)

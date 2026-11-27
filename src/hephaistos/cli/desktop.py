@@ -65,7 +65,7 @@ def install(
     The entry runs this hephaistos instance, by the path it was run as, with HEPHAISTOS_HOME and
     the XDG directories of this shell; one that runs another instance, or with other directories,
     is replaced only if you agree. On Ubuntu, the sandbox of Chromium also needs an AppArmor
-    profile, which takes root: the commands are shown, and run with sudo if you agree. Again after
+    profile, which needs root: the commands are shown, and run with sudo if you agree. Again after
     moving the checkout.
     """
     desktop = launch.located(own_checkout())
@@ -90,7 +90,7 @@ def install(
     source.write_text(apparmor.profile_text(desktop.electron))
     typer.echo(
         f"Electron's sandbox needs an AppArmor profile on this machine; {short_path(source)}"
-        " has it. Installing and loading it takes root:"
+        " has it. Installing and loading it needs root:"
     )
     if _as_root(apparmor.commands(source), "Run them, then `hephaistos desktop open`"):
         typer.echo(f"Installed {apparmor.INSTALLED}")
@@ -121,6 +121,6 @@ def uninstall(
     typer.echo(f"Deleted {short_path(files.entry)}" if removed else "No desktop entry installed")
     if not apparmor.INSTALLED.exists():
         return
-    typer.echo(f"Unloading and removing {apparmor.INSTALLED} takes root:")
+    typer.echo(f"Unloading and removing {apparmor.INSTALLED} needs root:")
     if _as_root(apparmor.removal_commands(), "Run them to remove it"):
         typer.echo(f"Removed {apparmor.INSTALLED}")

@@ -224,9 +224,9 @@ class Worker:
         self._process.join(STOP_WAIT)
         code = self._process.exitcode
         if code is None:
-            return "it stopped answering"
+            return "it stopped responding"
         if code < 0:
-            return f"killed by {signal.Signals(-code).name}"
+            return f"killed by signal {-code} ({signal.Signals(-code).name})"
         return f"exit code {code}"
 
     def _signal_group(self, number: signal.Signals) -> None:
