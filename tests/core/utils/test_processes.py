@@ -20,6 +20,19 @@ def detached() -> Iterator[int]:
     process.wait()
 
 
+def test_run_says_why_a_command_did_not_run_or_failed(tmp_path: Path) -> None:
+    with pytest.raises(processes.CommandError) as missing:
+        processes.run([str(tmp_path / "none")], timeout=5)
+    assert (missing.value.missing, missing.value.timed_out) == (True, False)
+    with pytest.raises(processes.CommandError) as slow:
+        processes.run(["sleep", "5"], timeout=0.1)
+    assert (slow.value.missing, slow.value.timed_out) == (False, True)
+    said = processes.run(["sh", "-c", "echo nope >&2; exit 3"], timeout=5)
+    assert processes.failure_text(said) == "nope"
+    silent = processes.run(["sh", "-c", "exit 3"], timeout=5)
+    assert processes.failure_text(silent) == "exit code 3"
+
+
 def test_without_a_terminal_or_gone(detached: int) -> None:
     gone = subprocess.Popen(["true"])
     gone.wait()

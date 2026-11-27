@@ -227,18 +227,15 @@ class MissingError(KeeperError):
 def installation(binary: str, timeout: float = TIMEOUT) -> Installation:
     """The tmux that `binary` runs; raises KeeperError if it is not there or fails."""
     try:
-        result = subprocess.run(  # noqa: S603 - arguments are a list, never passed through a shell
-            [binary, "-V"], capture_output=True, text=True, check=False, timeout=timeout
-        )
-    except FileNotFoundError:
-        raise MissingError(binary) from None
-    except subprocess.TimeoutExpired:
-        raise KeeperError(f"tmux did not answer within {timeout:g} s") from None
-    except (OSError, subprocess.SubprocessError) as error:
+        result = processes.run([binary, "-V"], timeout=timeout)
+    except processes.CommandError as error:
+        if error.missing:
+            raise MissingError(binary) from None
+        if error.timed_out:
+            raise KeeperError(f"tmux did not answer within {timeout:g} s") from None
         raise KeeperError(f"tmux failed: {error}") from None
     if result.returncode != 0:
-        detail = result.stderr.strip() or f"exit code {result.returncode}"
-        raise KeeperError(f"tmux -V failed: {detail}")
+        raise KeeperError(f"tmux -V failed: {processes.failure_text(result)}")
     return Installation(binary, result.stdout.strip())
 
 
@@ -623,8 +620,7 @@ class TmuxKeeper:
 
     def _failed(self, args: Sequence[str], result: subprocess.CompletedProcess[str]) -> KeeperError:
         """The error for a failed tmux command."""
-        detail = result.stderr.strip() or f"exit code {result.returncode}"
-        return KeeperError(f"tmux {args[0]} failed: {detail}")
+        return KeeperError(f"tmux {args[0]} failed: {processes.failure_text(result)}")
 
     def _write_config(self) -> None:
         """Writes our config, unless the file holds it already.

@@ -22,6 +22,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 from hephaistos.core import config
+from hephaistos.core.utils import processes
 from hephaistos.core.utils.errors import HephaistosError
 
 log = logging.getLogger(__name__)
@@ -241,7 +242,8 @@ def read_lines(path: Path, *args: str) -> Generator[str]:
         raise _timed_out(path, args, started, timeout)
     _log_call(path, args, started, returncode, stderr)
     if returncode != 0:
-        raise GitError(f"`git {' '.join(args)}` failed in {path}: {stderr.strip()}")
+        why = processes.failure_text(subprocess.CompletedProcess(command, returncode, None, stderr))
+        raise GitError(f"`git {' '.join(args)}` failed in {path}: {why}")
 
 
 def _stop(process: subprocess.Popen[bytes] | subprocess.Popen[str], *, group: bool = True) -> None:
@@ -293,7 +295,7 @@ def read(path: Path, *args: str, stdin: str | None = None) -> str:
     """The output of git without the final newline; raises GitError if it fails."""
     result = run(path, *args, stdin=stdin)
     if result.returncode != 0:
-        raise GitError(f"`git {' '.join(args)}` failed in {path}: {result.stderr.strip()}")
+        raise GitError(f"`git {' '.join(args)}` failed in {path}: {processes.failure_text(result)}")
     return result.stdout.removesuffix("\n")
 
 
@@ -750,7 +752,7 @@ def remotes(top: Path) -> dict[str, str]:
     if result.returncode == 1:  # no remotes
         return {}
     if result.returncode != 0:
-        raise GitError(f"reading the remotes failed in {top}: {result.stderr.strip()}")
+        raise GitError(f"reading the remotes failed in {top}: {processes.failure_text(result)}")
     found: dict[str, str] = {}
     for entry in filter(None, result.stdout.split("\0")):
         key, _, url = entry.partition("\n")

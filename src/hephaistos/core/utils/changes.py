@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
-from hephaistos.core.utils import git
+from hephaistos.core.utils import git, processes
 from hephaistos.core.utils.errors import HephaistosError
 
 INDEX = "index"
@@ -499,7 +499,7 @@ def _patch(  # noqa: PLR0913 - the change, then how
     if result is None:  # above max_bytes
         return None
     if result.returncode not in succeeded:
-        raise git.GitError(f"`git diff` failed in {top}: {result.stderr.strip()}")
+        raise git.GitError(f"`git diff` failed in {top}: {processes.failure_text(result)}")
     patch = utf8_text(result.stdout)
     return None if len(patch.encode()) > max_bytes else patch
 
@@ -556,7 +556,7 @@ def _contents(top: Path, revision: str, path: str, max_bytes: int) -> str | None
         raise ChangesError(f"{path} is larger than {max_bytes:,} bytes")
     result = git.run(top, "cat-file", "blob", name)  # all of it: `read` drops a final newline
     if result.returncode != 0:
-        raise git.GitError(f"`git cat-file` failed in {top}: {result.stderr.strip()}")
+        raise git.GitError(f"`git cat-file` failed in {top}: {processes.failure_text(result)}")
     return utf8_text(result.stdout)
 
 

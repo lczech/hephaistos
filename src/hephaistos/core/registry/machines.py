@@ -3,7 +3,6 @@ import logging
 import re
 import socket
 import sqlite3
-import subprocess
 import uuid
 from collections.abc import Collection
 from dataclasses import dataclass
@@ -26,6 +25,7 @@ from hephaistos.core.registry import records
 from hephaistos.core.registry.filesystems import Filesystem
 from hephaistos.core.registry.mounts import Mount
 from hephaistos.core.registry.records import Record, add, change
+from hephaistos.core.utils import processes
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.paths import Paths, mount_of, os_machine_id
@@ -113,14 +113,9 @@ def previous(paths: Paths) -> Machine | None:
 def hostnamectl(*args: str) -> str | None:
     """What `hostnamectl` prints with these arguments; None if it fails or is not there."""
     try:
-        done = subprocess.run(  # noqa: S603 - a fixed command
-            ["hostnamectl", *args],  # noqa: S607 - found on PATH, as systemd installs it
-            capture_output=True,
-            text=True,
-            timeout=HOSTNAMECTL_TIMEOUT,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as error:
+        # Found on PATH, as systemd installs it.
+        done = processes.run(["hostnamectl", *args], timeout=HOSTNAMECTL_TIMEOUT)
+    except processes.CommandError as error:
         log.debug("hostnamectl %s failed: %s", " ".join(args), error)
         return None
     return done.stdout.strip() if done.returncode == 0 else None

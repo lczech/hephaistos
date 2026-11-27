@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hephaistos.core import config
+from hephaistos.core.utils import processes
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.installation import Difference, inline_text
 from hephaistos.core.utils.paths import PATH_VARIABLES, Paths
@@ -173,10 +174,8 @@ def settings_variables(env: Mapping[str, str]) -> list[str]:
 def _run(*command: str) -> subprocess.CompletedProcess[str]:
     """Runs systemctl or loginctl; raises SystemdError if it cannot run."""
     try:
-        return subprocess.run(  # noqa: S603 - arguments are a list, never passed through a shell
-            command, capture_output=True, text=True, check=False, timeout=TIMEOUT
-        )
-    except (OSError, subprocess.SubprocessError) as error:
+        return processes.run(command, timeout=TIMEOUT)
+    except processes.CommandError as error:
         raise SystemdError(f"{command[0]} failed: {error}") from None
 
 
@@ -184,7 +183,7 @@ def _systemctl(*args: str) -> str:
     """Runs `systemctl --user`; returns its output; raises SystemdError if it fails."""
     result = _run("systemctl", "--user", *args)
     if result.returncode != 0:
-        detail = result.stderr.strip() or f"exit code {result.returncode}"
+        detail = processes.failure_text(result)
         raise SystemdError(f"systemctl --user {' '.join(args)} failed: {detail}")
     return result.stdout
 
@@ -256,7 +255,7 @@ def enable_linger() -> None:
     """Has systemd start this user's services at boot and keep them after logout."""
     result = _run("loginctl", "enable-linger")
     if result.returncode != 0:
-        detail = result.stderr.strip() or f"exit code {result.returncode}"
+        detail = processes.failure_text(result)
         raise SystemdError(f"loginctl enable-linger failed: {detail}")
 
 

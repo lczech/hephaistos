@@ -16,10 +16,11 @@ import codecs
 import logging
 import re
 import shutil
-import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+from hephaistos.core.utils import processes as processes_module
 
 log = logging.getLogger(__name__)
 
@@ -131,19 +132,14 @@ def processes(cgroup: Path) -> list[int]:
 def _systemctl(systemctl: str, *args: str) -> str | None:
     """What `systemctl --user` prints, or None where it fails, logged."""
     try:
-        result = subprocess.run(  # noqa: S603 - arguments are a list, never passed through a shell
-            [systemctl, "--user", *args],
-            capture_output=True,
-            text=True,
-            errors="surrogateescape",
-            check=False,
-            timeout=TIMEOUT,
+        result = processes_module.run(
+            [systemctl, "--user", *args], timeout=TIMEOUT, errors="surrogateescape"
         )
-    except (OSError, subprocess.SubprocessError) as error:
+    except processes_module.CommandError as error:
         log.warning("systemctl %s failed: %s", args[0], error)
         return None
     if result.returncode != 0:
-        log.warning("systemctl %s failed: %s", args[0], result.stderr.strip())
+        log.warning("systemctl %s failed: %s", args[0], processes_module.failure_text(result))
         return None
     return result.stdout
 
@@ -213,15 +209,13 @@ def detect() -> Scopes | None:
     if systemctl is None or systemd_run is None:
         return None
     try:
-        result = subprocess.run(  # noqa: S603 - arguments are a list, never passed through a shell
-            [systemctl, "--user", "show-environment"],
-            capture_output=True,
-            text=True,
-            errors="surrogateescape",
-            check=False,
-            timeout=TIMEOUT,
+        result = processes_module.run(
+            [systemctl, "--user", "show-environment"], timeout=TIMEOUT, errors="surrogateescape"
         )
-    except subprocess.TimeoutExpired:
+    except processes_module.CommandError as error:
+        if not error.timed_out:
+            _failing("error", logging.INFO, "no systemd scopes: systemctl failed: %s", error)
+            return None
         # Its manager is there but stuck, e.g. under heavy load: worth knowing, unlike its absence.
         _failing(
             "timeout",
@@ -230,11 +224,8 @@ def detect() -> Scopes | None:
             TIMEOUT,
         )
         raise UnansweredError("show-environment") from None
-    except (OSError, subprocess.SubprocessError) as error:
-        _failing("error", logging.INFO, "no systemd scopes: systemctl failed: %s", error)
-        return None
     if result.returncode != 0:
-        why = result.stderr.strip() or f"exit code {result.returncode}"
+        why = processes_module.failure_text(result)
         _failing("status", logging.INFO, "no systemd scopes: %s", why)
         return None
     _answered()
@@ -263,15 +254,8 @@ def _answered() -> None:
 def _version(systemd_run: str) -> int:
     """The version of systemd that `systemd_run` is of, e.g. 255; 0 if it does not say."""
     try:
-        result = subprocess.run(  # noqa: S603 - arguments are a list, never passed through a shell
-            [systemd_run, "--version"],
-            capture_output=True,
-            text=True,
-            errors="replace",
-            check=False,
-            timeout=TIMEOUT,
-        )
-    except (OSError, subprocess.SubprocessError) as error:
+        result = processes_module.run([systemd_run, "--version"], timeout=TIMEOUT, errors="replace")
+    except processes_module.CommandError as error:
         log.info("systemd-run --version failed: %s", error)
         return 0
     # The first line is e.g. `systemd 255 (255.4-1ubuntu8.18)`.

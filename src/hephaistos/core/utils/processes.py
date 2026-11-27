@@ -7,7 +7,7 @@ import re
 import select
 import signal
 import subprocess
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Self
@@ -27,6 +27,40 @@ def _warn_once(ps: str, how: str, message: str, *args: object) -> None:
         log.warning(message, *args)
 
 
+class CommandError(Exception):
+    """A command that did not start, or did not end within its timeout; says why, as Python does.
+
+    `missing` where its program is not there, `timed_out` where it did not end in time.
+    """
+
+    def __init__(self, error: OSError | subprocess.SubprocessError) -> None:
+        """From what `subprocess.run` raised."""
+        super().__init__(str(error))
+        self.missing = isinstance(error, FileNotFoundError)
+        self.timed_out = isinstance(error, subprocess.TimeoutExpired)
+
+
+def run(
+    command: Sequence[str], *, timeout: float, errors: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Runs `command`, never through a shell, its output read as text, by `errors` if given.
+
+    Its exit code is not checked (`failure_text`); raises CommandError where it does not start,
+    or does not end within `timeout` seconds, after which it is killed.
+    """
+    try:
+        return subprocess.run(  # noqa: S603 - arguments are a list, never passed through a shell
+            command, capture_output=True, text=True, errors=errors, check=False, timeout=timeout
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise CommandError(error) from None
+
+
+def failure_text(result: subprocess.CompletedProcess[str]) -> str:
+    """Why a command failed: what it wrote on stderr, else its exit code, as `exit code 1`."""
+    return result.stderr.strip() or f"exit code {result.returncode}"
+
+
 def foreground_groups(pids: Collection[int], *, ps: str = PS) -> dict[int, int]:
     """The process group in the foreground of the terminal of each process in `pids`, by pid.
 
@@ -39,16 +73,14 @@ def foreground_groups(pids: Collection[int], *, ps: str = PS) -> dict[int, int]:
     listed = ",".join(str(pid) for pid in sorted(set(pids)))
     command = [ps, "-o", "pid=,tpgid=", "-p", listed]
     try:
-        result = subprocess.run(  # noqa: S603 - arguments are a list, never passed through a shell
-            command, capture_output=True, text=True, check=False, timeout=TIMEOUT
-        )
-    except FileNotFoundError:
-        _warn_once(
-            ps, "missing", "%s is missing: which program runs in each terminal is unknown", ps
-        )
-        return {}
-    except (OSError, subprocess.TimeoutExpired) as error:
-        _warn_once(ps, "failed", "%s failed: %s", ps, error)
+        result = run(command, timeout=TIMEOUT)
+    except CommandError as error:
+        if error.missing:
+            _warn_once(
+                ps, "missing", "%s is missing: which program runs in each terminal is unknown", ps
+            )
+        else:
+            _warn_once(ps, "failed", "%s failed: %s", ps, error)
         return {}
     # procps exits with 1, saying nothing, where it finds none of them; a message on stderr says
     # it failed, which still leaves what it listed.
@@ -245,19 +277,14 @@ def _with_variable_by_ps(
 def _ps(ps: str, *args: str) -> str:
     """What ps prints; empty where it is missing or fails, which is logged once for each way."""
     try:
-        result = subprocess.run(  # noqa: S603 - arguments are a list, never passed through a shell
-            [ps, *args],
-            capture_output=True,
-            text=True,
-            errors="replace",
-            check=False,
-            timeout=TIMEOUT,
-        )
-    except FileNotFoundError:
-        _warn_once(ps, "missing", "%s is missing: processes left in terminals are not found", ps)
-        return ""
-    except (OSError, subprocess.TimeoutExpired) as error:
-        _warn_once(ps, "failed", "%s failed: %s", ps, error)
+        result = run([ps, *args], timeout=TIMEOUT, errors="replace")
+    except CommandError as error:
+        if error.missing:
+            _warn_once(
+                ps, "missing", "%s is missing: processes left in terminals are not found", ps
+            )
+        else:
+            _warn_once(ps, "failed", "%s failed: %s", ps, error)
         return ""
     if result.returncode != 0 and (message := result.stderr.strip()):
         _warn_once(
