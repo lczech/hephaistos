@@ -49,6 +49,7 @@ From the git graph (2026-11-13), in History and the Graph View:
 - File kinds as a plugin (user, 2026-11-06: "super not urgent"): mappings from file names and extensions to the icons of the Explorer, e.g. for bioinformatics formats (`.fasta`, `.nwk`) that the general table leaves out.
   The folder icons stay ours (decided 2026-11-09).
 - The File View, showing a file of the Explorer; then the Explorer at a Revision (below) and "Find in folder".
+  For the file-view branch, on the merged terminal-view: the File View gives its focus by `focusWith` of `ViewProps` (`layout/focusing.ts`), not by a mechanism of its own, and asks before closing through `setLoss`, keeping in its adapter what the general question lacks: which Panels stay or close, and each Document once, by `Lost.key`.
 - Writing to files (renaming, deleting, dragging) waits for the rule of [ADR 003](../decisions/003-core.md) for the files of the user.
 - The find row at sidebar widths waits for a sidebar (decided 2026-11-09); a sidebar with Workspaces.
 - The Explorer at a Revision (user, 2026-11-06; after the File View): with a Checkout and a Revision, it lists `git ls-tree`, read-only, marking what that commit changed against its parent, as the commit page on GitHub does.
