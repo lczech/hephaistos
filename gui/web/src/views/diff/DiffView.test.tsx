@@ -585,10 +585,7 @@ describe("the Diff View", () => {
     });
 
     it("stays at the match stepped to while the diff is asked for again", async () => {
-      let answer = () => {};
-      const held = new Promise<void>((resolve) => {
-        answer = resolve;
-      });
+      const { promise: held, resolve: answer } = Promise.withResolvers<void>();
       let versionsAsked = 0;
       serve({
         ...ASIDE,

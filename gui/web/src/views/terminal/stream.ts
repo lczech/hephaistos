@@ -115,10 +115,7 @@ export class TerminalStream {
   close(onlyAtPrompt: boolean): Promise<CloseAnswer> {
     if (this.closing) return this.closing.answer;
     if (!this.open || this.socket === null) return Promise.resolve("unanswered");
-    let done: (answer: CloseAnswer) => void = () => {};
-    const answer = new Promise<CloseAnswer>((resolve) => {
-      done = resolve;
-    });
+    const { promise: answer, resolve: done } = Promise.withResolvers<CloseAnswer>();
     this.closing = { answer, done };
     this.socket.send(JSON.stringify({ close: { only_at_prompt: onlyAtPrompt } }));
     return answer;

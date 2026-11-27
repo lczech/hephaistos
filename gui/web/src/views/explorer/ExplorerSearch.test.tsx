@@ -70,15 +70,6 @@ function serveDisk({ refused = false, paths, stopped, wait }: Serving = {}): Req
   });
 }
 
-/** A promise, and a way to settle it: to answer a request when a test says. */
-function held(): { promise: Promise<void>; release: () => void } {
-  let release = () => {};
-  const promise = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  return { promise, release };
-}
-
 /** The rows' names each time the tree changed, from now, until `stop`. */
 function watchNames(): { seen: string[][]; stop: () => void } {
   const seen: string[][] = [];
@@ -292,17 +283,17 @@ describe("finding in the Explorer", () => {
   });
 
   it("says it is finding, rather than show the whole tree, until it found something", async () => {
-    const answer = held();
+    const answer = Promise.withResolvers<void>();
     serveDisk({ wait: () => answer.promise });
     await finding("ma");
     expect(await screen.findByText("Finding…")).toBeInTheDocument();
     expect(screen.queryByText("notes.md")).toBeNull();
-    answer.release();
+    answer.resolve();
     await waitFor(() => expect(names()).toEqual(["proj", "main.py"]));
   });
 
   it("keeps what it found while it lists the paths again, hidden ones or not", async () => {
-    const answer = held();
+    const answer = Promise.withResolvers<void>();
     const requests = serveDisk({
       wait: (query) => (query.get("hidden") === "false" ? answer.promise : undefined),
     });
@@ -314,7 +305,7 @@ describe("finding in the Explorer", () => {
     );
     expect(names()).toEqual(["proj", "main.py"]); // not the whole tree, while it is asked for
     expect(status()).toHaveTextContent("1 of 1");
-    answer.release();
+    answer.resolve();
     await expectSettled();
     expect(names()).toEqual(["proj", "main.py"]);
   });

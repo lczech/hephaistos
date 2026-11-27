@@ -264,10 +264,7 @@ describe("GitRevisionPicker", () => {
   });
 
   it("picks nothing git resolves after the list was closed", async () => {
-    let resolve = () => {};
-    const resolving = new Promise<void>((done) => {
-      resolve = done;
-    });
+    const { promise: resolving, resolve } = Promise.withResolvers<void>();
     serveHistory(async (url) => {
       if (url.searchParams.get("ref") === "HEAD~2") {
         await resolving;

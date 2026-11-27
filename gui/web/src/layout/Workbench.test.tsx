@@ -278,10 +278,7 @@ describe("the Workbench", () => {
     await userEvent.click(within(events as HTMLElement).getByRole("button", { name: "Close tab" }));
     await waitFor(() => expect(savedViews()).toHaveLength(1));
     unmount();
-    let answer = () => {};
-    const held = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
+    const { promise: held, resolve: answer } = Promise.withResolvers<void>();
     serve({
       ...ROUTES,
       "GET /api/config": async () => {

@@ -358,10 +358,7 @@ describe("the History View", () => {
       kind: "branch" as const,
       commit: aside.hash,
     };
-    let answer = () => {};
-    const answered = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
+    const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
     serveHistory(async (url) => {
       const search = url.searchParams.get("search");
       if (search === null) return json(page([HEAD]));

@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 function preloaded() {
   const source = readFileSync(new URL("preload.cts", import.meta.url), "utf8");
   const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2024 },
   });
   const exposed: [string, unknown][] = [];
   const getPathForFile = vi.fn(() => "/home/me/a b.txt");

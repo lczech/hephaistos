@@ -390,10 +390,7 @@ describe("the Graph View", () => {
   });
 
   it("says on Go to that it loads towards a stretch clicked, until its commit shows", async () => {
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
     const pages = [
       [
         commit("f", ["f1"], { refs: [branch("feature", "f")] }),
@@ -498,10 +495,7 @@ describe("the Checkouts in the Graph View", () => {
   });
 
   it("asks for no lines ahead with branch tips only, also while those load", async () => {
-    let release = () => {};
-    const holdTips = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: holdTips, resolve: release } = Promise.withResolvers<void>();
     const requests = serveGraph({ tips: TIPS, holdTips });
     renderWithQueries(<Graph initial={{ clone: "clone-proj", tips: "only" }} />);
     await screen.findByRole("navigation", { name: "Checkouts" }); // the HEADs known
@@ -583,14 +577,7 @@ describe("the Checkouts in the Graph View", () => {
      * asked for.
      */
     async function refreshedOnTheWay(changed: Commit[][]) {
-      const held = () => {
-        let release = () => {};
-        const promise = new Promise<void>((resolve) => {
-          release = resolve;
-        });
-        return { promise, release };
-      };
-      const [older, first] = [held(), held()];
+      const [older, first] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
       let now = [COMMITS, OLD];
       let refreshed = false;
       const hold = (skip: number) =>
@@ -609,8 +596,8 @@ describe("the Checkouts in the Graph View", () => {
           .some((request) => new URL(request.url).searchParams.get("skip") === null);
       await waitFor(() => expect(refetching()).toBe(true));
       await new Promise((done) => setTimeout(done, 100)); // a while, for what git takes
-      first.release();
-      older.release();
+      first.resolve();
+      older.resolve();
       // The pages asked for after: from the walk as it is now, none from where it was.
       return () =>
         requests
@@ -656,10 +643,7 @@ describe("the Checkouts in the Graph View", () => {
   });
 
   it("leaves the focus where it went meanwhile, outside the View, marking the HEAD all the same", async () => {
-    let release = () => {};
-    const hold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: hold, resolve: release } = Promise.withResolvers<void>();
     const graph = { ...GRAPH, heads: [MAIN, FEATURE, elsewhere("old", "o")] };
     serveGraph({ graph, pages: [COMMITS, [commit("o", [])]], worktrees: ["old"], hold });
     renderWithQueries(<Graph initial={{ clone: "clone-proj" }} />);
@@ -675,10 +659,7 @@ describe("the Checkouts in the Graph View", () => {
   });
 
   it("goes on to a HEAD with the order toggled on the way, in the walk in the new order", async () => {
-    let release = () => {};
-    const hold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: hold, resolve: release } = Promise.withResolvers<void>();
     const graph = { ...GRAPH, heads: [MAIN, FEATURE, elsewhere("old", "o")] };
     const requests = serveGraph({
       graph,
@@ -748,10 +729,7 @@ describe("the Checkouts in the Graph View", () => {
   });
 
   it("loads no page towards a HEAD before the lines say whether it is on the walk", async () => {
-    let release = () => {};
-    const holdLines = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: holdLines, resolve: release } = Promise.withResolvers<void>();
     const graph = { ...GRAPH, heads: [MAIN, elsewhere("lost", "q")] };
     const pages = [COMMITS, [commit("x", ["y"])], [commit("y", [])]];
     const requests = serveGraph({ graph, pages, worktrees: ["lost"], holdLines });
@@ -833,10 +811,7 @@ describe("the Checkouts in the Graph View", () => {
     // The page asked for before it stopped still comes: a refetch cancelling it would leave it
     // to the end of the list, which comes into view only in a browser.
     exactRequests();
-    let release = () => {};
-    const hold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: hold, resolve: release } = Promise.withResolvers<void>();
     const graph = { ...GRAPH, heads: [MAIN, elsewhere("old", "o")] };
     serveGraph({ graph, pages: [COMMITS, [commit("o", [])]], worktrees: ["old"], hold });
     renderWithQueries(<Graph initial={{ clone: "clone-proj" }} />);
@@ -1092,10 +1067,7 @@ describe("going to a branch, tag or commit in the Graph View", () => {
 
   it("turns while going to what was picked, stopped by a click on it", async () => {
     exactRequests(); // the page asked for before it stopped still comes, as for a chip
-    let release = () => {};
-    const hold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: hold, resolve: release } = Promise.withResolvers<void>();
     const pages = [COMMITS, [commit("o", [], { refs: [branch("old", "o")] })]];
     serveGraph({ pages, hold });
     renderWithQueries(<Graph initial={{ clone: "clone-proj" }} />);
@@ -1151,10 +1123,7 @@ describe("going to a branch, tag or commit in the Graph View", () => {
         COMMITS[2] as Commit,
       ],
     ];
-    let release = () => {};
-    const holdTips = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: holdTips, resolve: release } = Promise.withResolvers<void>();
     serveGraph({ tips: TIPS, pages, holdTips });
     renderWithQueries(<Graph initial={{ clone: "clone-proj" }} />);
     await screen.findByText("Commit f2");

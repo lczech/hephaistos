@@ -82,10 +82,7 @@ describe("the Explorer View", () => {
   });
 
   it("shows the path once the home directory is known, which it names ~", async () => {
-    let answer: () => void = () => {};
-    const known = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
+    const { promise: known, resolve: answer } = Promise.withResolvers<void>();
     serve({
       "GET /api/info": async () => {
         await known;
@@ -427,10 +424,7 @@ describe("the Explorer View", () => {
   });
 
   it("keeps git's letters while it asks for a column shown, and names if they fail", async () => {
-    let answer = () => {};
-    const sized = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
+    const { promise: sized, resolve: answer } = Promise.withResolvers<void>();
     const asked: string[] = [];
     serve({
       "GET /api/info": () => json(info()),

@@ -173,10 +173,7 @@ describe("the Events View", () => {
   it("loads older Events also when they are asked for again meanwhile", async () => {
     const scrolledToEnd = endOfList();
     const newest = Array.from({ length: EVENTS_PAGE }, (_, i) => event(EVENTS_PAGE + 1 - i));
-    let answer = () => {};
-    const held = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
+    const { promise: held, resolve: answer } = Promise.withResolvers<void>();
     serve({
       "GET /api/info": () => json(info()),
       "GET /api/machines": () => json([{ id: "01", name: "laptop" }]),
