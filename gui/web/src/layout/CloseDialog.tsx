@@ -3,7 +3,8 @@
 // run nothing behind it, and takes Escape as Cancel. What it says and offers is the question of
 // the kind of loss (`CloseQuestion`), which the Views give, as the Layout knows no kind of View.
 
-import { useEffect, useSyncExternalStore } from "react";
+import { createAtom, useSelector } from "@tanstack/react-store";
+import { useEffect } from "react";
 import { Button } from "react-aria-components";
 import controls from "../components/controls.module.css";
 import { Dialog } from "../components/Dialog";
@@ -19,46 +20,35 @@ interface Asked {
   answer: (answer: CloseAnswer) => void;
 }
 
-let asked: Asked | undefined;
-const listeners = new Set<() => void>();
-
-function changed(): void {
-  for (const listener of listeners) listener();
-}
+// `null` while nothing is asked: an atom takes setting `undefined` as no change.
+const asked = createAtom<Asked | null>(null);
 
 /** Asks what to do before closing what would lose `lost`; a question asked while another is
  * open is cancelled. */
 export function askToClose(question: CloseQuestion, lost: readonly Lost[]): Promise<CloseAnswer> {
-  if (asked) return Promise.resolve("cancel");
+  if (asked.get()) return Promise.resolve("cancel");
   return new Promise((resolve) => {
-    asked = {
+    asked.set({
       question,
       lost,
       answer: (answer) => {
-        asked = undefined;
-        changed();
+        asked.set(null);
         resolve(answer);
       },
-    };
-    changed();
+    });
   });
 }
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
 export function CloseDialog() {
-  const current = useSyncExternalStore(subscribe, () => asked);
+  const current = useSelector(asked);
   // Gone, e.g. with the Workbench: what it asked closes nothing.
-  useEffect(() => () => asked?.answer("cancel"), []);
+  useEffect(() => () => asked.get()?.answer("cancel"), []);
   const lost = current?.lost ?? [];
   const several = lost.length > 1;
   const focused = current?.question.focused;
   return (
     <Dialog
-      isOpen={current !== undefined}
+      isOpen={current !== null}
       title={current?.question.title(lost) ?? ""}
       onCancel={() => current?.answer("cancel")}
       buttons={

@@ -1,11 +1,12 @@
 // The token for this Machine's Server. A link from `hephaistos daemon token --url` brings it in
 // its fragment, which browsers never send; it is kept in this origin's storage.
 
+import { createAtom } from "@tanstack/react-store";
+
 const KEY = "hephaistos.token";
 
-type Listener = () => void;
-const listeners = new Set<Listener>();
-let current: string | null = read();
+/** The token, for following it in React (`useSelector`); `token()` reads it once. */
+export const tokenAtom = createAtom<string | null>(read());
 
 function read(): string | null {
   try {
@@ -16,14 +17,13 @@ function read(): string | null {
 }
 
 function write(token: string | null): void {
-  current = token;
+  tokenAtom.set(token);
   try {
     if (token === null) localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, token);
   } catch {
     // kept for this page only
   }
-  for (const listener of listeners) listener();
 }
 
 /** Takes the token out of the address bar, if a link brought one, so that history never has it. */
@@ -35,7 +35,7 @@ export function takeTokenFromUrl(location: Location = window.location): void {
 }
 
 export function token(): string | null {
-  return current;
+  return tokenAtom.get();
 }
 
 /** Takes the token from links now and from those opened in this page later, e.g. the Desktop's. */
@@ -48,11 +48,6 @@ export function followTokenLinks(): void {
  * Forgets the token the Server refused, e.g. after `daemon token --renew`; not a newer one,
  * which a link may have brought meanwhile.
  */
-export function forgetToken(refused: string | null = current): void {
-  if (current !== null && current === refused) write(null);
-}
-
-export function subscribe(listener: Listener): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+export function forgetToken(refused: string | null = token()): void {
+  if (token() !== null && token() === refused) write(null);
 }

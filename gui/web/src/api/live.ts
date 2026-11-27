@@ -8,7 +8,8 @@ import {
   type QueryClient,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useSyncExternalStore } from "react";
+import { createAtom, useSelector } from "@tanstack/react-store";
+import { useEffect } from "react";
 import { forgetToken, token } from "../token";
 import type { Schemas } from "./client";
 import { KEYS, type KeyName, listingsAskedAgain, observe } from "./queries";
@@ -60,22 +61,11 @@ export type Connection =
   | { state: "live"; since: number }
   | { state: "disconnected"; since: number; retryAt: number };
 
-let connection: Connection = { state: "connecting" };
-const listeners = new Set<() => void>();
-
-function set(next: Connection): void {
-  connection = next;
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
+const connection = createAtom<Connection>({ state: "connecting" });
 
 /** The live connection's state, for showing it. */
 export function useConnection(): Connection {
-  return useSyncExternalStore(subscribe, () => connection);
+  return useSelector(connection);
 }
 
 /**
@@ -142,7 +132,7 @@ class LiveConnection {
   constructor(private readonly asking: AskAgain) {}
 
   start(): void {
-    set({ state: "connecting" });
+    connection.set({ state: "connecting" });
     this.connect();
   }
 
@@ -168,7 +158,7 @@ class LiveConnection {
       socket.send(JSON.stringify({ token: sent }));
       this.silence.open();
       this.retry.connected();
-      set({ state: "live", since: Date.now() });
+      connection.set({ state: "live", since: Date.now() });
       // As hints are asked again: what is shown, letting what loads end.
       this.asking.names(Object.keys(KEYS) as KeyName[]);
     };
@@ -201,9 +191,10 @@ class LiveConnection {
   /** Connects again after the next wait, or after the first if `early`, e.g. as the Daemon
    * stops (`soon`). */
   private lost(early = false): void {
-    const since = connection.state === "disconnected" ? connection.since : Date.now();
+    const current = connection.get();
+    const since = current.state === "disconnected" ? current.since : Date.now();
     const delay = this.retry.later(early);
-    set({ state: "disconnected", since, retryAt: Date.now() + delay });
+    connection.set({ state: "disconnected", since, retryAt: Date.now() + delay });
   }
 }
 

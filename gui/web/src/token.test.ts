@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { followTokenLinks, forgetToken, subscribe, takeTokenFromUrl, token } from "./token";
+import { followTokenLinks, forgetToken, takeTokenFromUrl, token, tokenAtom } from "./token";
 
 describe("the token", () => {
   it("comes from a link's fragment, which leaves the address bar", () => {
@@ -23,7 +23,7 @@ describe("the token", () => {
     window.history.replaceState(null, "", "/#token=abc");
     takeTokenFromUrl();
     const listener = vi.fn();
-    const unsubscribe = subscribe(listener);
+    const { unsubscribe } = tokenAtom.subscribe(listener);
     forgetToken();
     unsubscribe();
     expect(token()).toBeNull();

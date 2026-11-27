@@ -4,8 +4,8 @@
 // Kept by the API of each Panel, as dockview keeps it while the Panel lasts, moved too: what a
 // Panel closed told counts nowhere, and nothing is left for another, whatever its ID.
 
+import { createAtom, useSelector } from "@tanstack/react-store";
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
-import { useSyncExternalStore } from "react";
 import type { CloseQuestion, Loss, Lost } from "../views/index";
 import { askToClose } from "./CloseDialog";
 
@@ -18,10 +18,11 @@ export interface Telling {
 
 const told = new WeakMap<object, Loss>();
 const tellings = new WeakMap<object, Telling>();
-const listeners = new Set<() => void>();
+// Counts the changes of `told`, which a WeakMap cannot tell, for those following it in React.
+const toldChanges = createAtom(0);
 
 function changed(): void {
-  for (const listener of listeners) listener();
+  toldChanges.set((count) => count + 1);
 }
 
 /** How a Panel is told its facts, by its View. */
@@ -46,11 +47,6 @@ export function forgetTold({ api }: Panel): void {
   if (told.delete(api)) changed();
 }
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
 /** Whether closing the View in a Panel would lose anything, as it tells. */
 export function holdsLoss(panel: Panel): boolean {
   return told.has(panel.api);
@@ -58,7 +54,7 @@ export function holdsLoss(panel: Panel): boolean {
 
 /** Whether closing the View in a Panel would lose anything, as that changes. */
 export function useHoldsLoss(panel: Panel): boolean {
-  return useSyncExternalStore(subscribe, () => holdsLoss(panel));
+  return useSelector(toldChanges, () => holdsLoss(panel));
 }
 
 /** What closing a Panel found, with the Panel. */

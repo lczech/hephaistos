@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useSelector } from "@tanstack/react-store";
 import styles from "./App.module.css";
 import { useLiveUpdates } from "./api/live";
 import { useInfo, useSetting } from "./api/queries";
@@ -9,11 +9,11 @@ import { TokenHint } from "./components/TokenHint";
 import { ViewOpener } from "./layout/ViewOpener";
 import { Workbench } from "./layout/Workbench";
 import { LookContext, usePageLook } from "./look";
-import { subscribe, token } from "./token";
+import { tokenAtom } from "./token";
 import { apiFit, builtFor } from "./version";
 
 export function App() {
-  const hasToken = useSyncExternalStore(subscribe, () => token() !== null);
+  const hasToken = useSelector(tokenAtom, (token) => token !== null);
   return hasToken ? <Shell /> : <TokenHint />;
 }
 
