@@ -1083,10 +1083,10 @@ def test_a_view_that_lags_gets_a_drop_then_a_screen_once_it_caught_up(
     client: TestClient, paths: Paths, keeper: TmuxKeeper, tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
-    """The Server takes no events past HIGH bytes not acknowledged, so the stream drops."""
+    """The Server takes no events past HIGH bytes not acknowledged, so the stream discards."""
     monkeypatch.setattr(streams, "HIGH", 16 * 1024)
     monkeypatch.setattr(streams, "LOW", 4 * 1024)
-    monkeypatch.setattr(tmux_stream, "HELD", 64 * 1024)
+    monkeypatch.setattr(tmux_stream, "QUEUE_LIMIT", 64 * 1024)
     go = tmp_path / "go"
     script = f"while [ ! -e {go} ]; do sleep 0.05; done; seq 1 200000; exec sleep 600"
     terminal = created(client, tmp_path, name="seq", command=["sh", "-c", script])
@@ -1141,9 +1141,9 @@ class FakeStream:
 
 def test_the_server_takes_no_events_while_too_much_is_not_acknowledged() -> None:
     async def scenario() -> list[bool]:
-        flow = streams.Flow(FakeStream())
+        flow = streams.FlowControl(FakeStream())
         flow.sent(streams.HIGH + 1)
-        waiting = asyncio.create_task(flow.room())
+        waiting = asyncio.create_task(flow.drain())
         await asyncio.sleep(0)
         blocked = not waiting.done()
         flow.acknowledged(streams.HIGH + 1 - streams.LOW - 1)  # above LOW still
@@ -1156,23 +1156,23 @@ def test_the_server_takes_no_events_while_too_much_is_not_acknowledged() -> None
     assert asyncio.run(scenario()) == [True, True]
 
 
-def test_a_screen_is_asked_for_once_the_client_caught_up_after_a_drop() -> None:
+def test_a_screen_is_asked_for_once_the_client_caught_up_after_output_discarded() -> None:
     stream = FakeStream()
-    flow = streams.Flow(stream)
+    flow = streams.FlowControl(stream)
     flow.sent(streams.HIGH)
-    flow.dropped()
+    flow.discarded()
     assert stream.repaints == 0
     flow.acknowledged(streams.HIGH - streams.LOW - 1)
     assert stream.repaints == 0
     flow.acknowledged(1)  # down to LOW: caught up
     assert stream.repaints == 1
     flow.acknowledged(streams.HIGH)  # more than sent: as all
-    assert (stream.repaints, flow.pending) == (1, 0)
-    flow.dropped()  # caught up already
+    assert (stream.repaints, flow.watermark) == (1, 0)
+    flow.discarded()  # caught up already
     assert stream.repaints == 2
 
 
-#: Steps of a flow, at the bounds of HIGH and LOW.
+#: Steps of flow control, at the bounds of HIGH and LOW.
 FLOW_STEPS = st.one_of(
     st.tuples(
         st.just("sent"),
@@ -1181,41 +1181,42 @@ FLOW_STEPS = st.one_of(
     st.tuples(
         st.just("ack"), st.sampled_from([0, 1, streams.LOW, streams.HIGH, 10 * streams.HIGH])
     ),
-    st.just(("dropped", 0)),
+    st.just(("discarded", 0)),
 )
 
 
 @given(st.lists(FLOW_STEPS, max_size=60))
-def test_a_flow_counts_what_is_pending_and_asks_a_screen_once_caught_up(
+def test_flow_control_counts_its_watermark_and_asks_a_screen_once_caught_up(
     steps: list[tuple[str, int]],
 ) -> None:
-    """As a model: room goes past HIGH and comes back at LOW; a drop asks one Screen, at LOW."""
+    """As a model: it stops draining past HIGH and drains again at LOW; output discarded asks one
+    Screen, at LOW."""
     stream = FakeStream()
-    flow = streams.Flow(stream)
-    pending, room, due, repaints = 0, True, False, 0
+    flow = streams.FlowControl(stream)
+    watermark, drained, due, repaints = 0, True, False, 0
     for step, count in steps:
         if step == "sent":
             flow.sent(count)
-            pending += count
-            room &= pending <= streams.HIGH
+            watermark += count
+            drained &= watermark <= streams.HIGH
         elif step == "ack":
             flow.acknowledged(count)
-            pending = max(0, pending - count)
-            room |= pending <= streams.LOW
+            watermark = max(0, watermark - count)
+            drained |= watermark <= streams.LOW
         else:
-            flow.dropped()
+            flow.discarded()
             due = True
-        if due and pending <= streams.LOW:
+        if due and watermark <= streams.LOW:
             due, repaints = False, repaints + 1
-        assert (flow.pending, stream.repaints) == (pending, repaints)
-        assert flow._room.is_set() == room  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        assert (flow.watermark, stream.repaints) == (watermark, repaints)
+        assert flow._drained.is_set() == drained  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
 
 
 class AckingSocket(FakeSocket):
     """A client that acknowledges each binary message as it arrives, while the Server still
     sends: as a slow connection gives the parts of a Screen one by one."""
 
-    def __init__(self, flow: streams.Flow) -> None:
+    def __init__(self, flow: streams.FlowControl) -> None:
         super().__init__()
         self.flow = flow
 
@@ -1243,21 +1244,21 @@ class EventsStream(FakeStream):
 
 def test_bytes_acknowledged_while_they_are_sent_count(monkeypatch: pytest.MonkeyPatch) -> None:
     """A Screen larger than HIGH, acknowledged part by part before its send returns, leaves
-    nothing pending: the output after it goes."""
+    a watermark of 0: the output after it goes."""
     monkeypatch.setattr(streams, "SCREEN_PART", streams.LOW)
     stream = EventsStream(
         Screen(data=b"s" * (streams.HIGH + 1), columns=80, rows=24, history=1),
         Output(data=b"o" * streams.HIGH),
         Output(data=b"after"),
     )
-    fake = AckingSocket(streams.Flow(stream))
+    fake = AckingSocket(streams.FlowControl(stream))
     sender = streams.Sender(cast("WebSocket", fake))
 
     async def scenario() -> None:
         await asyncio.wait_for(streams._send_events(sender, stream, fake.flow), 1)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
 
     asyncio.run(scenario())
-    assert (fake.sent[-1][1], fake.flow.pending) == (b"after", 0)
+    assert (fake.sent[-1][1], fake.flow.watermark) == (b"after", 0)
 
 
 def test_a_close_reason_is_cut_between_characters() -> None:
@@ -1292,17 +1293,17 @@ def test_a_message_of_the_client_that_is_wrong_is_passed_over(
     text: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     stream = FakeStream()
-    flow = streams.Flow(stream)
+    flow = streams.FlowControl(stream)
     flow.sent(10)
     with caplog.at_level(logging.INFO):
         assert streams._read(text) is None  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    assert (flow.pending, stream.given) == (10, [])
+    assert (flow.watermark, stream.given) == (10, [])
     assert caplog.messages[0].startswith("passed over a message")
 
 
 def test_a_message_of_the_client_acts_by_its_first_key_and_ignores_others() -> None:
     stream = FakeStream()
-    flow = streams.Flow(stream)
+    flow = streams.FlowControl(stream)
     flow.sent(10)
     for text in (
         '{"ack": 3, "resize": {"columns": 80, "rows": 24}, "extra": 1}',
@@ -1313,5 +1314,5 @@ def test_a_message_of_the_client_acts_by_its_first_key_and_ignores_others() -> N
         assert read is not None
         assert "close" not in read
         streams._take(read, stream, flow)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    assert flow.pending == 7
+    assert flow.watermark == 7
     assert stream.given == [("resize", 2, 1000), ("colours", "#D0d0d0", "#000000")]

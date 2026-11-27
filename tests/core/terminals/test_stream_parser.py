@@ -23,13 +23,13 @@ from hephaistos.core.terminals.keeper import (
     Session,
 )
 from hephaistos.core.terminals.tmux_stream import (
-    Backlog,
-    Notice,
+    Notification,
+    OutputBlock,
+    OutputQueue,
     PaneOutput,
     PaneState,
     Parser,
     Pending,
-    Reply,
     ending,
     layout_size,
     plain,
@@ -62,15 +62,15 @@ def test_extended_output_too() -> None:
     assert parsed == [PaneOutput(b"%3", b"x\n")]
 
 
-def test_replies_are_ours_only_and_in_order() -> None:
+def test_output_blocks_are_ours_only_and_in_order() -> None:
     parsed = Parser().feed(
         b"%begin 1700000000 10 0\n%end 1700000000 10 0\n"  # tmux's own, e.g. to the attach
         b"%begin 1700000000 11 1\none\ntwo\n%end 1700000000 11 1\n"
         b"%begin 1700000000 12 1\nno such pane\n%error 1700000000 12 1\n"
     )
     assert parsed == [
-        Reply(ok=True, lines=[b"one", b"two"]),
-        Reply(ok=False, lines=[b"no such pane"]),
+        OutputBlock(ok=True, lines=[b"one", b"two"]),
+        OutputBlock(ok=False, lines=[b"no such pane"]),
     ]
 
 
@@ -81,30 +81,30 @@ def test_a_block_ends_only_with_its_own_end() -> None:
         b"%end 1700000000 11 1\n"
     )
     assert parsed == [
-        Reply(ok=True, lines=[b"%end 1700000000 99 1", b"%error 1 11 1", b"%output %1 x"])
+        OutputBlock(ok=True, lines=[b"%end 1700000000 99 1", b"%error 1 11 1", b"%output %1 x"])
     ]
 
 
-def test_other_lines_are_notices() -> None:
+def test_other_lines_are_notifications() -> None:
     parsed = Parser().feed(b"%session-changed $1 a\n%exit\n")
-    assert parsed == [Notice(b"%session-changed $1 a"), Notice(b"%exit")]
+    assert parsed == [Notification(b"%session-changed $1 a"), Notification(b"%exit")]
 
 
-#: A line of a reply: any bytes but the newline.
+#: A line of an output block: any bytes but the newline.
 LINE = st.binary(max_size=40).filter(lambda line: b"\n" not in line)
 OUTPUT_STARTS = {"output": b"%%output %s ", "extended": b"%%extended-output %s 12 : "}
-NOTICES = [b"%window-add @1", b"%session-changed $1 x", b"%exit", b"%layout-change @1 x"]
-Parsed = Reply | PaneOutput | Notice
+NOTIFICATIONS = [b"%window-add @1", b"%session-changed $1 x", b"%exit", b"%layout-change @1 x"]
+Parsed = OutputBlock | PaneOutput | Notification
 
 
 @st.composite
 def control_mode_output(draw: st.DrawFn) -> tuple[bytes, list[Parsed]]:
-    """What control mode writes, of replies (ours and those of tmux), output and notices, with
-    what the parser gives of it."""
+    """What control mode writes, of output blocks (ours and those of tmux), output and
+    notifications, with what the parser gives of it."""
     lines: list[bytes] = []
     made: list[Parsed] = []
     for number in range(draw(st.integers(0, 12))):
-        kind = draw(st.sampled_from(["ours", "of tmux", "output", "extended", "notice"]))
+        kind = draw(st.sampled_from(["ours", "of tmux", "output", "extended", "notification"]))
         if kind in ("ours", "of tmux"):
             stamp = b"1795653521 %d" % number
             flag = b" 1" if kind == "ours" else b" 0"
@@ -118,16 +118,16 @@ def control_mode_output(draw: st.DrawFn) -> tuple[bytes, list[Parsed]]:
             end = b"%end " if draw(st.booleans()) else b"%error "
             lines += [b"%begin " + stamp + flag, *body, end + stamp + flag]
             if kind == "ours":
-                made.append(Reply(ok=end == b"%end ", lines=body))
+                made.append(OutputBlock(ok=end == b"%end ", lines=body))
         elif kind in ("output", "extended"):
             raw = draw(st.binary(max_size=60))
             pane = b"%%%d" % draw(st.integers(0, 9))
             lines.append(OUTPUT_STARTS[kind] % pane + escaped(raw))
             made.append(PaneOutput(pane, raw))
         else:
-            notice = draw(st.sampled_from(NOTICES))
-            lines.append(notice)
-            made.append(Notice(notice))
+            notification = draw(st.sampled_from(NOTIFICATIONS))
+            lines.append(notification)
+            made.append(Notification(notification))
     return b"".join(line + b"\n" for line in lines), made
 
 
@@ -281,9 +281,9 @@ def known(pane: bytes) -> PaneState:
 def test_a_layout_change_resizes_once() -> None:
     state = known(b"%0")
     line = b"%layout-change @0 a87d,100x30,0,0,0 a87d,100x30,0,0,0 *"
-    assert state.notice(line) == [Resized(100, 30)]
-    assert state.notice(line) == []
-    assert state.notice(b"%layout-change @1 a87d,90x30,0,0,7 x *") == []  # another window
+    assert state.notification(line) == [Resized(100, 30)]
+    assert state.notification(line) == []
+    assert state.notification(b"%layout-change @1 a87d,90x30,0,0,7 x *") == []  # another window
     assert not state.gone
 
 
@@ -291,9 +291,9 @@ def test_a_layout_without_the_pane_says_it_is_gone() -> None:
     state = known(b"%0")
     layout = b"1d2c,80x24,0,0{40x24,0,0,0,39x24,41,0,1}"
     split = b"%layout-change @0 " + layout + b" " + layout + b" *"
-    assert state.notice(split) == [Resized(40, 24)]
+    assert state.notification(split) == [Resized(40, 24)]
     assert not state.gone
-    assert state.notice(b"%layout-change @0 a87d,80x24,0,0,1 a87d,80x24,0,0,1 *") == []
+    assert state.notification(b"%layout-change @0 a87d,80x24,0,0,1 a87d,80x24,0,0,1 *") == []
     assert state.gone
 
 
@@ -302,13 +302,13 @@ def test_a_zoomed_pane_takes_the_size_shown_and_another_zoomed_hides_it() -> Non
     state.size = (40, 24)  # split beside another
     layout = b"1d2c,80x24,0,0{40x24,0,0,0,39x24,41,0,1}"
     zoomed = b"%layout-change @0 " + layout + b" a87d,80x24,0,0,0 *Z"
-    assert state.notice(zoomed) == [Resized(80, 24)]
+    assert state.notification(zoomed) == [Resized(80, 24)]
     other = b"%layout-change @0 " + layout + b" b87d,80x24,0,0,1 *Z"
-    assert state.notice(other) == []
+    assert state.notification(other) == []
     assert not state.gone
 
 
-def test_output_of_other_panes_and_during_a_capture_is_dropped() -> None:
+def test_output_of_other_panes_and_during_a_capture_is_discarded() -> None:
     state = known(b"%0")
     assert state.output(PaneOutput(b"%0", b"a")) == [Output(b"a")]
     assert state.output(PaneOutput(b"%1", b"b")) == []
@@ -319,16 +319,16 @@ def test_output_of_other_panes_and_during_a_capture_is_dropped() -> None:
 def test_the_end_of_the_pane_once() -> None:
     state = known(b"%0")
     changed = b"%subscription-changed hephaistos-ended $0 @0 0 - : 1:1:3::"
-    assert state.notice(changed) == [Ended(Ending(status=3, signal=None, at=None))]
-    assert state.notice(changed) == []
+    assert state.notification(changed) == [Ended(Ending(status=3, signal=None, at=None))]
+    assert state.notification(changed) == []
 
 
 def test_unknown_notifications_are_logged_once(caplog: pytest.LogCaptureFixture) -> None:
     state = known(b"%0")
     with caplog.at_level(logging.INFO, logger=tmux_stream.__name__):
-        state.notice(b"%brand-new-for-this-test 1")
-        state.notice(b"%brand-new-for-this-test 2")
-        state.notice(b"%session-changed $1 t")
+        state.notification(b"%brand-new-for-this-test 1")
+        state.notification(b"%brand-new-for-this-test 2")
+        state.notification(b"%session-changed $1 t")
     assert [r.getMessage() for r in caplog.records] == [
         "tmux sent a notification we pass over: b'%brand-new-for-this-test 1'"
     ]
@@ -349,15 +349,15 @@ def test_colours_must_be_rgb() -> None:
         stream_on().colours("red", "#000000")
 
 
-def test_replies_go_to_their_line_also_after_a_failure() -> None:
-    """tmux answers no command of a line after one that failed, and a line it cannot parse once:
-    the next line still gets its own replies."""
+def test_output_blocks_go_to_their_command_list_also_after_a_failure() -> None:
+    """tmux answers no command of a list after one that failed, and a list it cannot parse once:
+    the next list still gets its own blocks."""
     pending = Pending()
     got: list[tuple[str, list[bool]]] = []
 
     def done(name: str):  # noqa: ANN202
-        def handler(replies: list[Reply]) -> list[Event]:
-            got.append((name, [reply.ok for reply in replies]))
+        def handler(blocks: list[OutputBlock]) -> list[Event]:
+            got.append((name, [block.ok for block in blocks]))
             return [Screen(name.encode(), 1, 1, history=0)]
 
         return handler
@@ -365,8 +365,8 @@ def test_replies_go_to_their_line_also_after_a_failure() -> None:
     pending.expect(3, done("failing at the second"))
     pending.expect(4, done("not parsed"))
     pending.expect(2, done("fine"))
-    ok, failed = Reply(ok=True, lines=[]), Reply(ok=False, lines=[b"no such pane"])
-    events = [pending.answer(reply) for reply in (ok, failed, failed, ok, ok)]
+    ok, failed = OutputBlock(ok=True, lines=[]), OutputBlock(ok=False, lines=[b"no such pane"])
+    events = [pending.answer(block) for block in (ok, failed, failed, ok, ok)]
     assert got == [
         ("failing at the second", [True, False]),
         ("not parsed", [False]),
@@ -397,21 +397,21 @@ def test_a_session_key_that_is_none_cannot_be_streamed() -> None:
         asyncio.run(enter())
 
 
-async def until_end(backlog: Backlog) -> list[Event]:
-    """What a reader takes from `backlog`, up to its end."""
+async def until_end(queue: OutputQueue) -> list[Event]:
+    """What a reader takes from `queue`, up to its end."""
     found: list[Event] = []
-    while (event := await backlog.take()) is not None:
+    while (event := await queue.take()) is not None:
         found.append(event)
     return found
 
 
-def taken(backlog: Backlog) -> list[Event]:
-    """What a reader takes from an ended `backlog`."""
-    return asyncio.run(until_end(backlog))
+def taken(queue: OutputQueue) -> list[Event]:
+    """What a reader takes from an ended `queue`."""
+    return asyncio.run(until_end(queue))
 
 
-def test_a_backlog_holds_events_in_order() -> None:
-    backlog = Backlog(10)
+def test_an_output_queue_holds_events_in_order() -> None:
+    queue = OutputQueue(10)
     events: list[Event] = [
         Screen(b"s", 80, 24, history=0),
         Output(b"12345"),
@@ -419,32 +419,32 @@ def test_a_backlog_holds_events_in_order() -> None:
         Output(b"678"),
     ]
     for event in events:
-        backlog.put(event)
-    backlog.end()
-    assert taken(backlog) == events
+        queue.put(event)
+    queue.end()
+    assert taken(queue) == events
 
 
-def test_past_its_limit_a_backlog_drops_output_until_resumed() -> None:
-    backlog = Backlog(10)
+def test_past_its_limit_an_output_queue_discards_output_until_resumed() -> None:
+    queue = OutputQueue(10)
     for event in (
         Screen(b"s", 80, 24, history=0),
         Output(b"123456"),
         Resized(90, 30),
         Output(b"78901"),
     ):
-        backlog.put(event)  # the last is past the limit
+        queue.put(event)  # the last is past the limit
     ended = Ended(Ending(status=0, signal=None, at=None))
-    for event in (Output(b"dropped"), Resized(100, 40), ended):
-        backlog.put(event)
-    backlog.resume()
-    backlog.put(Screen(b"again", 100, 40, history=0))
-    backlog.put(Output(b"after"))
-    backlog.end()
-    assert taken(backlog) == [Screen(b"again", 100, 40, history=0), ended, Output(b"after")]
+    for event in (Output(b"discarded"), Resized(100, 40), ended):
+        queue.put(event)
+    queue.resume()
+    queue.put(Screen(b"again", 100, 40, history=0))
+    queue.put(Output(b"after"))
+    queue.end()
+    assert taken(queue) == [Screen(b"again", 100, 40, history=0), ended, Output(b"after")]
 
 
-def test_a_screen_replaces_all_a_backlog_holds_but_an_end() -> None:
-    backlog = Backlog(10)
+def test_a_screen_replaces_all_an_output_queue_holds_but_an_end() -> None:
+    queue = OutputQueue(10)
     ended = Ended(Ending(status=0, signal=None, at=None))
     for event in (
         Screen(b"s", 80, 24, history=0),
@@ -453,25 +453,25 @@ def test_a_screen_replaces_all_a_backlog_holds_but_an_end() -> None:
         Dropped(),
         ended,
     ):
-        backlog.put(event)
-    backlog.put(Screen(b"again", 90, 30, history=0))
-    backlog.end()
-    assert taken(backlog) == [Screen(b"again", 90, 30, history=0), ended]
+        queue.put(event)
+    queue.put(Screen(b"again", 90, 30, history=0))
+    queue.end()
+    assert taken(queue) == [Screen(b"again", 90, 30, history=0), ended]
 
 
-def test_a_backlog_holds_at_least_twice_the_last_screen() -> None:
+def test_an_output_queue_holds_at_least_twice_the_last_screen() -> None:
     async def scenario() -> list[list[Event | None]]:
-        backlog, taken = Backlog(10), list[list[Event | None]]()
-        backlog.put(Screen(b"s" * 20, 80, 24, history=0))
-        backlog.put(Output(b"x" * 40))  # fits: twice the Screen
-        taken.append([await backlog.take(), await backlog.take()])
-        backlog.put(Output(b"x" * 41))  # past it
-        taken.append([await backlog.take()])
-        backlog.resume()
-        backlog.put(Screen(b"s", 80, 24, history=0))  # smaller: the least again
-        backlog.put(Output(b"z" * 11))
-        backlog.end()
-        taken.append([*await until_end(backlog)])
+        queue, taken = OutputQueue(10), list[list[Event | None]]()
+        queue.put(Screen(b"s" * 20, 80, 24, history=0))
+        queue.put(Output(b"x" * 40))  # fits: twice the Screen
+        taken.append([await queue.take(), await queue.take()])
+        queue.put(Output(b"x" * 41))  # past it
+        taken.append([await queue.take()])
+        queue.resume()
+        queue.put(Screen(b"s", 80, 24, history=0))  # smaller: the least again
+        queue.put(Output(b"z" * 11))
+        queue.end()
+        taken.append([*await until_end(queue)])
         return taken
 
     assert asyncio.run(scenario()) == [
@@ -481,41 +481,41 @@ def test_a_backlog_holds_at_least_twice_the_last_screen() -> None:
     ]
 
 
-def test_output_taken_frees_room_in_a_backlog() -> None:
+def test_output_taken_frees_room_in_an_output_queue() -> None:
     async def scenario() -> list[Event]:
-        backlog = Backlog(10)
-        backlog.put(Output(b"123456"))
-        first = await backlog.take()
-        backlog.put(Output(b"789012"))  # fits once the first is taken
-        backlog.end()
-        return [first, *await until_end(backlog)] if first else []
+        queue = OutputQueue(10)
+        queue.put(Output(b"123456"))
+        first = await queue.take()
+        queue.put(Output(b"789012"))  # fits once the first is taken
+        queue.end()
+        return [first, *await until_end(queue)] if first else []
 
     assert asyncio.run(scenario()) == [Output(b"123456"), Output(b"789012")]
 
 
 def test_a_reader_waits_for_the_next_event() -> None:
     async def scenario() -> Event | None:
-        backlog = Backlog(10)
-        waiting = asyncio.create_task(backlog.take())
+        queue = OutputQueue(10)
+        waiting = asyncio.create_task(queue.take())
         await asyncio.sleep(0.01)
         assert not waiting.done()
-        backlog.put(Output(b"x"))
+        queue.put(Output(b"x"))
         return await waiting
 
     assert asyncio.run(scenario()) == Output(b"x")
 
 
-def test_a_backlog_ended_dropping_gives_nothing_more() -> None:
-    backlog = Backlog(10)
-    backlog.put(Output(b"1"))
-    backlog.end(dropping=True)
-    backlog.put(Output(b"2"))
-    assert taken(backlog) == []
+def test_an_output_queue_ended_discarding_gives_nothing_more() -> None:
+    queue = OutputQueue(10)
+    queue.put(Output(b"1"))
+    queue.end(discarding=True)
+    queue.put(Output(b"2"))
+    assert taken(queue) == []
 
 
 ENDED = Ended(Ending(status=0, signal=None, at=datetime(2026, 1, 1, tzinfo=UTC)))
-#: What a backlog is asked to do: put an event, resume, end (dropping or not), or give one.
-BACKLOG_STEPS = st.one_of(
+#: What an output queue is asked to do: put an event, resume, end (discarding or not), or give one.
+QUEUE_STEPS = st.one_of(
     st.integers(0, 2 * 1024 * 1024).map(lambda size: ("put", Output(b"o" * size))),
     st.integers(0, 1024 * 1024).map(lambda size: ("put", Screen(b"s" * size, 80, 24, history=0))),
     st.just(("put", Resized(80, 24))),
@@ -527,42 +527,42 @@ BACKLOG_STEPS = st.one_of(
 )
 
 
-def held(backlog: Backlog) -> list[Event]:
-    """The events `backlog` holds, not taken."""
-    return list(backlog._events)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+def held(queue: OutputQueue) -> list[Event]:
+    """The events `queue` holds, not taken."""
+    return list(queue._events)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
 
 
-@given(st.lists(BACKLOG_STEPS, max_size=40), st.sampled_from([0, 1, 1 << 20]))
-def test_a_backlog_keeps_its_limit_and_its_end_whatever_it_is_asked(
+@given(st.lists(QUEUE_STEPS, max_size=40), st.sampled_from([0, 1, 1 << 20]))
+def test_an_output_queue_keeps_its_limit_and_its_end_whatever_it_is_asked(
     steps: list[tuple[str, Event | bool | None]], least: int
 ) -> None:
     """It counts the output it holds, within its limit; holds at most one Dropped, and a Screen
-    only first; and loses no Ended put until taken or ended dropping."""
+    only first; and loses no Ended put until taken or ended discarding."""
 
     async def scenario() -> None:
-        backlog = Backlog(least)
+        queue = OutputQueue(least)
         ended = ending_held = False
         for step, argument in steps:
             if step == "put":
                 assert isinstance(argument, Event)
-                backlog.put(argument)
+                queue.put(argument)
                 ending_held |= isinstance(argument, Ended) and not ended
             elif step == "resume":
-                backlog.resume()
+                queue.resume()
             elif step == "end":
-                backlog.end(dropping=bool(argument))
+                queue.end(discarding=bool(argument))
                 ending_held &= not argument
                 ended = True
-            elif held(backlog) or ended:  # else take would wait
-                ending_held &= not isinstance(await backlog.take(), Ended)
-            events = held(backlog)
+            elif held(queue) or ended:  # else take would wait
+                ending_held &= not isinstance(await queue.take(), Ended)
+            events = held(queue)
             output = sum(len(event.data) for event in events if isinstance(event, Output))
-            assert backlog._bytes == output <= backlog.limit  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            assert queue._bytes == output <= queue.limit  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
             assert sum(isinstance(event, Dropped) for event in events) <= 1
             assert not ending_held or any(isinstance(event, Ended) for event in events)
             assert [i for i, event in enumerate(events) if isinstance(event, Screen)] in ([], [0])
-        backlog.end()
-        left = held(backlog)
-        assert await until_end(backlog) == left  # then None, as ended
+        queue.end()
+        left = held(queue)
+        assert await until_end(queue) == left  # then None, as ended
 
     asyncio.run(scenario())

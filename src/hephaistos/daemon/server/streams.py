@@ -4,7 +4,7 @@ Between its terminal emulator and the Keeper.
 The client sends the token and its size first, as a live connection sends the token; then keys
 as binary messages, and sizes, acknowledgements, colours and a close as JSON. The Server sends
 output as binary messages; a Screen as JSON with its size, history limit and length, then its
-bytes in binary messages of at most `SCREEN_PART`; and new sizes, output dropped, the end of the
+bytes in binary messages of at most `SCREEN_PART`; and new sizes, output discarded, the end of the
 program, why nothing shows, and what became of a close, as JSON; and, while it sends nothing
 else, a heartbeat, as a live connection does, so that the client finds a connection that stalls.
 
@@ -16,7 +16,7 @@ client gave last.
 
 Flow control, as the guide of xterm.js has it: the Server takes events from the stream only
 while the client has acknowledged enough of the bytes sent. Meanwhile the stream holds what
-comes, then drops it and says so; once the client has caught up, the Server asks for a Screen.
+comes, then discards it and says so; once the client has caught up, the Server asks for a Screen.
 """
 
 import asyncio
@@ -519,7 +519,7 @@ class Streams:
             try:
                 async with stream:
                     shown = True
-                    flow = Flow(stream)
+                    flow = FlowControl(stream)
                     await inbox.start(stream, flow)
                     await _send_events(sender, stream, flow)
             except NoSuchSessionError:
@@ -603,50 +603,56 @@ def _why(paths: Paths, terminal_id: uuid.UUID) -> Gone | None:
     return None
 
 
-class Flow:
-    """The bytes sent to a client and not acknowledged yet, and a Screen due once it caught up."""
+class FlowControl:
+    """The bytes sent to a client and not acknowledged yet, and a Screen due once it caught up.
+
+    The bytes are the `watermark` of the guide of xterm.js, between `HIGH` and `LOW`.
+    """
 
     def __init__(self, stream: Stream) -> None:
         """Nothing sent yet to the client of `stream`."""
         self._stream = stream
-        self.pending = 0
+        self.watermark = 0
         self._repaint = False
-        self._room = asyncio.Event()
-        self._room.set()
+        self._drained = asyncio.Event()
+        self._drained.set()
 
     def sent(self, count: int) -> None:
         """So many more bytes were sent."""
-        self.pending += count
-        if self.pending > HIGH:
-            self._room.clear()
+        self.watermark += count
+        if self.watermark > HIGH:
+            self._drained.clear()
 
     def acknowledged(self, count: int) -> None:
         """The client showed so many more bytes; more than sent count as all."""
-        self.pending = max(0, self.pending - count)
-        if self.pending <= LOW:
-            self._room.set()
+        self.watermark = max(0, self.watermark - count)
+        if self.watermark <= LOW:
+            self._drained.set()
         self._caught_up()
 
-    def dropped(self) -> None:
-        """The stream dropped output: a Screen is due once the client caught up."""
+    def discarded(self) -> None:
+        """The stream discarded output: a Screen is due once the client caught up."""
         self._repaint = True
         self._caught_up()
 
     def _caught_up(self) -> None:
-        if self._repaint and self.pending <= LOW:
+        if self._repaint and self.watermark <= LOW:
             self._repaint = False
             self._stream.repaint()
 
-    async def room(self) -> None:
-        """Returns once the client has acknowledged enough."""
-        await self._room.wait()
+    async def drain(self) -> None:
+        """Returns once the client has acknowledged enough.
+
+        That is, while the watermark is not past `HIGH`, or once it has fallen to `LOW` since.
+        """
+        await self._drained.wait()
 
 
-async def _send_events(sender: Sender, stream: Stream, flow: Flow) -> None:
+async def _send_events(sender: Sender, stream: Stream, flow: FlowControl) -> None:
     """Sends the events of the stream, while the client acknowledges them, until they end."""
     events = stream.events()
     while True:
-        await flow.room()
+        await flow.drain()
         event: Event | None = await anext(events, None)
         if event is None:
             return
@@ -662,7 +668,7 @@ async def _send_events(sender: Sender, stream: Stream, flow: Flow) -> None:
                 await sender.text(StreamResizedJson(resized=SizeJson(columns=columns, rows=rows)))
             case Dropped():
                 await sender.text(StreamDroppedJson(dropped=True))
-                flow.dropped()
+                flow.discarded()
             case Ended(ending=ending):
                 at = iso_text(ending.at)
                 ended = EndingJson(status=ending.status, signal=ending.signal, at=at)
@@ -678,7 +684,7 @@ class Inbox:
     def __init__(self) -> None:
         """Nothing held, and no stream yet."""
         self._held: list[Item] = []
-        self._to: tuple[Stream, Flow] | None = None
+        self._to: tuple[Stream, FlowControl] | None = None
         self._started = asyncio.Event()
 
     async def put(self, message: Item) -> None:
@@ -693,7 +699,7 @@ class Inbox:
         if len(self._held) >= EARLY:
             await self._started.wait()
 
-    async def start(self, stream: Stream, flow: Flow) -> None:
+    async def start(self, stream: Stream, flow: FlowControl) -> None:
         """The stream started: passes it what was held, in order; then `put` passes each."""
         self._to = (stream, flow)
         while self._held:
@@ -724,7 +730,7 @@ async def _receive(websocket: WebSocket, inbox: Inbox, given: Given) -> CloseJso
             await inbox.put(read)
 
 
-async def _pass(message: Item, stream: Stream, flow: Flow) -> None:
+async def _pass(message: Item, stream: Stream, flow: FlowControl) -> None:
     """Acts on a message of the client: keys, or JSON."""
     if isinstance(message, bytes):
         await stream.keys(message)  # waits while tmux is behind, so the client does too
@@ -745,7 +751,7 @@ def _read(text: str) -> Received | None:
         return None
 
 
-def _take(message: Taken, stream: Stream, flow: Flow) -> None:
+def _take(message: Taken, stream: Stream, flow: FlowControl) -> None:
     """Acts on a JSON message of the client."""
     if "ack" in message:
         flow.acknowledged(message["ack"])

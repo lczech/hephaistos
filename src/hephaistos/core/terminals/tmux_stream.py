@@ -37,15 +37,16 @@ from hephaistos.core.utils import logs
 
 log = logging.getLogger(__name__)
 
-#: Bytes of output held at least for a reader that lags; past them, the stream drops them
+#: Bytes of output queued at least for a reader that lags; past them, the stream discards them
 #: (`Dropped`). It reads tmux at once whatever the reader does, so tmux never holds output for it:
-#: tmux would hold it without bound beside another client, and its `pause-after` drops output,
+#: tmux would hold it without bound beside another client, and its `pause-after` discards output,
 #: depending on timing, also for a client alone, and with tmux 3.8 at times without saying so
 #: (`%pause`).
-HELD = 1 << 20
-#: Screens of output held at least, by the size of the last: dropping output must save more than
-#: the Screen that shows all again costs, or a reader that always lags gets one after the other.
-SCREENS_HELD = 2
+QUEUE_LIMIT = 1 << 20
+#: Screens of output queued at least, by the size of the last: discarding output must save more
+#: than the Screen that shows all again costs, or a reader that always lags gets one after the
+#: other.
+QUEUE_SCREENS = 2
 #: Bytes in one `send-keys -H`: a command takes about 8000 at most, and sends nothing past that
 #: while saying it did; its time grows faster than its length.
 KEYS_PER_COMMAND = 256
@@ -80,7 +81,7 @@ ENDED_OPTION = "@hephaistos_ended"
 CTRL_D = b"\x04"
 #: Whether a pane is dead, its program ended: the condition of that binding.
 DEAD = "#{pane_dead}"
-#: Lines of a reply of tmux that a log record quotes at most.
+#: Lines of an output block of tmux that a log record quotes at most.
 QUOTED_LINES = 3
 
 #: Modes a program may have set earlier, which a fresh terminal does not know: the format of
@@ -194,8 +195,8 @@ def unescape(data: bytes) -> bytes:
 
 
 @dataclasses.dataclass(frozen=True)
-class Reply:
-    """The answer of tmux to one of our commands, in order."""
+class OutputBlock:
+    """The answer of tmux to one of our commands, from `%begin` to `%end` or `%error`, in order."""
 
     ok: bool
     lines: list[bytes]
@@ -210,19 +211,19 @@ class PaneOutput:
 
 
 @dataclasses.dataclass(frozen=True)
-class Notice:
-    """Any other line, e.g. `%layout-change …` or `%exit`."""
+class Notification:
+    """Any other line: a notification, e.g. `%layout-change …` or `%exit`."""
 
     line: bytes
 
 
 class Parser:
-    """Splits what a control client reads into replies, output of panes and notifications.
+    """Splits what a control client reads into output blocks, output of panes and notifications.
 
-    A block of reply ends only with the `%end` or `%error` of the time and number of its
+    An output block ends only with the `%end` or `%error` of the time and number of its
     `%begin`: a program can print a line like those, which a capture of its screen then holds.
-    Within a block every line is reply, as tmux runs our commands without reading panes between.
-    The replies tmux gives itself, e.g. to the attach, are dropped.
+    Within a block every line is its own, as tmux runs our commands without reading panes between.
+    The blocks tmux gives itself, e.g. to the attach, are discarded.
     """
 
     def __init__(self) -> None:
@@ -232,17 +233,17 @@ class Parser:
         self._stamp = b""  # the time and number of the block
         self._ours = False
 
-    def feed(self, data: bytes) -> list[Reply | PaneOutput | Notice]:
+    def feed(self, data: bytes) -> list[OutputBlock | PaneOutput | Notification]:
         """What `data` completes, in order."""
         lines = (self._rest + data).split(b"\n")
         self._rest = lines.pop()
-        found: list[Reply | PaneOutput | Notice] = []
+        found: list[OutputBlock | PaneOutput | Notification] = []
         for line in lines:
             if self._block is not None:
                 ending = line.startswith((b"%end ", b"%error "))
                 if ending and b" ".join(line.split(b" ")[1:3]) == self._stamp:
                     if self._ours:
-                        found.append(Reply(line.startswith(b"%end "), self._block))
+                        found.append(OutputBlock(line.startswith(b"%end "), self._block))
                     self._block = None
                 else:
                     self._block.append(line)
@@ -257,7 +258,7 @@ class Parser:
                 self._block, self._stamp = [], b" ".join(fields[1:3])
                 self._ours = fields[3:4] == [b"1"]  # 0 for those of tmux itself
             else:
-                found.append(Notice(line))
+                found.append(Notification(line))
         return found
 
 
@@ -470,32 +471,31 @@ def wrapped(
 
 @dataclasses.dataclass(frozen=True)
 class Capture:
-    """The replies of a capture, from which `screen_of` makes a Screen.
+    """The output blocks of a capture, from which `screen_of` makes a Screen.
 
     The state of a pane (`_STATE`), the rows of its history and screen, as they are (`-e -N`)
-    and joined where they wrapped (`-J`), the main screen saved under the alternate one, the
-    input tmux holds of a sequence not yet complete, and the title a program set (`TITLE`).
+    and joined where they wrapped (`-J`), the normal screen under the alternate one, the
+    incomplete escape sequence tmux holds (`-P`), and the title a program set (`TITLE`).
     """
 
     state: dict[str, str]
     rows: list[bytes]
     joined: list[bytes]
-    saved: list[bytes]
-    pending: bytes
-    saved_joined: list[bytes] = dataclasses.field(default_factory=list[bytes])  # -J of `saved`
+    normal: list[bytes]
+    incomplete: bytes
+    normal_joined: list[bytes] = dataclasses.field(default_factory=list[bytes])  # -J of `normal`
     padded: bool = False  # joined lines padded with spaces, as before tmux 3.3
     title: str = ""
 
 
 def screen_of(capture: Capture) -> Screen:
-    """The Screen from the replies of a capture, for a fresh terminal of the size of the pane.
+    """The Screen from the blocks of a capture, for a fresh terminal of the size of the pane.
 
     The title, empty if none was set, as a terminal keeps the one it had; the rows of the history
     and the screen, each with the spaces at its end, which carry their background; those that
     wrapped written to the end, so the terminal wraps them as tmux did, and again at another
-    width; under the alternate screen, after the history, the main screen
-    tmux saved; then the scroll region, the cursor and its shape, the modes, and the start of a
-    sequence the program has not finished.
+    width; under the alternate screen, after the history, the normal screen; then the scroll
+    region, the cursor and its shape, the modes, and the incomplete escape sequence.
     """
     state, rows = capture.state, capture.rows
     columns, height = int(state["pane_width"]), int(state["pane_height"])
@@ -509,12 +509,12 @@ def screen_of(capture: Capture) -> Screen:
         data += _lines(written[:history], wraps[:history]) + (b"\r\n" if history else b"")
         saved_y, saved_x = int(state["alternate_saved_y"]), int(state["alternate_saved_x"])
         waiting = saved_y if saved_x >= columns else None
-        saved, saved_wraps = _rows_wrapped(
-            capture.saved, capture.saved_joined, columns, waiting, padded=capture.padded
+        normal, normal_wraps = _rows_wrapped(
+            capture.normal, capture.normal_joined, columns, waiting, padded=capture.padded
         )
-        data += _lines(saved, saved_wraps)
-        if saved_x >= columns and saved_y < len(saved):  # waiting to wrap, as the cursor below
-            data += b"\x1b[%d;1H" % (saved_y + 1) + saved[saved_y]
+        data += _lines(normal, normal_wraps)
+        if saved_x >= columns and saved_y < len(normal):  # waiting to wrap, as the cursor below
+            data += b"\x1b[%d;1H" % (saved_y + 1) + normal[saved_y]
         elif saved_y < height:
             data += b"\x1b[%d;%dH" % (saved_y + 1, saved_x + 1)
         # Which saves the cursor; none was, after `?1047h` or `?47h`, which save none.
@@ -524,7 +524,7 @@ def screen_of(capture: Capture) -> Screen:
         data += _lines(written, wraps)
     data += _modes(state, written[history:], columns, height)
     data += b"\x0f\x1b)B"  # G0 again, and G1 as a fresh terminal has it
-    return Screen(bytes(data + capture.pending), columns, height, int(state["history_limit"]))
+    return Screen(bytes(data + capture.incomplete), columns, height, int(state["history_limit"]))
 
 
 def _rows_wrapped(
@@ -608,7 +608,7 @@ class PaneState:
     """What the events of one pane are told from, as the stream gets to know it."""
 
     def __init__(self) -> None:
-        """The state before the first Screen: no pane known, so all its output is dropped."""
+        """The state before the first Screen: no pane known, so all its output is discarded."""
         self.pane = b""  # e.g. b"%3"
         self.window = b""  # e.g. b"@2"
         self.size: tuple[int, int] | None = None  # columns and rows
@@ -622,7 +622,7 @@ class PaneState:
             return []
         return [Output(item.data)]
 
-    def notice(self, line: bytes) -> list[Event]:
+    def notification(self, line: bytes) -> list[Event]:
         """The events a notification gives; any unknown is logged, once."""
         kind = line.split(b" ", 1)[0]
         if kind == b"%layout-change":
@@ -663,24 +663,24 @@ class PaneState:
 
 
 @dataclasses.dataclass
-class _Line:
-    """A line of commands written, and the replies to it so far.
+class _CommandList:
+    """A command list written, on one line, and the output blocks that answer it so far.
 
-    tmux answers each command in a block of its own until one fails, and none after it; a line
+    tmux answers each command in a block of its own until one fails, and none after it; a list
     it cannot parse gets one block.
     """
 
     count: int
-    done: Callable[[list[Reply]], list[Event]]
-    replies: list[Reply] = dataclasses.field(default_factory=list[Reply])
+    done: Callable[[list[OutputBlock]], list[Event]]
+    blocks: list[OutputBlock] = dataclasses.field(default_factory=list[OutputBlock])
 
 
-class Backlog:
+class OutputQueue:
     """The events a reader has not taken, with at most `limit` bytes of output.
 
-    Past the limit, it drops the output and sizes it holds, and any that come until `resume`,
+    Past the limit, it discards the output and sizes it holds, and any that come until `resume`,
     and gives `Dropped` instead: a Screen then gives all again. A Screen replaces all it holds
-    but an end, as it shows all. The limit is `least`, or `SCREENS_HELD` times the size of the
+    but an end, as it shows all. The limit is `least`, or `QUEUE_SCREENS` times the size of the
     last Screen, if more.
     """
 
@@ -688,27 +688,27 @@ class Backlog:
         """Empty."""
         self.least = least
         self.limit = least
-        self.dropping = False
+        self.discarding = False
         self._events: collections.deque[Event] = collections.deque()
         self._bytes = 0  # of the output held
         self._ended = False
         self._ready = asyncio.Event()
 
     def put(self, event: Event) -> None:
-        """Holds `event` for the reader, or drops it; see the class docstring."""
-        if self._ended or (self.dropping and isinstance(event, Output | Resized)):
+        """Queues `event` for the reader, or discards it; see the class docstring."""
+        if self._ended or (self.discarding and isinstance(event, Output | Resized)):
             return
         if isinstance(event, Output):
             if self._bytes + len(event.data) > self.limit:
                 kept = [e for e in self._events if isinstance(e, Screen | Ended)]
                 self._events = collections.deque([*kept, Dropped()])
                 self._bytes = 0
-                self.dropping = True
+                self.discarding = True
                 self._ready.set()
                 return
             self._bytes += len(event.data)
         elif isinstance(event, Screen):
-            self.limit = max(self.least, SCREENS_HELD * len(event.data))
+            self.limit = max(self.least, QUEUE_SCREENS * len(event.data))
             ended = [e for e in self._events if isinstance(e, Ended)]
             self._events = collections.deque([event, *ended])
             self._bytes = 0
@@ -718,12 +718,12 @@ class Backlog:
         self._ready.set()
 
     def resume(self) -> None:
-        """Holds output again, e.g. once a Screen is asked for."""
-        self.dropping = False
+        """Queues output again, e.g. once a Screen is asked for."""
+        self.discarding = False
 
-    def end(self, *, dropping: bool = False) -> None:
-        """No more events come; with `dropping`, those held go too."""
-        if dropping:
+    def end(self, *, discarding: bool = False) -> None:
+        """No more events come; with `discarding`, those held go too."""
+        if discarding:
             self._events.clear()
             self._bytes = 0
         self._ended = True
@@ -743,27 +743,27 @@ class Backlog:
 
 
 class Pending:
-    """The lines of commands written and not yet answered, in order."""
+    """The command lists written and not yet answered, in order."""
 
     def __init__(self) -> None:
         """None written yet."""
-        self._lines: list[_Line] = []
+        self._lists: list[_CommandList] = []
 
-    def expect(self, count: int, done: Callable[[list[Reply]], list[Event]]) -> None:
-        """A line of `count` commands was written: `done` gets their replies, fewer on a failure."""
-        self._lines.append(_Line(count, done))
+    def expect(self, count: int, done: Callable[[list[OutputBlock]], list[Event]]) -> None:
+        """A list of `count` commands was written: `done` gets their blocks, fewer on a failure."""
+        self._lists.append(_CommandList(count, done))
 
-    def answer(self, reply: Reply) -> list[Event]:
-        """The events of a reply: those of `done` once its line has all it gets."""
-        if not self._lines:
-            log.warning("tmux answered a command we did not send: %r", reply.lines[:QUOTED_LINES])
+    def answer(self, block: OutputBlock) -> list[Event]:
+        """The events of a block: those of `done` once its list has all it gets."""
+        if not self._lists:
+            log.warning("tmux answered a command we did not send: %r", block.lines[:QUOTED_LINES])
             return []
-        line = self._lines[0]
-        line.replies.append(reply)
-        if len(line.replies) < line.count and reply.ok:
+        commands = self._lists[0]
+        commands.blocks.append(block)
+        if len(commands.blocks) < commands.count and block.ok:
             return []
-        self._lines.pop(0)
-        return line.done(line.replies)
+        self._lists.pop(0)
+        return commands.done(commands.blocks)
 
 
 def first_timeout(history: int) -> float:
@@ -791,7 +791,7 @@ class TmuxStream:
         self._target = f"'{session.key}'"
         self._parser = Parser()
         self._pending = Pending()
-        self.backlog = Backlog(HELD)
+        self.queue = OutputQueue(QUEUE_LIMIT)
         self.state = PaneState()
         self._closing: asyncio.Future[None] | None = None  # the close, once begun
         self._process: asyncio.subprocess.Process | None = None
@@ -853,31 +853,33 @@ class TmuxStream:
     def _send(
         self,
         line: str,
-        done: Callable[[Reply], list[Event]] | None = None,
+        done: Callable[[OutputBlock], list[Event]] | None = None,
         *,
         warn: bool = False,
         count: int = 1,
     ) -> None:
-        """Writes one command, which tmux answers in `count` blocks; `done` gets each reply.
+        """Writes one command, which tmux answers in `count` blocks; `done` gets each block.
 
         Without `done`, a failure is logged, as a warning with `warn`, e.g. for one the stream
         needs.
         """
 
-        def logged(reply: Reply) -> list[Event]:
-            if not reply.ok:
+        def logged(block: OutputBlock) -> list[Event]:
+            if not block.ok:
                 level = logging.WARNING if warn else logging.DEBUG
-                detail = b"\n".join(reply.lines)[: logs.QUOTED]
+                detail = b"\n".join(block.lines)[: logs.QUOTED]
                 log.log(level, "tmux %s failed: %r", line.split(" ", 1)[0], detail)
             return []
 
         handler = done or logged
-        self._write(line, count, lambda replies: [e for reply in replies for e in handler(reply)])
+        self._write(line, count, lambda blocks: [e for block in blocks for e in handler(block)])
 
-    def _write(self, line: str, count: int, done: Callable[[list[Reply]], list[Event]]) -> bool:
-        """Writes a line of `count` commands; False if the client takes no more.
+    def _write(
+        self, line: str, count: int, done: Callable[[list[OutputBlock]], list[Event]]
+    ) -> bool:
+        """Writes a command list of `count` commands; False if the client takes no more.
 
-        `done` gets their replies, in the order of the stream, fewer if one failed.
+        `done` gets their blocks, in the order of the stream, fewer if one failed.
         """
         stdin, _ = self._pipes()
         if stdin.is_closing():
@@ -887,11 +889,11 @@ class TmuxStream:
         return True
 
     def _capture(self, *, first: bool = False) -> None:
-        """Asks for a Screen, by one line of commands, so that no output falls between them.
+        """Asks for a Screen, by one command list, so that no output falls between them.
 
         The state of the pane, the rows of its history and screen, as they are and joined where
-        they wrapped, the main screen saved under the alternate one, and the input tmux holds of
-        a sequence not yet complete, and its title.
+        they wrapped, the normal screen under the alternate one, the incomplete escape sequence
+        tmux holds, and its title.
         """
         target = self._target
         state = " ".join(f"#{{{name}}}" for name in _STATE) + " " + " ".join(_ENDING)
@@ -905,32 +907,32 @@ class TmuxStream:
             f"display-message -p -t {target} '{TITLE}'",
         ]
 
-        def captured(replies: list[Reply]) -> list[Event]:
+        def captured(blocks: list[OutputBlock]) -> list[Event]:
             self.state.capturing -= 1
-            if len(replies) < len(commands) or not all(reply.ok for reply in replies):
-                failed = [reply.lines[:QUOTED_LINES] for reply in replies if not reply.ok]
+            if len(blocks) < len(commands) or not all(block.ok for block in blocks):
+                failed = [block.lines[:QUOTED_LINES] for block in blocks if not block.ok]
                 if first:
                     self._fail_first(f"no terminal named {self.session.name}")
                     return []
                 log.warning("capturing terminal %s failed: %r", self.session.name, failed)
-                self.backlog.end()  # e.g. its pane killed: a new stream finds the session again
+                self.queue.end()  # e.g. its pane killed: a new stream finds the session again
                 return []
-            return self._captured(replies, first=first)
+            return self._captured(blocks, first=first)
 
         if self._write(" ; ".join(commands), len(commands), captured):
             self.state.capturing += 1
         elif first:
             self._fail_first(f"cannot attach to terminal {self.session.name}")
 
-    def _captured(self, replies: list[Reply], *, first: bool) -> list[Event]:
-        state_reply, rows, joined, saved, saved_joined, pending, title = replies
-        fields = b"".join(state_reply.lines[:1]).decode(errors="replace").split(" ")
+    def _captured(self, blocks: list[OutputBlock], *, first: bool) -> list[Event]:
+        state_block, rows, joined, normal, normal_joined, incomplete, title = blocks
+        fields = b"".join(state_block.lines[:1]).decode(errors="replace").split(" ")
         state = dict(zip(_STATE, fields, strict=False))
         if len(fields) != len(_STATE) + len(_ENDING):
-            log.warning("tmux gave a state we cannot read: %r", state_reply.lines[:1])
+            log.warning("tmux gave a state we cannot read: %r", state_block.lines[:1])
             if first:
                 self._fail_first(f"cannot read terminal {self.session.name}")
-            self.backlog.end()
+            self.queue.end()
             return []
         self.state.pane = state["pane_id"].encode()
         self.state.window = state["window_id"].encode()
@@ -940,9 +942,9 @@ class TmuxStream:
                 state,
                 rows.lines,
                 joined.lines,
-                saved.lines,
-                unescape(b"".join(pending.lines)),
-                saved_joined=saved_joined.lines,
+                normal.lines,
+                unescape(b"".join(incomplete.lines)),
+                normal_joined=normal_joined.lines,
                 padded=self.version is not None and self.version < PADDED_BEFORE,
                 title=b"".join(title.lines[:1]).decode(errors="replace"),
             )
@@ -950,7 +952,7 @@ class TmuxStream:
         self.state.size = (found.columns, found.rows)
         events: list[Event] = [found]
         events += self.state.ending(fields[len(_STATE) :])
-        self.backlog.resume()  # output after the Screen counts again, if dropped before
+        self.queue.resume()  # output after the Screen counts again, if discarded before
         if first:
             # Of the window, as tmux from 3.3 skips a dead pane for one of the pane; of this
             # pane in it, not of the one active, e.g. split off by hand.
@@ -981,31 +983,32 @@ class TmuxStream:
                     log.exception("reading the stream of terminal %s failed", self.session.name)
                     failed = True
                     self._fail_first(f"cannot read terminal {self.session.name}")
-                    self.backlog.end()
+                    self.queue.end()
                     self._detach()
         finally:
             self._fail_first(f"no terminal named {self.session.name}")
-            self.backlog.end()
+            self.queue.end()
 
     def _take(self, chunk: bytes) -> None:
         for item in self._parser.feed(chunk):
             for event in self._handle(item):
-                self.backlog.put(event)
-            if self.state.gone or (isinstance(item, Notice) and item.line.startswith(b"%exit")):
-                self.backlog.end()
+                self.queue.put(event)
+            exited = isinstance(item, Notification) and item.line.startswith(b"%exit")
+            if self.state.gone or exited:
+                self.queue.end()
 
-    def _handle(self, item: Reply | PaneOutput | Notice) -> list[Event]:
-        if isinstance(item, Reply):
+    def _handle(self, item: OutputBlock | PaneOutput | Notification) -> list[Event]:
+        if isinstance(item, OutputBlock):
             return self._pending.answer(item)
         if isinstance(item, PaneOutput):
             return self.state.output(item)
-        return self.state.notice(item.line)
+        return self.state.notification(item.line)
 
     # The Stream.
 
     async def events(self) -> AsyncIterator[Event]:
         """See `Stream.events`; once they ended, at once."""
-        while (event := await self.backlog.take()) is not None:
+        while (event := await self.queue.take()) is not None:
             yield event
 
     async def keys(self, data: bytes) -> None:
@@ -1073,7 +1076,7 @@ class TmuxStream:
         if process is None:
             return
         if self._closing is None:
-            self.backlog.end(dropping=True)  # nothing reads them
+            self.queue.end(discarding=True)  # nothing reads them
             self._closing = asyncio.ensure_future(self._close(process))
         await asyncio.shield(self._closing)
 

@@ -158,7 +158,7 @@ Closing an ended Terminal closes its pane; killing it also ends what its command
 ### Streaming
 
 A stream shows a session in a terminal emulator, e.g. a Terminal View, until it closes, which detaches and leaves the session running.
-It gives events, as the reader takes them: first a Screen, all the session shows, then the output of its program, its new size, output dropped, its end; it takes keys, sizes and colours.
+It gives events, as the reader takes them: first a Screen, all the session shows, then the output of its program, its new size, output discarded (`Dropped`), its end; it takes keys, sizes and colours.
 It knows nothing of tmux, so that another Keeper gives the same.
 With tmux, each stream is a client in control mode (`tmux -C attach`), a child of the process that opens it (`core/terminals/tmux_stream.py`).
 Control mode passes the bytes a program writes as they are, before tmux parses them, so the terminal emulator keeps its own scrollback.
@@ -168,7 +168,7 @@ In the prototype (2026-11-20, each tmux from 3.2a to 3.8), a key took 1.5 to 1.6
 Heavy output is bound by tmux, which takes a whole core to parse it for its own screen: `cat` of 32 MiB passed the whole stream at 14 MiB/s with tmux 3.2a, 11 with 3.5a and 23 with 3.8, but at 4 to 6 with 3.4, which is as slow for `tmux attach`.
 The relay took 1 to 3.5 s of CPU for those 32 MiB, unescaping by the C decoder of Python, three times faster than a regular expression.
 
-The Screen comes from one line of commands, so that no output falls between them: the state of the pane (size, cursor and from tmux 3.8 its shape, scroll region, modes such as application keys and the mouse), the rows of the history up to the history limit of the pane (`#{history_limit}`), which the Screen says, so that a terminal emulator keeps as many, and of the screen, each to its last cell (`-N`), the same joined where they wrapped (`-J`), the main screen saved under the alternate one, also joined, with the cursor saved there, and the input tmux holds of a sequence not yet complete.
+The Screen comes from one command list, so that no output falls between them: the state of the pane (size, cursor and from tmux 3.8 its shape, scroll region, modes such as application keys and the mouse), the rows of the history up to the history limit of the pane (`#{history_limit}`), which the Screen says, so that a terminal emulator keeps as many, and of the screen, each to its last cell (`-N`), the same joined where they wrapped (`-J`), the normal screen under the alternate one, also joined, with the cursor saved there, and the incomplete escape sequence tmux holds (`-P`).
 It starts with the title a program set last (OSC 0 or 2), which tmux keeps (`#{pane_title}`): a shell sets it as it draws its prompt, so a stream that starts after that would show none until the next prompt; without control characters, which would end its sequence or start another.
 tmux gives a pane the name of the host as its title as it makes it, so that title counts as none, also where a program set it.
 tmux gives no format for which rows wrapped before 3.7, so the stream finds them by laying the joined lines over the rows; a row that wrapped is written to its end, so that the terminal emulator wraps it itself, and again at another width, as tmux does.
@@ -185,7 +185,7 @@ Losing them is accepted, as iTerm2 loses them too: keeping them would take a ter
 Nor are, for the same reason, line drawing left on, the cursor a program saved (`ESC 7`, but for the one the alternate screen saves), tab stops it set, modes such as focus events, and before tmux 3.8 bracketed paste and the shape of the cursor: programs mostly set them again before they use them, e.g. a shell at each prompt.
 A link that goes on into the next row keeps its link only in its first, as tmux writes it once.
 With origin mode, tmux can have the cursor outside the scroll region: restored there (`ESC 8`), or at the top of the screen, where it puts the cursor as a region is set; the Screen places it at the nearest row of the region, where origin mode keeps it, as in xterm.js, and what the program writes next at the cursor shows there.
-The stream ends a block of reply only with the `%end` or `%error` of the time and number of its `%begin`, as a program can print a line like those, which a capture then holds.
+The stream ends an output block only with the `%end` or `%error` of the time and number of its `%begin`, as a program can print a line like those, which a capture then holds.
 
 Keys go by `send-keys -H`, at most 256 bytes a command: it passes every byte as it is, with each version and keyboard mode.
 One command takes at most about 8000, past which tmux sends nothing and still says it did, and its time grows faster than its length.
@@ -197,11 +197,11 @@ The pane takes the size of the client used last (`window-size latest`, the defau
 The stream says when the size of the pane changes (`%layout-change`), as its output is written for that size.
 
 The stream reads tmux at once, whatever its reader does, so the program never waits for it, and tmux never holds output for it.
-While the reader takes no events, e.g. a phone on a slow network, the stream holds up to 1 MiB of output; past that, it drops what it holds, and any that comes, and says so; once asked, it gives a new Screen, which shows all again, with the history.
-It holds at least twice the size of the last Screen, which with a long history is more than 1 MiB: dropping must save more than the new Screen costs, or a reader that always lags would get one Screen after the other.
+While the reader takes no events, e.g. a phone on a slow network, the stream queues up to 1 MiB of output; past that, it discards what it holds, and any that comes, and says so; once asked, it gives a new Screen, which shows all again, with the history.
+It queues at least twice the size of the last Screen, which with a long history is more than 1 MiB: discarding must save more than the new Screen costs, or a reader that always lags would get one Screen after the other.
 A new Screen replaces all the stream holds but an end, as it shows all.
 tmux has flow control of its own for clients in control mode, but neither way fits.
-A client that stops reading makes tmux hold its output without bound, while another client, e.g. the CLI, takes the output of the same pane; with `pause-after`, tmux pauses the pane for a client whose output it held for longer, dropping it, also for a client alone, depending on timing, and tmux 3.8 at times without telling it (`%pause`).
+A client that stops reading makes tmux hold its output without bound, while another client, e.g. the CLI, takes the output of the same pane; with `pause-after`, tmux pauses the pane for a client whose output it held for longer, discarding it, also for a client alone, depending on timing, and tmux 3.8 at times without telling it (`%pause`).
 
 tmux answers the queries of programs itself, e.g. which terminal it is or where the cursor is, also while no client is attached; they reach the stream too, so the terminal emulator must not answer them again.
 For the colours a program may ask for, the stream gives tmux those of the terminal emulator, from tmux 3.5 as those of its client (`refresh-client -r`).

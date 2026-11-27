@@ -1309,13 +1309,13 @@ def test_two_streams_show_one_terminal(keeper: TmuxKeeper, tmp_path: Path) -> No
 # Flow control.
 
 
-def test_a_stream_not_read_drops_output_says_so_and_repaints(
+def test_a_stream_not_read_discards_output_says_so_and_repaints(
     keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The stream reads tmux at once whatever its reader does: the program runs on, and past
-    `HELD` the stream drops output, says so, and once asked gives a Screen, then output again,
-    which together show the pane."""
-    monkeypatch.setattr(tmux_stream, "HELD", 64 * 1024)
+    `QUEUE_LIMIT` the stream discards output, says so, and once asked gives a Screen, then output
+    again, which together show the pane."""
+    monkeypatch.setattr(tmux_stream, "QUEUE_LIMIT", 64 * 1024)
     go, stop = tmp_path / "go", tmp_path / "stop"
     ticking = f"while [ ! -e {stop} ]; do echo tick; sleep 0.1; done"
     done = "printf '\\033]0;done\\007'; exec sleep 600"
