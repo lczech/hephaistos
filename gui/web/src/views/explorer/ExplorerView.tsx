@@ -415,13 +415,13 @@ export function ExplorerView({
   let message: string | null = null;
   let problem = false;
   if (root === undefined) {
-    message = info.isError ? "Could not ask for the home directory." : null;
+    message = info.isError ? "Could not get the home directory." : null;
     problem = info.isError;
   } else if (finding && listing.error) {
-    message = `Could not find: ${listing.error.message}`;
+    message = `Could not search: ${listing.error.message}`;
     problem = true;
   } else if (search && listed.length === 0) {
-    message = waiting ? "Finding…" : "No files or folders found.";
+    message = waiting ? "Searching…" : "No files or folders found.";
   } else if (rootLoaded !== undefined && !("error" in rootLoaded) && listed.length === 0) {
     message = "Empty.";
   }

@@ -27,7 +27,10 @@ export function TipsToggle({
       onChange={(all) => onChange(!all)}
       ways={[
         { icon: UnfoldVertical, title: "Show all commits" },
-        { icon: FoldVertical, title: "Show branch tips only, the commits between counted" },
+        {
+          icon: FoldVertical,
+          title: "Show branch tips only, with the number of commits between them",
+        },
       ]}
     />
   );

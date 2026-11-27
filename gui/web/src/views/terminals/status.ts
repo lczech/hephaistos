@@ -95,9 +95,9 @@ export function killable(terminal: Terminal): boolean {
 }
 
 /** What is left of a Terminal that Kill is offered for, and since when: `'python3' is still
- * running after closing`, `… after its tmux server ended`, `… after its session closed`. */
+ * running after closing`, `… after its tmux server exited`, `… after its session closed`. */
 export function leftText(terminal: Terminal): string {
-  let since = "its tmux server ended";
+  let since = "its tmux server exited";
   if (terminal.status === "closing") since = "closing";
   else if (terminal.lost_because === "closed") since = "its session closed";
   return `${stillRunningText(terminal.still_running)} after ${since}`;
@@ -134,7 +134,7 @@ function ownText(terminal: Terminal, status: Exclude<Status, "closing">): string
     case "signalled":
       return signalText(terminal.exit_signal);
     case "lost":
-      return terminal.lost_because === "reboot" ? "lost, as the machine restarted" : "lost";
+      return terminal.lost_because === "reboot" ? "lost after a reboot" : "lost";
   }
 }
 

@@ -193,13 +193,13 @@ describe("the Status View", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       await userEvent.click(copy);
-      expect(await screen.findByText("Not copied: denied")).toBeInTheDocument();
+      expect(await screen.findByText("Could not copy: denied")).toBeInTheDocument();
       act(() => vi.advanceTimersByTime(2_000));
       await userEvent.click(copy);
       act(() => vi.advanceTimersByTime(2_000)); // the first would end now
-      expect(screen.getByText("Not copied: denied")).toBeInTheDocument();
+      expect(screen.getByText("Could not copy: denied")).toBeInTheDocument();
       act(() => vi.advanceTimersByTime(1_500));
-      expect(screen.queryByText("Not copied: denied")).not.toBeInTheDocument();
+      expect(screen.queryByText("Could not copy: denied")).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

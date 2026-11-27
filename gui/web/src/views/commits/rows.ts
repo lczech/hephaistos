@@ -107,7 +107,7 @@ const stretchId = (commit: string) => `stretch:${commit}`;
 export function whereText(found: Found, walked: string, path: string | undefined): string {
   if (found.where === "path") return `does not change ${path}`;
   if (found.where === "refs") return `not on ${walked}, but on:`;
-  return "no branch or tag leads to it any more";
+  return "not on any branch or tag";
 }
 
 export function entryId(entry: Entry): string {

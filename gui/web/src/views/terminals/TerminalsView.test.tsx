@@ -180,7 +180,7 @@ describe("the statuses of Terminals", () => {
     );
     expect(statusText(AT_PROMPT)).toBe("idle");
     expect(statusText(RUNNING)).toBe("'vim' is running");
-    expect(statusText(LOST)).toBe("lost, as the machine restarted");
+    expect(statusText(LOST)).toBe("lost after a reboot");
     // As the Core says it: closing for `terminals.kill_after_seconds`, then what still runs.
     expect(statusText(CLOSING)).toBe("closing…");
     expect(statusText(STILL)).toBe("'python3' is still running");
@@ -231,7 +231,7 @@ describe("the Terminals View", () => {
   it("shows no chevron on its rows, which open a View, not something below them", async () => {
     serveTerminals([AT_PROMPT, LOST]);
     renderWithQueries(<Terminals />);
-    expect(await screen.findByText("lost, as the machine restarted")).toBeInTheDocument();
+    expect(await screen.findByText("lost after a reboot")).toBeInTheDocument();
     for (const row of listRows()) {
       expect(row.querySelector("[data-column=square]")).toBeInTheDocument();
       expect(row.querySelector("[data-column=square] svg")).toBeNull();
@@ -241,7 +241,7 @@ describe("the Terminals View", () => {
   it("filters by status, as its parameters say", async () => {
     serveTerminals([FAILED, AT_PROMPT, RUNNING, LOST]);
     renderWithQueries(<Terminals at={{ status: "lost" }} />);
-    expect(await screen.findByText("lost, as the machine restarted")).toBeInTheDocument();
+    expect(await screen.findByText("lost after a reboot")).toBeInTheDocument();
     expect(screen.queryByText("'vim' is running")).not.toBeInTheDocument();
   });
 
@@ -345,7 +345,7 @@ describe("the Terminals View", () => {
     expect(await screen.findByText("lost; 'python3' is still running")).toBeInTheDocument();
     expect(
       screen.getByTitle(
-        "'python3' is still running after its tmux server ended; kill it from its menu",
+        "'python3' is still running after its tmux server exited; kill it from its menu",
       ),
     ).toBeInTheDocument();
     const menu = await menuOf("kept");

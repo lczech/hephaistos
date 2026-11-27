@@ -509,7 +509,7 @@ function Unchanged({ query, params, setParams }: UnchangedProps) {
   return (
     <p className={styles.note}>
       {noChanges(query)}{" "}
-      {offered.length > 0 ? "The changes are now in:" : "Nothing left: committed or undone."}{" "}
+      {offered.length > 0 ? "The changes are now in:" : "Nothing left: committed or discarded."}{" "}
       {offered.map(([name, compared]) => (
         <button
           key={name}

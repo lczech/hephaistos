@@ -447,7 +447,7 @@ describe("the Diff View", () => {
     serveDiff({ change: null, patch: null });
     renderWithQueries(<Diff initial={STAGED} />);
     expect(await screen.findByText(/Nothing left/)).toHaveTextContent(
-      "No staged changes. Nothing left: committed or undone.",
+      "No staged changes. Nothing left: committed or discarded.",
     );
   });
 
@@ -878,11 +878,9 @@ describe("the Diff View", () => {
     it("says that more are not listed, past a setting, not at their end", async () => {
       serveAll(1_004);
       renderWithQueries(<Diff initial={SINCE_HEAD} />);
-      expect(await screen.findByText("Total: 3 files (1,000 more not listed)")).toBeInTheDocument();
+      expect(await screen.findByText("Total: 3 files (1,000 more not shown)")).toBeInTheDocument();
       expect(
-        screen.getByText(
-          "1,000 more not listed, as the setting gui.diff.max_files allows 4 per list.",
-        ),
+        screen.getByText("1,000 more not shown (limit: gui.diff.max_files = 4 per list)."),
       ).toBeInTheDocument();
     });
 

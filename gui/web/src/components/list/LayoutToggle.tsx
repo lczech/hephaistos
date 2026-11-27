@@ -16,8 +16,8 @@ export function LayoutToggle({ layout, onChange }: Props) {
       on={layout === "columns"}
       onChange={(on) => onChange(on ? "columns" : "lines")}
       ways={[
-        { icon: Table, title: "In columns, lined up; too many scroll sideways" },
-        { icon: TableLines, title: "Each row in two lines, as narrow panels need" },
+        { icon: Table, title: "Show in columns; scroll sideways for more" },
+        { icon: TableLines, title: "Show each row in two lines, for narrow panels" },
       ]}
     />
   );

@@ -187,13 +187,13 @@ export function searchNote(
   }
   if (listed?.stopped === "time") {
     notes.push({
-      text: `stopped after ${listed.limit ?? 0} s`,
-      title: `Listing stopped after ${listed.limit ?? 0} s, as the setting files.search_seconds allows: find in a folder further in`,
+      text: `timed out after ${listed.limit ?? 0} s`,
+      title: `Listing timed out after ${listed.limit ?? 0} s (limit: files.search_seconds); find in a subfolder`,
     });
   } else if (listed?.stopped === "max_paths") {
     notes.push({
       text: `stopped at ${numberText(listed.limit ?? 0)} paths`,
-      title: `Listing stopped at ${numberText(listed.limit ?? 0)} paths, as the setting files.max_paths allows: find in a folder further in`,
+      title: `Listing stopped at ${numberText(listed.limit ?? 0)} paths (limit: files.max_paths); find in a subfolder`,
     });
   }
   if (notes.length === 0) return undefined;

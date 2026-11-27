@@ -19,7 +19,7 @@ function bar(busy: boolean) {
       onStep={() => {}}
       onClose={() => {}}
       busy={busy}
-      note={{ text: "stopped after 10 s", title: "why" }}
+      note={{ text: "timed out after 10 s", title: "why" }}
     />
   );
 }
@@ -62,7 +62,7 @@ describe("the find row", () => {
     const { container, rerender } = render(bar(false));
     const search = container.querySelector("search") as HTMLElement; // jsdom knows no role for it
     expect(search.querySelector(".lucide-loader-circle")).toBeNull();
-    expect(screen.getByText("1 of 1; stopped after 10 s")).toHaveAttribute("title", "why");
+    expect(screen.getByText("1 of 1; timed out after 10 s")).toHaveAttribute("title", "why");
     rerender(bar(true));
     expect(search).toHaveAttribute("data-busy");
     expect(search.querySelector(".lucide-loader-circle")).not.toBeNull();

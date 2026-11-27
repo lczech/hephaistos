@@ -42,7 +42,7 @@ export function find(
     if (data === "started") {
       timer = setTimeout(() => {
         end();
-        done({ error: `Stopped after ${timeout / 1000} s: the expression takes too long` });
+        done({ error: `Timed out after ${timeout / 1000} s: the expression takes too long` });
       }, timeout);
       return;
     }

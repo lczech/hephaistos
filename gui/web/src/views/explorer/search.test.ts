@@ -54,9 +54,8 @@ describe("finding files by name", () => {
   it("says where listing stopped", () => {
     const listed = { path: "/r", paths: [], stopped: "time" as const, limit: 10 };
     expect(searchNote(finding("x"), listed)).toEqual({
-      text: "stopped after 10 s",
-      title:
-        "Listing stopped after 10 s, as the setting files.search_seconds allows: find in a folder further in",
+      text: "timed out after 10 s",
+      title: "Listing timed out after 10 s (limit: files.search_seconds); find in a subfolder",
     });
     expect(searchNote(finding("x"), undefined)).toBeUndefined();
   });

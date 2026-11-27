@@ -118,7 +118,7 @@ describe("the History View", () => {
     const details = screen.getByRole("region", { name: "Commit details" });
     expect(within(details).queryByText("committer")).toBeNull();
     expect(within(details).getByText("committed")).toBeInTheDocument();
-    expect(within(details).getByText("none: the first")).toBeInTheDocument();
+    expect(within(details).getByText("none (root commit)")).toBeInTheDocument();
   });
 
   it("shows a few of a commit's refs, main first, and all in its details", async () => {
@@ -415,7 +415,7 @@ describe("the History View", () => {
     expect(screen.getByText("+1 more")).toHaveAttribute("title", "d");
     unmount();
     renderWithQueries(<History initial={{ clone: "clone-proj", search: "cccccc7" }} />);
-    expect(await screen.findByText("no branch or tag leads to it any more")).toBeInTheDocument();
+    expect(await screen.findByText("not on any branch or tag")).toBeInTheDocument();
   });
 
   it("offers all files for a commit found by its hash that does not change the path", async () => {

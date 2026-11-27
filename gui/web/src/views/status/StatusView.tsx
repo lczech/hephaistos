@@ -103,7 +103,7 @@ function useCopy(): [(text: string) => Promise<void>, string | null] {
   };
   const copy = async (text: string) => {
     const failed = await writeClipboard(text);
-    say(failed === null ? "Copied" : `Not copied: ${failed}`);
+    say(failed === null ? "Copied" : `Could not copy: ${failed}`);
   };
   return [copy, said];
 }

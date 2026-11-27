@@ -75,7 +75,7 @@ describe("the Explorer View", () => {
       "GET /api/repositories": () => json([]),
     });
     renderWithQueries(<Explorer />);
-    const said = await screen.findByText("Could not ask for the home directory.");
+    const said = await screen.findByText("Could not get the home directory.");
     expect(said.className).toMatch(/problem/);
   });
 
@@ -539,7 +539,7 @@ describe("the Explorer View", () => {
         json({ path: "/home/me", paths: ["a.txt", "b.txt", "c.txt"], stopped: null, limit: null }),
     });
     renderWithQueries(<Explorer initial={{ path: "/home/me" }} />);
-    const more = "5 more not listed, as the setting files.max_entries allows 2";
+    const more = "5 more not shown (limit: files.max_entries = 2)";
     expect(await screen.findByText(more)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Find files and folders by name" }));
     await userEvent.type(screen.getByRole("textbox", { name: /^Find files/ }), "a");

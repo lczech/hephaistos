@@ -25,14 +25,14 @@ export function standingText(ahead: number | null, behind: number | null): strin
   return parts.join(" ");
 }
 
-/** The same in words, for a tooltip: `3 ahead of main, 12 behind`, `level with main`. */
+/** The same in words, for a tooltip: `3 ahead of main, 12 behind`, `up to date with main`. */
 export function standingWords(
   ahead: number | null,
   behind: number | null,
   against: string | null,
 ): string | undefined {
   if (against === null || ahead === null || behind === null) return undefined;
-  if (ahead === 0 && behind === 0) return `level with ${against}`;
+  if (ahead === 0 && behind === 0) return `up to date with ${against}`;
   if (behind === 0) return `${numberText(ahead)} ahead of ${against}`;
   if (ahead === 0) return `${numberText(behind)} behind ${against}`;
   return `${numberText(ahead)} ahead of ${against}, ${numberText(behind)} behind`;

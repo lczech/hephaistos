@@ -44,7 +44,7 @@ describe("a change's texts", () => {
     const unstaged = group("unstaged", [change("a", { added: 1_500, removed: 3 })]);
     expect(filesText([staged, unstaged])).toBe("2 files");
     expect(filesText([staged, { ...unstaged, count: 1_650 }])).toBe(
-      "2 files (1,649 more not listed)",
+      "2 files (1,649 more not shown)",
     );
   });
 });
@@ -138,7 +138,7 @@ describe("the rows", () => {
     const [row] = entries([group("unstaged", [change("a")], 1001)], nothingWithin, []);
     expect(row?.subRows.at(-1)).toMatchObject({
       type: "note",
-      text: "1,000 more not listed, as the setting gui.diff.max_files allows 1 per list",
+      text: "1,000 more not shown (limit: gui.diff.max_files = 1 per list)",
     });
   });
 
@@ -246,7 +246,7 @@ describe("the rows", () => {
     const cut = entries([untracked], () => ({ items: [change("new/a")], count: 5 }), []);
     expect(cut[0]?.subRows[0]?.subRows.at(-1)).toMatchObject({
       type: "note",
-      text: "4 more not listed, as the setting gui.diff.max_files allows 1 per list",
+      text: "4 more not shown (limit: gui.diff.max_files = 1 per list)",
     });
   });
 });

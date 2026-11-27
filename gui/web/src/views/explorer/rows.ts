@@ -191,7 +191,7 @@ export function shownPaths(row: Extract<Entry, { type: "entry" }>): string[] {
 
 /** That a directory lists only the first entries, as the setting allows. */
 export function moreText(more: number, listed: number): string {
-  return `${numberText(more)} more not listed, as the setting files.max_entries allows ${numberText(listed)}`;
+  return `${numberText(more)} more not shown (limit: files.max_entries = ${numberText(listed)})`;
 }
 
 /** The Directory's rows: its entries, or that they are asked for, or why they cannot be. */

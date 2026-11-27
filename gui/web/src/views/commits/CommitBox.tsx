@@ -178,7 +178,7 @@ export function CommitBox({ commit, checkout, now, heading }: Props) {
     const shown = links.length ? (
       <span className={styles.parents}>{links}</span>
     ) : (
-      "none: the first"
+      "none (root commit)"
     );
     fields.push([plural(parents.length, "parent"), shown]);
   }

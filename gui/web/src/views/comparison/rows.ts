@@ -170,7 +170,7 @@ const DIRECTORIES: Order<{ path: string; items: Change[] }> = {
 
 /** That lists stop at the setting's cap, which those cut reached, not at their end. */
 export function moreText(more: number, cap: number): string {
-  return `${numberText(more)} more not listed, as the setting gui.diff.max_files allows ${numberText(cap)} per list`;
+  return `${numberText(more)} more not shown (limit: gui.diff.max_files = ${numberText(cap)} per list)`;
 }
 
 type WithinOf = (group: Group, untrackedDirectory: Change) => Within;
@@ -320,7 +320,7 @@ export function otherText(change: Change): string | undefined {
 
 /**
  * How many files the groups list, a file in two once: `3 files`; and how many more they have
- * than listed, whose lines are unknown: `(649 more not listed)`.
+ * than listed, whose lines are unknown: `(649 more not shown)`.
  */
 export function filesText(groups: Group[]): string {
   const changes = groups.flatMap((group) => group.changes);
@@ -329,7 +329,7 @@ export function filesText(groups: Group[]): string {
   ).size;
   const text = counted(files, "file");
   const more = groups.reduce((sum, group) => sum + group.count - group.changes.length, 0);
-  return more > 0 ? `${text} (${numberText(more)} more not listed)` : text;
+  return more > 0 ? `${text} (${numberText(more)} more not shown)` : text;
 }
 
 /** Lines added and removed in these changes, which have them. */

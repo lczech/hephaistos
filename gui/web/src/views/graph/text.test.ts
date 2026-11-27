@@ -10,7 +10,7 @@ describe("where a Checkout stands", () => {
   });
 
   it("is in words: level, only ahead or only behind", () => {
-    expect(standingWords(0, 0, "main")).toBe("level with main");
+    expect(standingWords(0, 0, "main")).toBe("up to date with main");
     expect(standingWords(3, 0, "main")).toBe("3 ahead of main");
     expect(standingWords(0, 12, "main")).toBe("12 behind main");
     expect(standingWords(3, null, "main")).toBeUndefined();

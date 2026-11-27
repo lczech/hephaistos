@@ -53,8 +53,8 @@ const STATES: Partial<Record<StreamState, string>> = {
 const GONE: Record<Exclude<Gone, "closing">, string> = {
   closed: "This terminal is closed",
   ended: "This terminal ended, its session closed",
-  lost: "This terminal is lost: its session went, e.g. with a restart",
-  screen: "Its program ended, and its last screen went with tmux",
+  lost: "This terminal is lost: its tmux session ended, e.g. after a restart",
+  screen: "Its program ended, and its last screen was lost",
 };
 
 /** The stream shown now, a new one for each attempt, e.g. once restored: how its program ended,
@@ -717,7 +717,10 @@ export function TerminalView({
           event.preventDefault();
           const paths = droppedPaths(event.dataTransfer, window.hephaistosDesktop);
           if (paths.length > 0) shown.current?.terminal.paste(`${paths.map(quoted).join(" ")} `);
-          else notify("The paths of files dropped are not known here, or hold control characters");
+          else
+            notify(
+              "The paths of the dropped files are not available here, or contain control characters",
+            );
         }}
       />
       {menu && (
@@ -752,7 +755,7 @@ function menuGroups(
       onAction: () =>
         void navigator.clipboard.readText().then(
           (text) => terminal.paste(text),
-          () => failed("Could not read the clipboard here; Ctrl+Shift+V pastes"),
+          () => failed("Could not read the clipboard; press Ctrl+Shift+V to paste"),
         ),
     },
     { id: "all", label: "Select all", icon: TextSelect, onAction: () => terminal.selectAll() },

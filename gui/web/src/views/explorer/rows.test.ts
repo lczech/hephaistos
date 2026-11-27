@@ -77,7 +77,7 @@ describe("the Explorer's rows", () => {
       ".env",
       "B2.txt",
       "b10.txt",
-      "(2 more not listed, as the setting files.max_entries allows 5)",
+      "(2 more not shown (limit: files.max_entries = 5))",
     ]);
     expect(text(rows("/r", { ...making([]), loaded: () => undefined }))).toEqual(["(Loading…)"]);
   });

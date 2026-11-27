@@ -59,7 +59,7 @@ async function history(layout: "columns" | "lines") {
   );
   await screen.findByText("Commit a");
   if (layout === "lines") {
-    await userEvent.click(screen.getByTitle("Each row in two lines, as narrow panels need"));
+    await userEvent.click(screen.getByTitle("Show each row in two lines, for narrow panels"));
   }
   await expect.poll(() => document.querySelectorAll("svg[data-node]").length).toBe(7);
   // Wait until all rows are drawn and measured, in the layout.

@@ -264,7 +264,7 @@ describe("finding in the Explorer", () => {
   it("says when it may not list the Directory, as a problem", async () => {
     serveDisk({ refused: true });
     await finding("ma");
-    const said = await screen.findByText("Could not find: /home/me: Permission denied");
+    const said = await screen.findByText("Could not search: /home/me: Permission denied");
     expect(said.className).toMatch(/problem/);
   });
 
@@ -286,7 +286,7 @@ describe("finding in the Explorer", () => {
     const answer = Promise.withResolvers<void>();
     serveDisk({ wait: () => answer.promise });
     await finding("ma");
-    expect(await screen.findByText("Finding…")).toBeInTheDocument();
+    expect(await screen.findByText("Searching…")).toBeInTheDocument();
     expect(screen.queryByText("notes.md")).toBeNull();
     answer.resolve();
     await waitFor(() => expect(rowTexts()).toEqual(["proj", "main.py"]));
@@ -330,7 +330,7 @@ describe("finding in the Explorer", () => {
   });
 
   it.each([
-    [{ stopped: "time", limit: 10 }, "stopped after 10 s"],
+    [{ stopped: "time", limit: 10 }, "timed out after 10 s"],
     [{ stopped: "max_paths", limit: 200_000 }, "stopped at 200,000 paths"],
   ] as const)("says why the paths listed may not be all: %o", async (stopped, said) => {
     serveDisk({ stopped });

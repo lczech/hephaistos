@@ -1024,14 +1024,14 @@ describe("the Terminal View", () => {
     });
     expect(
       await screen.findByText(
-        "This terminal is lost: its session went, e.g. with a restart; 'python3' is still running.",
+        "This terminal is lost: its tmux session ended, e.g. after a restart; 'python3' is still running.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
     const kill = await screen.findByRole("button", { name: "Kill processes" });
     expect(kill).toHaveAttribute(
       "title",
-      "'python3' is still running after its tmux server ended; kill it",
+      "'python3' is still running after its tmux server exited; kill it",
     );
     expect(screen.queryByRole("button", { name: "Close terminal" })).toBeNull();
     kill.click();
@@ -1041,7 +1041,9 @@ describe("the Terminal View", () => {
     // What was left went, which a live hint tells: lost still, so its stream is not asked again.
     await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
     expect(
-      await screen.findByText("This terminal is lost: its session went, e.g. with a restart."),
+      await screen.findByText(
+        "This terminal is lost: its tmux session ended, e.g. after a restart.",
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Kill processes" })).toBeNull();
     expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
@@ -1516,7 +1518,7 @@ describe("the Terminal View", () => {
     dropFiles();
     expect(xterm.pasted).toHaveLength(pasted);
     expect(noticeAtom.get()).toBe(
-      "The paths of files dropped are not known here, or hold control characters",
+      "The paths of the dropped files are not available here, or contain control characters",
     );
   });
 });

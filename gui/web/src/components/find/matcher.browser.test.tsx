@@ -32,7 +32,7 @@ describe.skipIf(typeof Worker === "undefined")("finding in a worker", () => {
     // Stopped at the limit, or by the engine first: Firefox's gives up on its own under load.
     expect(await found([`${"a".repeat(40)}b`], runaway, 200)).toEqual({
       error: expect.stringMatching(
-        /^(Stopped after 0.2 s: the expression takes too long|Could not search: too much recursion)$/,
+        /^(Timed out after 0.2 s: the expression takes too long|Could not search: too much recursion)$/,
       ),
     });
     expect(performance.now() - started).toBeLessThan(3_000); // its worker loaded, under load too
