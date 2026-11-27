@@ -1,6 +1,7 @@
 // The Changes list's rows: git's groups; within them, each directory with changes, holding
-// its files' rows, then the files at the top; the files in a new folder once it is opened; and
-// how they read. Directories show flat, each by its path, or nested, each in its parent.
+// its files' rows, then the files at the top; the files in an untracked directory once it is
+// opened; and how they read. Directories show flat, each by its path, or nested, each in its
+// parent.
 
 import type { SortingState } from "@tanstack/react-table";
 import type { Schemas } from "../../api/client";
@@ -22,12 +23,12 @@ export type Group = Schemas["ChangeGroupJson"];
 export type Change = Schemas["ChangeJson"];
 type GroupName = Group["name"];
 
-/** The files within an opened folder: undefined while they are asked for. */
+/** The files within an opened untracked directory: undefined while they are asked for. */
 export type Within = Loaded<Change>;
 
 /**
  * A row: all groups' totals; a group of changes; a directory with changes in it, all below it in
- * `changes`; a changed file or new folder; or a note, e.g. about more. Paths show without
+ * `changes`; a changed file or untracked directory; or a note, e.g. about more. Paths show without
  * `base`, which the rows around them say.
  */
 export type Entry =
@@ -73,7 +74,7 @@ export function kindOf(change: Change): Kind {
     case "A":
       return "added";
     case "?":
-      return isFolder(change) ? "new folder" : "added";
+      return isUntrackedDirectory(change) ? "new folder" : "added";
     case "D":
       return "deleted";
     case "R":
@@ -120,7 +121,7 @@ export function kindCounts(changes: Change[]): [Kind, number][] {
   });
 }
 
-export function isFolder(change: Change): boolean {
+export function isUntrackedDirectory(change: Change): boolean {
   return change.path.endsWith("/");
 }
 
@@ -133,7 +134,8 @@ export function entryId(entry: Entry): string {
   return entry.id;
 }
 
-/** Lines changed, to sort by: unknown for binary files, those too large, and folders. */
+/** Lines changed, to sort by: unknown for binary files, those too large, and untracked
+ * directories. */
 export function changedLines(change: Change): number | undefined {
   if (change.added === null || change.removed === null) return undefined;
   return change.added + change.removed;
@@ -149,9 +151,10 @@ function directoryLines(changes: Change[]): number | undefined {
 export const DEFAULT_SORT = "path";
 export const SORTS = ["path", "lines"];
 
-/** Changes in order: folders first, then files, each as sorted; unknown lines last. */
+/** Changes in order: untracked directories first, then files, each as sorted; unknown lines
+ * last. */
 const CHANGES: Order<Change> = {
-  rank: (change) => (isFolder(change) ? 0 : 1),
+  rank: (change) => (isUntrackedDirectory(change) ? 0 : 1),
   values: { path: (change) => change.path, lines: changedLines },
   fallback: "path",
 };
@@ -170,23 +173,25 @@ export function moreText(more: number, cap: number): string {
   return `${numberText(more)} more not listed, as the setting gui.diff.max_files allows ${numberText(cap)} per list`;
 }
 
-type WithinOf = (group: Group, folder: Change) => Within;
+type WithinOf = (group: Group, untrackedDirectory: Change) => Within;
 
-/** How rows are made: the files within new folders, their order, and how directories show. */
+/** How rows are made: the files within untracked directories, their order, and how directories
+ * show. */
 interface Making {
   within: WithinOf;
   sorted: SortingState;
   nested: boolean;
 }
 
-/** The rows of changes, their paths shown without `base`; a new folder holding its files. */
+/** The rows of changes, their paths shown without `base`; an untracked directory holding its
+ * files. */
 function changeRows(group: Group, changes: Change[], base: string, making: Making): Entry[] {
   return inOrder(changes, making.sorted, CHANGES).map((change) => ({
     type: "change",
     group,
     change,
     base,
-    subRows: isFolder(change) ? withinRows(group, change, making) : [],
+    subRows: isUntrackedDirectory(change) ? withinRows(group, change, making) : [],
   }));
 }
 
@@ -213,25 +218,26 @@ function directoryRows(group: Group, changes: Change[], base: string, making: Ma
   return [...rows, ...changeRows(group, direct, base, making)];
 }
 
-/** The rows within a folder opened: its files, or that they are asked for, or why not. */
-function withinRows(group: Group, folder: Change, making: Making): Entry[] {
-  // Their own folders are not asked for: git lists their files.
+/** The rows within an untracked directory opened: its files, or that they are asked for, or why
+ * not. */
+function withinRows(group: Group, untrackedDirectory: Change, making: Making): Entry[] {
+  // Their own untracked directories are not asked for: git lists their files.
   const inner = { ...making, within: () => undefined };
   return loadedRows(
-    `${group.name}:${folder.path}`,
-    making.within(group, folder),
+    `${group.name}:${untrackedDirectory.path}`,
+    making.within(group, untrackedDirectory),
     (changes) =>
       making.nested
-        ? directoryRows(group, changes, folder.path, inner)
-        : changeRows(group, changes, folder.path, inner),
+        ? directoryRows(group, changes, untrackedDirectory.path, inner)
+        : changeRows(group, changes, untrackedDirectory.path, inner),
     { more: moreText, loading: "Loading files…" },
   );
 }
 
 /**
  * The rows: each group, in git's order; within it, a row for each directory with changes in it,
- * holding them, then the changes at the top; new folders before files, each sorted. Nested,
- * directories hold theirs, and a new folder's files are in its directories too.
+ * holding them, then the changes at the top; untracked directories before files, each sorted.
+ * Nested, directories hold theirs, and an untracked directory's files are in its directories too.
  */
 export function entries(
   groups: Group[],
@@ -318,8 +324,9 @@ export function otherText(change: Change): string | undefined {
  */
 export function filesText(groups: Group[]): string {
   const changes = groups.flatMap((group) => group.changes);
-  const files = new Set(changes.filter((change) => !isFolder(change)).map((change) => change.path))
-    .size;
+  const files = new Set(
+    changes.filter((change) => !isUntrackedDirectory(change)).map((change) => change.path),
+  ).size;
   const text = counted(files, "file");
   const more = groups.reduce((sum, group) => sum + group.count - group.changes.length, 0);
   return more > 0 ? `${text} (${numberText(more)} more not listed)` : text;

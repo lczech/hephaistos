@@ -1,5 +1,5 @@
 // The letter of a key, for the keys of the window (`rules.ts`) and of the page alike: the GUI
-// (gui/web) imports it from here, as the Desktop compiles only its own folder (`rootDir`).
+// (gui/web) imports it from here, as the Desktop compiles only its own directory (`rootDir`).
 
 /** A key as typed (`key`), and its place on a US keyboard (`code`, e.g. `KeyR`). */
 export interface Pressed {

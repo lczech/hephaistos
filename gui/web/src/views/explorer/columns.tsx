@@ -27,7 +27,7 @@ type Shown = Extract<Entry, { type: "entry" }>;
 export interface ExplorerLooks {
   open: (row: Shown) => boolean;
   checkout: (path: string) => boolean; // a registered Checkout's top
-  denied: (path: string) => boolean; // a folder this user may not list
+  denied: (path: string) => boolean; // a directory this user may not list
   marked: (row: Shown) => { marks: [number, number][]; current: boolean } | undefined; // found
   current: (row: Shown) => boolean; // the match stepped to, or revealed once the search closed
 }
@@ -44,7 +44,7 @@ function looksOf(meta: ListMeta | undefined): ExplorerLooks {
   return meta.explorer;
 }
 
-/** An entry's icon: a folder's open or not, a Checkout's, a symlink's, else its kind's. */
+/** An entry's icon: a directory's open or not, a Checkout's, a symlink's, else its kind's. */
 function iconOf(row: Shown, looks: ExplorerLooks): LucideIcon {
   const { entry } = row;
   if (entry.kind === "symlink") {
@@ -94,8 +94,9 @@ function gitTitle(row: Shown): string {
 }
 
 /**
- * An entry's name after its icon, coloured by git's letter, or for changes below a folder; hidden
- * ones quieter, in italics; ignored ones quieter; broken symlinks marked; matches found marked.
+ * An entry's name after its icon, coloured by git's letter, or for changes below a directory;
+ * hidden ones quieter, in italics; ignored ones quieter; broken symlinks marked; matches found
+ * marked.
  */
 function NameCell({ row, looks }: { row: Shown; looks: ExplorerLooks }) {
   const broken = row.entry.kind === "symlink" && row.entry.to === null;
@@ -126,7 +127,7 @@ function NameCell({ row, looks }: { row: Shown; looks: ExplorerLooks }) {
 }
 
 /**
- * An entry's size: a file's amount, then its unit; a folder's number of entries, then `items`;
+ * An entry's size: a file's amount, then its unit; a directory's number of entries, then `items`;
  * either in a box as wide as the widest, so that all numbers line up at their end.
  */
 function SizeCell({ entry }: { entry: Shown["entry"] }) {
@@ -146,7 +147,7 @@ function SizeCell({ entry }: { entry: Shown["entry"] }) {
   );
 }
 
-/** git's letter for an entry, in its colour, or a dot for changes below a folder. */
+/** git's letter for an entry, in its colour, or a dot for changes below a directory. */
 function GitCell({ row }: { row: Shown }) {
   const { status, changed, ignored } = row.entry;
   if (ignored) return "";
@@ -159,7 +160,7 @@ function GitCell({ row }: { row: Shown }) {
 }
 
 /**
- * The Explorer's columns: a folder's chevron, in line with its name; the name; git's letter;
+ * The Explorer's columns: a directory's chevron, in line with its name; the name; git's letter;
  * then the size and the time last modified, hidden until shown. All but the letter sort.
  */
 export const explorerColumns = column.columns([
@@ -168,7 +169,7 @@ export const explorerColumns = column.columns([
     cell: ({ row }) => (
       <>
         <TreeGuides depth={row.depth} />
-        {row.original.type === "entry" && row.original.folder && !row.original.empty && (
+        {row.original.type === "entry" && row.original.directory && !row.original.empty && (
           <TreeChevron depth={row.depth} />
         )}
       </>

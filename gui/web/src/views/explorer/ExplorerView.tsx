@@ -45,9 +45,9 @@ import {
   asked,
   below,
   DEFAULT_SORT,
+  directories,
   type Entry,
   type FileEntry,
-  folders,
   type Listing,
   type Making,
   rows,
@@ -56,7 +56,7 @@ import {
 } from "./rows";
 import {
   bare,
-  foldersOf,
+  directoriesOf,
   foundPaths,
   inTreeOrder,
   linesOf,
@@ -79,9 +79,9 @@ const NONE: ReadonlySet<string> = new Set();
 const IGNORED = "ignored"; // in the fragment: a search finds what git ignores too
 
 /**
- * The folders a search folded of those holding its matches, and opened of others, below which
+ * The directories a search folded of those holding its matches, and opened of others, below which
  * Directory, for what it looks for (`pattern`): only while it searches that, apart from those
- * kept; another pattern starts with its folders open.
+ * kept; another pattern starts with its directories open.
  */
 interface SearchFolds {
   root: string | undefined;
@@ -161,11 +161,12 @@ function PathBar({
 
 /**
  * What a Directory holds (`path`, else `root`, else the home directory), never above `root`, as a
- * tree: folders first, each
+ * tree: directories first, each
  * opened asked for then, what is opened kept per Directory in this browser. Hidden entries show
  * quieter, in italics, unless left out. Read anew on a hint, on focus, or by reloading.
- * Its find row finds files and folders below it by name (`search.ts`): the tree shows only them,
- * in the folders holding them, opened for the search; closed, it reveals the match stepped to.
+ * Its find row finds files and directories below it by name (`search.ts`): the tree shows only
+ * them, in the directories holding them, opened for the search; closed, it reveals the match
+ * stepped to.
  */
 export function ExplorerView({
   params,
@@ -225,28 +226,28 @@ export function ExplorerView({
   const [folds, setFolds] = useState<SearchFolds>(fresh);
   const own = folds.root === root && folds.pattern === pattern ? folds : fresh;
   const opened = search
-    ? new Set([...[...search.folders].filter((id) => !own.folded.has(id)), ...own.opened])
+    ? new Set([...[...search.directories].filter((id) => !own.folded.has(id)), ...own.opened])
     : kept;
   const setOpened = (next: ReadonlySet<string>) => {
     if (!search) return setKept(next);
-    const folded = [...search.folders].filter((id) => !next.has(id));
+    const folded = [...search.directories].filter((id) => !next.has(id));
     setFolds({ ...fresh, folded: new Set(folded), opened: new Set(next) });
   };
   const listedFound =
-    found && search && root !== undefined && listedOf(root, found.paths, search.folders);
+    found && search && root !== undefined && listedOf(root, found.paths, search.directories);
 
   // Registered Checkouts: their tops show on their own rows, never joined with others.
   const repositories = useRepositories();
   const known = knownCheckouts(repositories.data ?? []);
   const checkouts = new Set(known.flatMap(({ paths }) => paths));
 
-  // What each folder holds is asked for twice: names and kinds, which come at once, to show;
+  // What each directory holds is asked for twice: names and kinds, which come at once, to show;
   // then git's letters and what the shown columns need, which cost more, to fill in.
   const [layout] = useListLayout("explorer");
   const hiddenColumns = useHidden("explorer", layout, COSTLY, { sorting: sorted });
   const fields = FIELDS.filter((field) => field === "git" || !hiddenColumns.has(field));
 
-  // The folders asked for: those the rows asked for, once the answers before show them.
+  // The directories asked for: those the rows asked for, once the answers before show them.
   const [wanted, setWanted] = useState<string[]>([]);
   const named = wanted.map((path) => ({ path }));
   const answers = useFilesOf(named);
@@ -267,11 +268,11 @@ export function ExplorerView({
     }),
   );
   const client = useQueryClient();
-  // Folders asked for ahead that show nothing, once told: to draw them anew, without a chevron.
+  // Directories asked for ahead that show nothing, once told: to draw them anew, without a chevron.
   const [, setToldEmpty] = useState<ReadonlySet<string>>(NONE);
   const making: Making = {
     loaded: (path) => loaded.get(path) ?? (listedFound ? listedFound.get(path) : undefined),
-    // Also what was asked for ahead, as a folder was pointed at, to tell it shows nothing;
+    // Also what was asked for ahead, as a directory was pointed at, to tell it shows nothing;
     // not once a hint said it may have changed, as only listings in use are asked for again.
     known: (path) => {
       const asked = making.loaded(path);
@@ -286,7 +287,7 @@ export function ExplorerView({
     search,
     apart: (path) => checkouts.has(path),
   };
-  // While it searches, the folders holding matches show them at once from the paths listed;
+  // While it searches, the directories holding matches show them at once from the paths listed;
   // what each holds is asked for once its row comes into view, not all at once.
   const [inView, setInView] = useState<{ root: string | undefined; paths: ReadonlySet<string> }>({
     root,
@@ -294,7 +295,7 @@ export function ExplorerView({
   });
   const seenPaths = inView.root === root ? inView.paths : NONE;
   const holdingFound = new Set(
-    search && root !== undefined ? [...search.folders].map((id) => below(root, id)) : [],
+    search && root !== undefined ? [...search.directories].map((id) => below(root, id)) : [],
   );
   const unseen = (path: string) => holdingFound.has(path) && !seenPaths.has(path);
   const needed =
@@ -302,15 +303,15 @@ export function ExplorerView({
   if (needed.join("\0") !== wanted.join("\0")) setWanted(needed);
 
   const listed: Entry[] = root === undefined ? [] : rows(root, making);
-  const holding = folders(listed);
+  const holding = directories(listed);
   const expanded = Object.fromEntries([...holding.keys()].map((id) => [id, opened.has(id)]));
 
-  // Stepping through the matches, in the tree's order, opens the folders holding the one stepped
-  // to and scrolls to it; closing the find row reveals it among the folders kept open.
+  // Stepping through the matches, in the tree's order, opens the directories holding the one
+  // stepped to and scrolls to it; closing the find row reveals it among the directories kept open.
   const order =
     search && found && root !== undefined
       ? inTreeOrder(
-          rows(root, { ...making, opened: search.folders }),
+          rows(root, { ...making, opened: search.directories }),
           new Set(found.paths.map(bare)),
         )
       : [];
@@ -325,7 +326,7 @@ export function ExplorerView({
   const stepTo = (by: 1 | -1) => {
     const next = order[(current + by + order.length) % order.length];
     if (next === undefined) return;
-    const holders = new Set(foldersOf(next));
+    const holders = new Set(directoriesOf(next));
     setFolds({ ...own, folded: new Set([...own.folded].filter((id) => !holders.has(id))) });
     scrolled.current = undefined;
     step(by);
@@ -338,7 +339,7 @@ export function ExplorerView({
   };
   const closeFind = () => {
     if (currentPath !== undefined) {
-      setKept(new Set([...kept, ...foldersOf(currentPath)]));
+      setKept(new Set([...kept, ...directoriesOf(currentPath)]));
       setRevealed({ root, path: currentPath });
       scrolled.current = undefined;
     }
@@ -347,11 +348,11 @@ export function ExplorerView({
     findButton.current?.focus();
   };
 
-  // The working tree each folder lies in, as git found it with its letters.
+  // The working tree each directory lies in, as git found it with its letters.
   const tops = new Map(wanted.map((path, index) => [path, details[index]?.data?.top ?? undefined]));
   const placeOfRow = (row: Extract<Entry, { type: "entry" }>) =>
     placeOf(row, tops.get(row.parent), known);
-  // The Checkout the shown folder lies in, by the working tree git found it in, if registered.
+  // The Checkout the shown directory lies in, by the working tree git found it in, if registered.
   const shownTop = root === undefined ? undefined : tops.get(root);
   const shownIn =
     shownTop === undefined ? undefined : known.find(({ paths }) => paths.includes(shownTop));
@@ -376,11 +377,11 @@ export function ExplorerView({
     data: listed,
     getRowId: (entry) => entry.id,
     getSubRows: (entry) => entry.subRows,
-    // A folder closed, or open showing nothing yet; not one known to show nothing.
+    // A directory closed, or open showing nothing yet; not one known to show nothing.
     getRowCanExpand: (row) =>
-      row.original.type === "entry" && row.original.folder && !row.original.empty,
+      row.original.type === "entry" && row.original.directory && !row.original.empty,
     state: { sorting: sorted, expanded },
-    manualSorting: true, // the rows come in order, folders first
+    manualSorting: true, // the rows come in order, directories first
     onSortingChange: (change) =>
       setFragment(withSorting(fragment, functionalUpdate(change, sorted), DEFAULT_SORT)),
     enableSortingRemoval: false,
@@ -405,7 +406,7 @@ export function ExplorerView({
       .rows.find(
         ({ original }) => original.type === "entry" && shownPaths(original).includes(shownCurrent),
       );
-    // Not yet listed, e.g. its folder still asked for: tried again as the rows change.
+    // Not yet listed, e.g. its directory still asked for: tried again as the rows change.
     if (row === undefined || !list.current?.scrollTo(row.id)) return;
     scrolled.current = at;
   });
@@ -524,10 +525,10 @@ export function ExplorerView({
         older="files"
         detailsLabel="Details"
         details={() => null}
-        folds={(entry) => entry.type === "entry" && entry.folder && !entry.empty}
-        plain={(entry) => entry.type !== "entry" || !entry.folder || entry.empty}
+        folds={(entry) => entry.type === "entry" && entry.directory && !entry.empty}
+        plain={(entry) => entry.type !== "entry" || !entry.directory || entry.empty}
         showing={(entry) => {
-          if (entry.type !== "entry" || entry.folder) return false;
+          if (entry.type !== "entry" || entry.directory) return false;
           const place = placeOfRow(entry);
           return shownViews.some((shown) => showsFile(shown, place));
         }}
@@ -542,7 +543,7 @@ export function ExplorerView({
         seen={
           search &&
           ((entry) => {
-            if (entry.type !== "entry" || !entry.folder || !unseen(entry.path)) return;
+            if (entry.type !== "entry" || !entry.directory || !unseen(entry.path)) return;
             setInView((was) => ({
               root,
               paths: new Set([...(was.root === root ? was.paths : []), entry.path]),
@@ -551,9 +552,9 @@ export function ExplorerView({
         }
         handle={list}
         ahead={(entry) => {
-          // A closed folder pointed at or focused: what it holds shows at once once opened. One
+          // A closed directory pointed at or focused: what it holds shows at once once opened. One
           // showing nothing, as it turns out, loses its chevron at once: drawn anew for it alone.
-          if (entry.type !== "entry" || !entry.folder || entry.empty || opened.has(entry.id)) {
+          if (entry.type !== "entry" || !entry.directory || entry.empty || opened.has(entry.id)) {
             return;
           }
           const names = filesQuery({ path: entry.path });

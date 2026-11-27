@@ -656,7 +656,8 @@ describe("the Diff View", () => {
 
     /**
      * The Server, answering each file's diff with its patch, its list cut short of `count`;
-     * returns what was asked: how many lists, and the paths of diffs, versions and folders.
+     * returns what was asked: how many lists, and the paths of diffs, versions and untracked
+     * directories.
      */
     function serveAll(count = GROUP.count) {
       const asked = {
@@ -911,9 +912,9 @@ describe("the Diff View", () => {
       expect(shown()).toEqual(["src/", "src/app/", "src/app/main.py", "src/a.py", "top.txt"]);
       // A file folded, then its directory's parent: all below it gone, but its header.
       await userEvent.click(within(region("src/app/main.py")).getByText("main.py"));
-      const folder = screen.getByRole("button", { name: "Files in src/" });
-      await userEvent.click(folder);
-      expect(folder).toHaveAttribute("aria-expanded", "false");
+      const directoryHeader = screen.getByRole("button", { name: "Files in src/" });
+      await userEvent.click(directoryHeader);
+      expect(directoryHeader).toHaveAttribute("aria-expanded", "false");
       expect(shown()).toEqual(["src/", "top.txt"]);
       // Unfolded, the file stays folded as it was.
       await userEvent.click(within(region("src/")).getByText("2 files"));

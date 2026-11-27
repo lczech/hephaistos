@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { KEYS, QUERY_DEFAULTS, refreshChanges } from "./queries";
 
 describe("refreshChanges", () => {
-  it("asks again for a list and its folders, also when named by one of them", () => {
+  it("asks again for a list and its untracked directories, also when named by one of them", () => {
     const client = new QueryClient(QUERY_DEFAULTS);
     const own = { clone: "clone-proj", from: "HEAD", to: "index" };
     const within = [

@@ -1,5 +1,5 @@
 // Trees of paths: the directories that flat paths lie in, as a tree's rows show them. A
-// directory's path ends in `/`, as a folder's does.
+// directory's path ends in `/`, as git writes that of an untracked directory.
 
 import { pathParts } from "../../paths";
 
@@ -10,7 +10,7 @@ export interface Directory<T> {
 }
 
 /**
- * The directory an item's path below `base` shows in: by its path, its own folder; or nested,
+ * The directory an item's path below `base` shows in: by its path, its own directory; or nested,
  * the next one below `base`, else `base` itself.
  */
 function directoryOf(path: string, base: string, nested: boolean): string {

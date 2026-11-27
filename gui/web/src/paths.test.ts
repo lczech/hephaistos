@@ -15,7 +15,7 @@ describe("shortPath", () => {
 });
 
 describe("within", () => {
-  it("is true of a folder and what lies below it, not of look-alikes", () => {
+  it("is true of a directory and what lies below it, not of look-alikes", () => {
     expect(within("/home/me", "/home/me")).toBe(true);
     expect(within("/home/me/x", "/home/me")).toBe(true);
     expect(within("/home/meadow", "/home/me")).toBe(false);
@@ -34,7 +34,7 @@ describe("basename", () => {
 });
 
 describe("pathParts", () => {
-  it("parts a path into its folder and name; a folder's name ends in /", () => {
+  it("parts a path into its directory and name; a directory's name ends in /", () => {
     expect(pathParts("src/views/rows.ts")).toEqual(["src/views/", "rows.ts"]);
     expect(pathParts("README.md")).toEqual(["", "README.md"]);
     expect(pathParts("new/")).toEqual(["", "new/"]);

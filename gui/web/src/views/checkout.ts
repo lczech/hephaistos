@@ -44,7 +44,7 @@ export function cloneOf(
     ?.id;
 }
 
-/** The short name of a Checkout, for the tab: that of its folder, as Repositories shows it. Not
+/** The short name of a Checkout, for the tab: that of its directory, as Repositories shows it. Not
  * the name git has for a Worktree, which tools may make an ID of. */
 export function checkoutName(
   repositories: Repository[] | undefined,

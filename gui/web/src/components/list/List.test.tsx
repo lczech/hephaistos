@@ -115,7 +115,7 @@ const TREE: Node[] = [
   { name: "README", subRows: [] },
 ];
 
-/** A tree of files, its folders folding, each row with a menu. */
+/** A tree of files, its directories folding, each row with a menu. */
 function Tree({ embedded = false, act }: { embedded?: boolean; act?: (name: string) => void }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const columns = node.columns([
@@ -265,13 +265,13 @@ function Basket({
   );
 }
 
-/** The tree of files, its folder open or closed from outside, as by a live update. */
-function Folder({ open }: { open: boolean }) {
+/** The tree of files, its directory open or closed from outside, as by a live update. */
+function Directory({ open }: { open: boolean }) {
   const columns = node.columns([
     node.display({ id: "square", cell: Chevron }),
     node.accessor("name", { header: "name" }),
   ]);
-  const table = useList("folder", "columns", {
+  const table = useList("directory", "columns", {
     columns,
     data: TREE,
     getRowId: (row) => row.name,
@@ -364,11 +364,11 @@ describe("a list, by the keys", () => {
   });
 
   it("focuses the row holding the row focused once that goes, else the row at its place", async () => {
-    const { rerender } = render(<Folder open />);
+    const { rerender } = render(<Directory open />);
     await userEvent.tab();
     await userEvent.keyboard("{ArrowDown}{ArrowDown}");
     expect(itemOf("a.py")).toHaveFocus();
-    rerender(<Folder open={false} />);
+    rerender(<Directory open={false} />);
     expect(itemOf("src")).toHaveFocus();
 
     const { rerender: again } = render(<Basket fruits={["fig", "kiwi", "lime"]} />);

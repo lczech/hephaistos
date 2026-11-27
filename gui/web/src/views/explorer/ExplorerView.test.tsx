@@ -58,7 +58,7 @@ const sizeCell = (text: string) =>
   null;
 
 describe("the Explorer View", () => {
-  it("shows the home directory, folders first, hidden entries in italics", async () => {
+  it("shows the home directory, directories first, hidden entries in italics", async () => {
     serveDisk();
     renderWithQueries(<Explorer />);
     await screen.findByText("notes.md");
@@ -98,7 +98,7 @@ describe("the Explorer View", () => {
     expect(await screen.findByRole("button", { name: "~" })).toBeInTheDocument();
   });
 
-  it("drops the chevron of a folder once it is known to show nothing, as VS Code does", async () => {
+  it("drops the chevron of a directory once it is known to show nothing, as VS Code does", async () => {
     serve({
       "GET /api/info": () => json(info()),
       "GET /api/repositories": () => json([]),
@@ -123,7 +123,7 @@ describe("the Explorer View", () => {
     expect(rowTexts()).toEqual(["void"]);
   });
 
-  it("tells a folder pointed at shows nothing, until a hint says it may have changed", async () => {
+  it("tells a directory pointed at shows nothing, until a hint says it may have changed", async () => {
     let inside: FileEntry[] = [];
     serve({
       "GET /api/info": () => json(info()),
@@ -164,7 +164,7 @@ describe("the Explorer View", () => {
     expect(screen.getByText(".github").closest("[data-ignored]")).toBeNull();
   });
 
-  it("opens a folder, kept so, and leaves hidden entries out when asked", async () => {
+  it("opens a directory, kept so, and leaves hidden entries out when asked", async () => {
     serveDisk();
     const { unmount } = renderWithQueries(<Explorer initial={{ path: "/home/me" }} />);
     const proj = await screen.findByText("proj");
@@ -187,7 +187,7 @@ describe("the Explorer View", () => {
     await userEvent.click(screen.getByRole("button", { name: "Hidden files" })); // as it was
   });
 
-  it("keeps what the other rows draw as a folder opens", async () => {
+  it("keeps what the other rows draw as a directory opens", async () => {
     serveDisk();
     renderWithQueries(<Explorer initial={{ path: "/home/me" }} />);
     const notes = await screen.findByText("notes.md");
@@ -196,7 +196,7 @@ describe("the Explorer View", () => {
     expect(screen.getByText("notes.md")).toBe(notes);
   });
 
-  it("joins no folder with a Checkout it holds alone, which keeps its own row", async () => {
+  it("joins no directory with a Checkout it holds alone, which keeps its own row", async () => {
     const disk: Record<string, FileEntry[]> = {
       "/home/me": [entry("work", { kind: "directory" })],
       "/home/me/work": [entry("proj", { kind: "directory" })],
@@ -220,7 +220,7 @@ describe("the Explorer View", () => {
     await expectSettled();
   });
 
-  it("shows a folder within its root, its path from there, never above", async () => {
+  it("shows a directory within its root, its path from there, never above", async () => {
     serveDisk();
     const { unmount } = renderWithQueries(
       <Explorer initial={{ path: "/home/me/proj", root: "/home/me" }} />,
@@ -243,7 +243,7 @@ describe("the Explorer View", () => {
     expect(await screen.findByText("notes.md")).toBeInTheDocument(); // its root instead
   });
 
-  it("opens a new Terminal in a folder from its menu", async () => {
+  it("opens a new Terminal in a directory from its menu", async () => {
     const requests = serveDisk();
     renderWithQueries(<Explorer initial={{ path: "/home/me", root: "/home/me" }} />);
     fireEvent.contextMenu(await screen.findByText("proj"));
@@ -256,7 +256,7 @@ describe("the Explorer View", () => {
     expect(await created?.clone().json()).toEqual({ directory: "/home/me/proj" });
   });
 
-  it("opens a new Terminal in a folder by its button, here or beside", async () => {
+  it("opens a new Terminal in a directory by its button, here or beside", async () => {
     const requests = serveDisk();
     const open = vi.fn<OpenView>();
     renderWithQueries(<Explorer initial={{ path: "/home/me", root: "/home/me" }} open={open} />);
@@ -270,7 +270,7 @@ describe("the Explorer View", () => {
     fireEvent(button, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
     await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
     expect(open).toHaveBeenLastCalledWith(terminal, { beside: true, preview: true });
-    // The bar's, in the folder shown.
+    // The bar's, in the directory shown.
     await userEvent.click(screen.getByRole("button", { name: "New terminal in this folder" }));
     await waitFor(() => expect(open).toHaveBeenCalledTimes(3));
     const created = requests.filter((request) => request.method === "POST");
@@ -281,7 +281,7 @@ describe("the Explorer View", () => {
     ]);
   });
 
-  it("goes into a folder from its menu, within the same root", async () => {
+  it("goes into a directory from its menu, within the same root", async () => {
     serveDisk();
     renderWithQueries(<Explorer initial={{ path: "/home/me", root: "/home/me" }} />);
     fireEvent.contextMenu(await screen.findByText("proj"));
@@ -292,7 +292,7 @@ describe("the Explorer View", () => {
     expect(await screen.findByText("main.py")).toBeInTheDocument();
   });
 
-  it("links to the changes and history of the Checkout it shows a folder of", async () => {
+  it("links to the changes and history of the Checkout it shows a directory of", async () => {
     serve({
       "GET /api/info": () => json(info()),
       "GET /api/repositories": () =>
@@ -417,7 +417,7 @@ describe("the Explorer View", () => {
     forgetKept();
     renderWithQueries(<Explorer initial={{ path: "/home/me" }} />);
     await waitFor(() => expect(sizeCell("3.4 kB")).not.toBeNull());
-    expect(sizeCell("3 items")).not.toBeNull(); // a folder's entries
+    expect(sizeCell("3 items")).not.toBeNull(); // a directory's entries
     expect(asked).toContain("git,size,modified");
   });
 
@@ -455,7 +455,7 @@ describe("the Explorer View", () => {
     expect(screen.getByText("notes.md")).toBeInTheDocument(); // by the names asked for first
   });
 
-  it("locks a folder it may not list, by the answer's status", async () => {
+  it("locks a directory it may not list, by the answer's status", async () => {
     serve({
       "GET /api/info": () => json(info()),
       "GET /api/repositories": () => json([]),
@@ -484,7 +484,7 @@ describe("the Explorer View", () => {
     expect(icon("gone")).not.toHaveClass("lucide-folder-lock"); // by its status, not its words
   });
 
-  it("keeps a folder's lock and why, while asking again", async () => {
+  it("keeps a directory's lock and why, while asking again", async () => {
     const closed = failing("/home/x/closed: Permission denied", 403);
     serve({
       "GET /api/info": () => json(info()),
@@ -507,7 +507,7 @@ describe("the Explorer View", () => {
     expect(icon()).toHaveClass("lucide-folder-lock");
   });
 
-  it("asks for what a folder holds once, both ways, when focused or pointed at", async () => {
+  it("asks for what a directory holds once, both ways, when focused or pointed at", async () => {
     exactRequests(); // counts what it asks: after a refetch, pointing at it asks again
     const requests = serveDisk();
     renderWithQueries(<Explorer initial={{ path: "/home/me" }} />);
@@ -527,7 +527,7 @@ describe("the Explorer View", () => {
     expect(asked()).toEqual(["", "git"]);
   });
 
-  it("says how many more a folder holds than listed, also while finding in it", async () => {
+  it("says how many more a directory holds than listed, also while finding in it", async () => {
     serve({
       "GET /api/info": () => json(info()),
       "GET /api/repositories": () => json([]),

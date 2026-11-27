@@ -608,13 +608,16 @@ describe("the renderer draws a diff", () => {
     const file = screen.getByRole("region", { name: "src/app/a.txt" });
     const directory = screen.getByRole("region", { name: "src/app/" });
     const scroller = scrollerOf(directory);
-    const folder = directory.firstElementChild as HTMLElement;
+    const directoryHeader = directory.firstElementChild as HTMLElement;
     const header = file.firstElementChild as HTMLElement;
     const box = (element: Element) => element.getBoundingClientRect();
     expect(box(directory).top).toBeLessThan(box(scroller).top); // scrolled into it
-    expect(box(folder).top).toBeCloseTo(box(scroller).top, 0);
-    expect(box(header).top).toBeCloseTo(box(folder).bottom, 0);
-    expect([box(header).left, box(header).right]).toEqual([box(folder).left, box(folder).right]);
+    expect(box(directoryHeader).top).toBeCloseTo(box(scroller).top, 0);
+    expect(box(header).top).toBeCloseTo(box(directoryHeader).bottom, 0);
+    expect([box(header).left, box(header).right]).toEqual([
+      box(directoryHeader).left,
+      box(directoryHeader).right,
+    ]);
   });
 
   it("inline in a narrow Panel, and as it was while hidden", async () => {

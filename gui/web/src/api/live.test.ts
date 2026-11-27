@@ -388,7 +388,7 @@ describe("the live connection", () => {
     expect(invalidated.mock.calls).toEqual(keysOf([...ON_FOCUS, ...ON_FOCUS_GAP]));
   });
 
-  it("asks again for a folder's names alone only where none with fields is kept", async () => {
+  it("asks again for a directory's names alone only where none with fields is kept", async () => {
     const { client } = renderWithQueries(createElement("p"));
     const listing = { path: "", top: null, entries: [], count: 0 };
     client.setQueryData(["files", { path: "/a" }], listing);

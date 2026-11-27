@@ -12,12 +12,12 @@ import {
   entries,
   entryId,
   type Group,
-  isFolder,
+  isUntrackedDirectory,
   type Within,
 } from "./rows";
 
 interface Options {
-  query: ChangesQuery; // the groups', to ask for the files in new folders
+  query: ChangesQuery; // the groups', to ask for the files in untracked directories
   groups: Group[];
   sorted: SortingState;
   onSortedChange: (sorted: SortingState) => void;
@@ -31,24 +31,24 @@ interface Options {
 
 /**
  * The changes as a list's rows (`entries`), for a `List`: groups and directories open until
- * folded; new folders closed until opened, their files asked for then; both as `folded` keeps
- * them. Also how to open all, to fold or unfold all directories, and the list's layout: as the
- * device starts with, as Changes has no choice of it, its narrow look being one line.
+ * folded; untracked directories closed until opened, their files asked for then; both as `folded`
+ * keeps them. Also how to open all, to fold or unfold all directories, and the list's layout: as
+ * the device starts with, as Changes has no choice of it, its narrow look being one line.
  */
 export function useChangesTable(options: Options) {
   const { query, groups, sorted, onSortedChange, ungrouped, nested, totalled } = options;
   const { folded, onFoldedChange } = options;
   // Where a directory folds: apart from the same path in other groups or parts of the View.
   const partOf = (group: Group) => options.part ?? group.name;
-  // New folders are closed until opened, so only those opened are asked about.
+  // Untracked directories are closed until opened, so only those opened are asked about.
   const paths = groups.flatMap((group) =>
     group.changes
-      .filter((change) => isFolder(change) && folded.opened.has(change.path))
+      .filter((change) => isUntrackedDirectory(change) && folded.opened.has(change.path))
       .map((change) => change.path),
   );
   const answers = useChangesWithin(query, paths);
-  const within = (group: Group, folder: Change): Within => {
-    const answer = answers[paths.indexOf(folder.path)];
+  const within = (group: Group, untrackedDirectory: Change): Within => {
+    const answer = answers[paths.indexOf(untrackedDirectory.path)];
     if (answer === undefined || answer.data === undefined) {
       return answer?.isError ? { error: answer.error.message } : undefined;
     }
@@ -59,7 +59,7 @@ export function useChangesTable(options: Options) {
     };
   };
   const grouped = entries(groups, within, sorted, nested);
-  // Directories in new folders too, once their files are there.
+  // Directories in untracked directories too, once their files are there.
   const holding = holdingRows(grouped);
   // A group folds where there are several; one is just their header, always open.
   const several = groups.length > 1;
@@ -75,7 +75,7 @@ export function useChangesTable(options: Options) {
   const most = Math.max(0, ...linesListed(grouped));
   const folds = (entry: Entry) => (entry.type === "group" ? several : foldsWithin(entry));
   const vars = { "--lines-width": `${linesWidth(listed)}ch` } as const; // the List's
-  // Every row that holds rows open, new folders too.
+  // Every row that holds rows open, untracked directories too.
   const openAll = () => onFoldedChange(opening(folded, [...holding.values()], partOf));
   const directories = allDirectories([...holding.values()], expanded, folded, partOf);
   const [layout] = useListLayout("changes");
@@ -118,8 +118,9 @@ export function useChangesTable(options: Options) {
 
 /**
  * The directories listed, in every group, to fold or unfold at once: whether all are open, none
- * (and no new folder opened), or some; and the folds with all open, or all closed. New folders are
- * closed with them, not opened, as that asks for their files. Undefined without directories.
+ * (and no untracked directory opened), or some; and the folds with all open, or all closed.
+ * Untracked directories are closed with them, not opened, as that asks for their files. Undefined
+ * without directories.
  */
 function allDirectories(
   rows: Entry[],
@@ -129,20 +130,22 @@ function allDirectories(
 ): { open: boolean | undefined; folds: (open: boolean) => Folds } | undefined {
   const directories = rows.flatMap((row) => (row.type === "directory" ? [row] : []));
   if (directories.length === 0) return undefined;
-  const folders = rows.flatMap((row) =>
-    row.type === "change" && isFolder(row.change) ? [row] : [],
+  const untrackedDirectories = rows.flatMap((row) =>
+    row.type === "change" && isUntrackedDirectory(row.change) ? [row] : [],
   );
   const opened = (row: Entry) => expanded[entryId(row)] === true;
   let open: boolean | undefined;
   if (directories.every(opened)) open = true;
-  else if (!directories.some(opened) && !folders.some(opened)) open = false;
+  else if (!directories.some(opened) && !untrackedDirectories.some(opened)) open = false;
   const folds = (open: boolean): Folds => {
     let next: Folds = open
       ? folded
       : {
           ...folded,
           opened: new Set(
-            [...folded.opened].filter((path) => !folders.some((row) => row.change.path === path)),
+            [...folded.opened].filter(
+              (path) => !untrackedDirectories.some((row) => row.change.path === path),
+            ),
           ),
         };
     for (const row of directories) {
@@ -154,8 +157,8 @@ function allDirectories(
   return { open, folds };
 }
 
-/** Whether a row that holds rows is open: a group or directory unless folded, a new folder if
- * opened. */
+/** Whether a row that holds rows is open: a group or directory unless folded, an untracked
+ * directory if opened. */
 function isOpen(entry: Entry, folded: Folds, partOf: (group: Group) => string): boolean {
   if (entry.type === "group") return !folded.groups.has(entry.group.name);
   if (entry.type === "directory") {
@@ -188,16 +191,19 @@ function toggled(
   return { ...folded, opened };
 }
 
-/** The folds with all these rows open: groups and directories unfolded, new folders opened. */
+/** The folds with all these rows open: groups and directories unfolded, untracked directories
+ * opened. */
 function opening(folded: Folds, rows: Entry[], partOf: (group: Group) => string): Folds {
   const names = new Set<string>(
     rows.flatMap((row) => (row.type === "group" ? [row.group.name] : [])),
   );
-  const folders = rows.flatMap((row) => (row.type === "change" ? [row.change.path] : []));
+  const untrackedDirectories = rows.flatMap((row) =>
+    row.type === "change" ? [row.change.path] : [],
+  );
   let next: Folds = {
     ...folded,
     groups: new Set([...folded.groups].filter((name) => !names.has(name))),
-    opened: new Set([...folded.opened, ...folders]),
+    opened: new Set([...folded.opened, ...untrackedDirectories]),
   };
   for (const row of rows) {
     if (row.type !== "directory") continue;
@@ -207,7 +213,7 @@ function opening(folded: Folds, rows: Entry[], partOf: (group: Group) => string)
   return next;
 }
 
-/** Each file's lines changed, as far as known, those in new folders opened too. */
+/** Each file's lines changed, as far as known, those in untracked directories opened too. */
 function linesListed(rows: Entry[]): number[] {
   return rows.flatMap((row) => [
     ...(row.type === "change" ? [changedLines(row.change) ?? 0] : []),
@@ -215,19 +221,19 @@ function linesListed(rows: Entry[]): number[] {
   ]);
 }
 
-/** Whether a row other than a group holds rows: a directory, a new folder; files show all
+/** Whether a row other than a group holds rows: a directory, an untracked directory; files show all
  * they have. */
 function foldsWithin(entry: Entry): boolean {
-  return entry.type === "change" ? isFolder(entry.change) : entry.type === "directory";
+  return entry.type === "change" ? isUntrackedDirectory(entry.change) : entry.type === "directory";
 }
 
-/** The rows that hold rows, by their IDs: groups, directories, new folders, those in new folders
- * too. */
+/** The rows that hold rows, by their IDs: groups, directories, untracked directories, those in
+ * untracked directories too. */
 function holdingRows(rows: Entry[]): Map<string, Entry> {
   const holding = new Map<string, Entry>();
   for (const row of rows) {
     if (row.type === "note" || row.type === "total") continue;
-    if (row.type !== "change" || isFolder(row.change)) holding.set(entryId(row), row);
+    if (row.type !== "change" || isUntrackedDirectory(row.change)) holding.set(entryId(row), row);
     for (const [id, entry] of holdingRows(row.subRows)) holding.set(id, entry);
   }
   return holding;

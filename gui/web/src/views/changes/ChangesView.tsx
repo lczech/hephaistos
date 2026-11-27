@@ -22,7 +22,7 @@ import {
   comparison,
   DEFAULT_SORT,
   type Entry,
-  isFolder,
+  isUntrackedDirectory,
   noChanges,
   SORTS,
 } from "../comparison/rows";
@@ -38,8 +38,8 @@ import styles from "./ChangesView.module.css";
  * What changed in a Checkout, as git reads it now: from one Revision to another (its parameters
  * `from` and `to`, picked in its bar), without them since HEAD, in the groups `git status` shows
  * unless chosen together; or what a commit changed (`commit`), its line in the bar instead.
- * Groups and directories open and close, and so do new folders, whose files are asked for once
- * opened.
+ * Groups and directories open and close, and so do untracked directories, whose files are asked for
+ * once opened.
  */
 export function ChangesView({ params, setParams, fragment, setFragment, setTitle }: ViewProps) {
   const checkout = checkoutOf(params);
@@ -87,7 +87,8 @@ export function ChangesView({ params, setParams, fragment, setFragment, setTitle
   const openView = useOpenView();
   const isShown = useIsShown();
   const diffOf = (entry: Entry): Address | undefined => {
-    if (entry.type !== "change" || isFolder(entry.change) || checkout === undefined) return;
+    if (entry.type !== "change" || isUntrackedDirectory(entry.change) || checkout === undefined)
+      return;
     const { group, change } = entry;
     const states: Params =
       answeredCommit === undefined
@@ -188,7 +189,8 @@ export function ChangesView({ params, setParams, fragment, setFragment, setTitle
             <BarGroup>
               <Refresh
                 busy={changes.isFetching}
-                // This query alone: its list and its folders, not other comparisons or Checkouts.
+                // This query alone: its list and its untracked directories, not other comparisons
+                // or Checkouts.
                 onClick={() => refreshChanges(client, query)}
               />
             </BarGroup>

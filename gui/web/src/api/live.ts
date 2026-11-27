@@ -102,7 +102,7 @@ class AskAgain {
       if (name !== "files") {
         void client.invalidateQueries({ queryKey: KEYS[name] }, { cancelRefetch: false });
       } else {
-        // All marked as maybe changed, as a folder asked for ahead is trusted only until then;
+        // All marked as maybe changed, as a directory asked for ahead is trusted only until then;
         // asked again, those `listingsAskedAgain` says.
         const predicate = listingsAskedAgain(client);
         void client.invalidateQueries({ queryKey: KEYS.files, refetchType: "none" });

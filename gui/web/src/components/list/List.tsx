@@ -304,7 +304,7 @@ export function List<TData extends RowData>({
   const byId = new Map(rows.map((row) => [row.id, row]));
   // The row focused, the only selection, by its ID, kept as rows change; with where it was and
   // the rows holding it, nearest first, to focus another once it goes: the one holding it, as a
-  // folder closed; else the row now at its place, or the one before where it was the last.
+  // directory closed; else the row now at its place, or the one before where it was the last.
   const [focused, setFocused] = useState<{ id: string; index: number; holders: string[] }>();
   const focusOf = (id: string) => {
     const holders: string[] = [];

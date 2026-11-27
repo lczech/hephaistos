@@ -65,7 +65,7 @@ declare function cssVars(vars: object): object;
 });
 
 // Each override of `noRestrictedImports` in biome.json sets its options anew, so restates each
-// restriction: the cases below take each folder of an override, so that a copy missed fails.
+// restriction: the cases below take each directory of an override, so that a copy missed fails.
 const OVERRIDDEN = ["layout", "views/changes", "views/diff", "views/comparison", "components/diff"];
 
 // Only layout/ uses dockview (ADR 005).
@@ -82,8 +82,9 @@ it("has lint keep dockview in layout/", () => {
 // each other, nor it them.
 it("has lint keep the Changes and Diff Views apart", () => {
   const apart = "never importing each other";
-  const from = (folder: string) => `import { x } from "../${folder}/x";\nexport { x };\n`;
-  const deep = (folder: string) => `import { x } from "../../views/${folder}/x";\nexport { x };\n`;
+  const from = (directory: string) => `import { x } from "../${directory}/x";\nexport { x };\n`;
+  const deep = (directory: string) =>
+    `import { x } from "../../views/${directory}/x";\nexport { x };\n`;
   for (const [at, other] of [
     ["diff", "changes"],
     ["changes", "diff"],

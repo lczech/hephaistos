@@ -3,9 +3,9 @@ import type { Checkout } from "../checkout";
 
 /**
  * What is folded in a Checkout's Views of a kind: paths (files; directories ending in `/`, with
- * all below them) by the part of the View they are in, groups by name; and new folders opened,
- * which are closed unless. A part folds apart from others showing the same paths: each group of
- * Changes, the Diff's stack and its untracked files.
+ * all below them) by the part of the View they are in, groups by name; and untracked directories
+ * opened, which are closed unless. A part folds apart from others showing the same paths: each
+ * group of Changes, the Diff's stack and its untracked files.
  */
 export type Folds = {
   paths: Readonly<Record<string, ReadonlySet<string>>>;
@@ -29,7 +29,8 @@ function checkoutKey(checkout: Checkout): string {
   return "clone" in checkout ? `clone:${checkout.clone}` : `worktree:${checkout.worktree}`;
 }
 
-// The kept sets' names: groups and new folders opened by theirs, a part's paths by the part's.
+// The kept sets' names: groups and untracked directories opened by theirs, a part's paths by the
+// part's.
 const GROUPS = "groups";
 const OPENED = "opened";
 const PART = "paths:";

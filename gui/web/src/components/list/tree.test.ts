@@ -35,15 +35,15 @@ describe("rows asked for once opened", () => {
 });
 
 describe("rows beside each other", () => {
-  type Row = { name: string; size?: number; folder?: boolean };
+  type Row = { name: string; size?: number; directory?: boolean };
   const order = {
-    rank: (row: Row) => (row.folder ? 0 : 1),
+    rank: (row: Row) => (row.directory ? 0 : 1),
     values: { name: (row: Row) => row.name, size: (row: Row) => row.size },
     fallback: "name",
   };
   const rows: Row[] = [
     { name: "b", size: 1 },
-    { name: "d", folder: true },
+    { name: "d", directory: true },
     { name: "a", size: 1 },
     { name: "c" },
     { name: "e", size: 5 },

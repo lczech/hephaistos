@@ -48,7 +48,7 @@ import {
   comparedText,
   comparison,
   groupName,
-  isFolder,
+  isUntrackedDirectory,
   noChanges,
 } from "../comparison/rows";
 import { findOf, NOTHING_TYPED, withFind } from "../find";
@@ -182,7 +182,7 @@ export function DiffView({
   const of = JSON.stringify(listQuery);
   const stackedFiles = groups
     .flatMap((group) => group.changes)
-    .filter((change) => change.status !== "?" && !isFolder(change))
+    .filter((change) => change.status !== "?" && !isUntrackedDirectory(change))
     .map((change) => change.path);
   const stackFolded = partFolded(folded, STACK);
   const hidden = stackedFiles.filter((file) => foldedBy(stackFolded, file) !== undefined);

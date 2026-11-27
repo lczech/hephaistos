@@ -175,7 +175,7 @@ function looksOf(meta: ListMeta | undefined): ChangesLooks {
 export const changesColumns = column.columns([
   column.display({
     id: "square",
-    // In line with the row's path: a tree's chevrons stand before their folders.
+    // In line with the row's path: a tree's chevrons stand before their directories.
     cell: ({ row, table }) => {
       const { folds, top } = looksOf(table.options.meta);
       return folds(row.original) ? <TreeChevron depth={row.depth - top} /> : "";

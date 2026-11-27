@@ -774,7 +774,7 @@ describe("the Checkouts in the Graph View", () => {
     expect(nodes().map((node) => node.x)).toEqual(["-1px", "11px", "-1px", "-1px"]);
   });
 
-  it("tells apart Checkouts in folders of the same name, detached at one commit", async () => {
+  it("tells apart Checkouts in directories of the same name, detached at one commit", async () => {
     const twin = (path: string, worktree: string): Head => ({
       ...elsewhere("twin", "b"),
       path,

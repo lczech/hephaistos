@@ -133,9 +133,12 @@ export function useChanges(query: ChangesQuery) {
   });
 }
 
-/** The changes within each of these folders, as `useChanges` gives them for the Checkout. */
-export function useChangesWithin(query: ChangesQuery, folders: string[]) {
-  return useQueries({ queries: folders.map((path) => changesQuery({ ...query, path })) });
+/** The changes within each of these untracked directories, as `useChanges` gives them for the
+ * Checkout. */
+export function useChangesWithin(query: ChangesQuery, untrackedDirectories: string[]) {
+  return useQueries({
+    queries: untrackedDirectories.map((path) => changesQuery({ ...query, path })),
+  });
 }
 
 /** Which Directory's entries, with which fields: `/api/files`'s parameters. */
@@ -340,7 +343,7 @@ export function useDiffFiles(
 
 /**
  * The hash of `key` up to `length`, its last part a query without `path` and `context`: the same
- * for a list and for each file or folder within it (its `path`), with any lines around
+ * for a list and for each file or directory within it (its `path`), with any lines around
  * (`context`), whatever comes after.
  */
 function hashWithin(key: QueryKey, length: number): string | undefined {
@@ -363,7 +366,8 @@ function refreshWithin(client: QueryClient, own: QueryKey) {
   });
 }
 
-/** Asks again for the changes `query` names and those within its folders, as a list shows. */
+/** Asks again for the changes `query` names and those within its untracked directories, as a list
+ * shows. */
 export function refreshChanges(client: QueryClient, query: ChangesQuery) {
   refreshWithin(client, changesKey(query));
 }

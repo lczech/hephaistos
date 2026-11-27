@@ -33,9 +33,9 @@ const SEARCH_DELAY = 300; // ms after the last key typed
 
 /**
  * A Checkout's commits, newest first, as `git log` walks back from HEAD, or from the branch,
- * tag or commit its parameter `ref` names; with `path`, only those that changed a file or folder,
- * following a file's renames; with `search`, only those whose message has all its words, in
- * any order and case. A commit's row opens all about it; its hash, its changes.
+ * tag or commit its parameter `ref` names; with `path`, only those that changed a file or
+ * directory, following a file's renames; with `search`, only those whose message has all its words,
+ * in any order and case. A commit's row opens all about it; its hash, its changes.
  */
 export function HistoryView({ params, setParams, endTyping, setTitle }: ViewProps) {
   const checkout = checkoutOf(params);

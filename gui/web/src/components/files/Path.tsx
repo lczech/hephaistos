@@ -1,4 +1,4 @@
-// Paths as rows and headers show them: after an icon, the folder quieter than the name.
+// Paths as rows and headers show them: after an icon, the directory quieter than the name.
 
 import { Folder } from "lucide-react";
 import type { ReactNode } from "react";
@@ -8,9 +8,9 @@ import { TextIcon } from "../TextIcon";
 import styles from "./Path.module.css";
 
 /**
- * A path after its icon, its folder quieter, unless `whole`, as a chain of folders joined is one
- * name; struck through if deleted; matches found in it marked, in all of it (`marked`). Cut off
- * where narrow: a file's at its end, a folder's at its start, so that its last part, the one it
+ * A path after its icon, its directory quieter, unless `whole`, as a chain of directories joined is
+ * one name; struck through if deleted; matches found in it marked, in all of it (`marked`). Cut off
+ * where narrow: a file's at its end, a directory's at its start, so that its last part, the one it
  * is, stays.
  */
 export function Path({
@@ -28,7 +28,7 @@ export function Path({
   whole?: boolean;
   marked?: { marks: readonly [number, number][]; current: boolean };
 }) {
-  const [folder, name] = pathParts(shown);
+  const [directory, name] = pathParts(shown);
   return (
     <span className={styles.named}>
       {icon}
@@ -43,7 +43,7 @@ export function Path({
             <Marked text={shown} {...marked} />
           ) : (
             <>
-              {whole ? folder : <span className={styles.folder}>{folder}</span>}
+              {whole ? directory : <span className={styles.directory}>{directory}</span>}
               {name}
             </>
           )}
@@ -53,7 +53,7 @@ export function Path({
   );
 }
 
-/** A directory's path, or the end of it that is `shown`, after a folder's icon. */
+/** A directory's path, or the end of it that is `shown`, after the `Folder` icon. */
 export function DirectoryPath({ shown, path }: { shown: string; path: string }) {
   return (
     <Path

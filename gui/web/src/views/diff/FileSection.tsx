@@ -25,7 +25,7 @@ import {
   type Change,
   changedLines,
   type Entry,
-  isFolder,
+  isUntrackedDirectory,
   originText,
   otherText,
   totals,
@@ -328,7 +328,7 @@ export function DirectorySection({
 }: DirectoryProps) {
   const section = useRef<HTMLElement>(null);
   const toggle = useFolding(section, folded, onFoldedChange);
-  const files = entry.changes.filter((change) => !isFolder(change)).length;
+  const files = entry.changes.filter((change) => !isUntrackedDirectory(change)).length;
   return (
     <section
       ref={section}
@@ -337,7 +337,7 @@ export function DirectorySection({
       data-folded={folded || undefined}
     >
       <FoldHeader
-        className={styles.folder}
+        className={styles.directoryHeader}
         label={`Files in ${entry.path}`}
         what={foldedWith ? `${foldedWith} and all in it` : "the files in this directory"}
         folded={folded}

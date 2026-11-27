@@ -22,7 +22,7 @@ import { ChangesView } from "./ChangesView";
 
 const BRANCH = { head: "abc", branch: "main", upstream: "origin/main", ahead: 2, behind: 0 };
 
-/** A Clone with staged, changed and new files, one a new folder, which holds two more. */
+/** A Clone with staged, changed and new files, one an untracked directory, which holds two more. */
 function serveChanges(): Request[] {
   const answer: Schemas["ChangesJson"] = {
     branch: BRANCH,
@@ -61,7 +61,7 @@ function serveChanges(): Request[] {
       },
     ],
   };
-  const inFolder: Schemas["ChangesJson"] = {
+  const inUntrackedDirectory: Schemas["ChangesJson"] = {
     branch: BRANCH,
     commit: null,
     groups: [
@@ -81,7 +81,9 @@ function serveChanges(): Request[] {
     "GET /api/info": () => json(info()),
     "GET /api/repositories": () => json([repository("proj", [clone("proj")])]),
     "GET /api/changes": (request) =>
-      json(new URL(request.url).searchParams.get("path") === "new/" ? inFolder : answer),
+      json(
+        new URL(request.url).searchParams.get("path") === "new/" ? inUntrackedDirectory : answer,
+      ),
   });
 }
 
@@ -108,7 +110,7 @@ describe("the Changes View", () => {
     const { client } = renderWithQueries(<Changes initial={{ clone: "clone-proj" }} />);
     await screen.findByText("Staged");
     const own = [...KEYS.changes, { clone: "clone-proj" }];
-    const folder = [...KEYS.changes, { clone: "clone-proj", path: "new/" }];
+    const untrackedDirectory = [...KEYS.changes, { clone: "clone-proj", path: "new/" }];
     await userEvent.click(screen.getByText("new/"));
     await screen.findByTitle("new/a.txt");
     const others = [
@@ -119,7 +121,7 @@ describe("the Changes View", () => {
     for (const key of others) client.setQueryData(key, {}); // as other Views left them
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(client.getQueryState(own)?.dataUpdateCount).toBe(2));
-    await waitFor(() => expect(client.getQueryState(folder)?.dataUpdateCount).toBe(2));
+    await waitFor(() => expect(client.getQueryState(untrackedDirectory)?.dataUpdateCount).toBe(2));
     for (const key of others) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
   });
 
@@ -248,11 +250,11 @@ describe("the Changes View", () => {
     });
   });
 
-  it("opens a new folder, asking for the files in it, and closes a group, kept so", async () => {
+  it("opens an untracked directory, asking for the files in it, and closes a group, kept so", async () => {
     const requests = serveChanges();
     const first = renderWithQueries(<Changes initial={{ clone: "clone-proj" }} />);
-    const folder = await screen.findByText("new/");
-    await userEvent.click(folder);
+    const untrackedDirectory = await screen.findByText("new/");
+    await userEvent.click(untrackedDirectory);
     await screen.findByTitle("new/a.txt");
     expect(rows().slice(-3)).toEqual([
       "new folder new/ 2 files, 30 B",
@@ -523,7 +525,7 @@ describe("the Changes View", () => {
     ]);
   });
 
-  it("folds all directories at once, in every group, closing new folders, not opening them", async () => {
+  it("folds all directories at once, in every group, closing untracked directories, not opening them", async () => {
     serveChanges();
     renderWithQueries(<Changes initial={{ clone: "clone-proj" }} />);
     await userEvent.click(await screen.findByText("new/"));
@@ -602,9 +604,14 @@ describe("the Changes View", () => {
     });
   });
 
-  it("scales the bars to the most lines of any file listed, in new folders too", async () => {
+  it("scales the bars to the most lines of any file listed, in untracked directories too", async () => {
     const group = { name: "untracked" as const, from: "index", to: "working-tree", count: 1 };
-    const folder = change("new/", { status: "?", added: null, removed: null, files: 2 });
+    const untrackedDirectory = change("new/", {
+      status: "?",
+      added: null,
+      removed: null,
+      files: 2,
+    });
     const files = [change("new/a.txt", { added: 4 }), change("new/b.txt", { added: 1 })];
     serve({
       "GET /api/info": () => json(info()),
@@ -615,7 +622,7 @@ describe("the Changes View", () => {
           groups: [
             new URL(request.url).searchParams.get("path") === "new/"
               ? { ...group, changes: files, count: 2 }
-              : { ...group, changes: [folder] },
+              : { ...group, changes: [untrackedDirectory] },
           ],
         }),
     });

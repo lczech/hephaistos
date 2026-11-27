@@ -1,4 +1,4 @@
-// What can be done with an entry of the Explorer: a new Terminal in a folder, its Diff and
+// What can be done with an entry of the Explorer: a new Terminal in a directory, its Diff and
 // History, in a lane at the end of its row and in its menu, which can also copy its path. Diff
 // and History need a registered Checkout.
 
@@ -45,7 +45,7 @@ export interface Place {
 
 /**
  * Where an entry is in its working tree's Checkout, `top` as git found it, if registered: by the
- * path the entry was reached by, as registered or resolved. A folder that is a registered
+ * path the entry was reached by, as registered or resolved. A directory that is a registered
  * Checkout is its top, also where what holds it is no working tree, e.g. `~/Repos`.
  */
 export function placeOf(row: Shown, top: string | undefined, known: Known[]): Place | undefined {
@@ -65,7 +65,7 @@ export function placeOf(row: Shown, top: string | undefined, known: Known[]): Pl
 /** An entry's Diff, since HEAD: of a file with changes. */
 function diffOf(row: Shown, place: Place | undefined): Address | undefined {
   const { status, ignored } = row.entry;
-  if (place === undefined || row.folder || status === null || ignored) return undefined;
+  if (place === undefined || row.directory || status === null || ignored) return undefined;
   return { kind: "diff", params: { ...place.checkout, ...SINCE_HEAD, path: place.relative } };
 }
 
@@ -96,15 +96,15 @@ export function showsFile(shown: Address, place: Place | undefined): boolean {
 }
 
 /**
- * The Links of a row: a new Terminal in a folder, its Diff and its History; in the lane at its end,
- * its History last, and in its menu.
+ * The Links of a row: a new Terminal in a directory, its Diff and its History; in the lane at its
+ * end, its History last, and in its menu.
  */
 function rowLinks(row: Shown, place: Place | undefined) {
   const diff = diffOf(row, place);
   const history = historyOf(row, place);
   const name = row.shown;
   return {
-    terminal: row.folder ? terminalLink(row.path, name) : undefined,
+    terminal: row.directory ? terminalLink(row.path, name) : undefined,
     diff: diff && { id: "diff", name: "Diff", label: `Diff of ${name}`, address: diff },
     history: history && {
       id: "history",
@@ -117,7 +117,7 @@ function rowLinks(row: Shown, place: Place | undefined) {
 
 /**
  * The buttons of a row, packed at its end, shown as it is pointed at: its History last, its room
- * kept in a Checkout where the row has none, so that a folder's Terminal and a file's Diff stay
+ * kept in a Checkout where the row has none, so that a directory's Terminal and a file's Diff stay
  * in line with those of rows that have one.
  */
 export function RowActions({ row, place }: { row: Shown; place: Place | undefined }) {
@@ -130,7 +130,7 @@ export function RowActions({ row, place }: { row: Shown; place: Place | undefine
 }
 
 /**
- * A row's menu: going into a folder, showing it in the View instead, or a new Terminal there;
+ * A row's menu: going into a directory, showing it in the View instead, or a new Terminal there;
  * its Diff and History; then copying its path, absolute or in its Checkout.
  */
 export function rowMenu(
@@ -140,7 +140,7 @@ export function rowMenu(
   goInto: (path: string) => void,
 ) {
   const { terminal, diff, history } = rowLinks(row, place);
-  const into: RowAction[] = row.folder
+  const into: RowAction[] = row.directory
     ? [
         {
           id: "into",

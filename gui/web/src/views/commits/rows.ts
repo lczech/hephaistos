@@ -195,8 +195,8 @@ export interface Drawing {
 /** A Checkout of a Clone, as a Graph marks where it is: on the badge of its branch, or by a HEAD
  * badge of its own when detached. */
 export interface CheckedOut {
-  name: string; // the folder of the Clone or Worktree
-  path: string; // where it is, telling apart Checkouts in folders of the same name
+  name: string; // the directory of the Clone or Worktree
+  path: string; // where it is, telling apart Checkouts in directories of the same name
   worktree: boolean; // a Worktree, else the main working tree of the Clone
   branch: string | null; // null when detached
   commit: string | null; // null on an unborn branch

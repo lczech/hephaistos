@@ -1,6 +1,6 @@
 // What a list's trees share, whatever their rows are: rows within rows that are asked for once
 // opened, notes standing in for them, the order of rows beside each other, and what is folded,
-// kept in this browser. Paths and folders are `components/files/`'.
+// kept in this browser. Paths and directories are `components/files/`'.
 
 import { useAtom } from "@tanstack/react-store";
 import type { SortingState } from "@tanstack/react-table";
@@ -49,8 +49,8 @@ export function loadedRows<T, R>(
 
 /**
  * How rows beside each other are ordered: those of a lower `rank` first, whatever the order
- * chosen, e.g. folders before files; then by the column sorted by, its values by `values`, those
- * without one last either way; ties, and an order not chosen, by the `fallback` column. Texts
+ * chosen, e.g. directories before files; then by the column sorted by, its values by `values`,
+ * those without one last either way; ties, and an order not chosen, by the `fallback` column. Texts
  * compare by their characters' codes, or as `collator` compares them, e.g. as people sort names.
  */
 export interface Order<T> {

@@ -19,7 +19,7 @@ function row(path: string, fields: Partial<Shown> = {}, entry = {}): Shown {
     parent: path.slice(0, path.lastIndexOf("/")),
     shown: name,
     entry: fileEntry(name, entry),
-    folder: false,
+    directory: false,
     empty: false,
     subRows: [],
     ...fields,
@@ -50,8 +50,8 @@ describe("where an entry is in its Checkout", () => {
     });
   });
 
-  it("is the top of a Checkout for its own folder, also in a folder that is no working tree", () => {
-    const top = row("/home/me/link", { folder: true });
+  it("is the top of a Checkout for its own directory, also in a directory that is no working tree", () => {
+    const top = row("/home/me/link", { directory: true });
     expect(placeOf(top, undefined, known)).toEqual({
       checkout: { clone: "clone-proj" },
       relative: "",
@@ -113,14 +113,14 @@ describe("a row's menu", () => {
   });
 
   it("offers no History for what git ignores or does not track, nor for `.git`", () => {
-    const folder = { folder: true };
+    const directory = { directory: true };
     const cases: [string, object][] = [
       ["/data/proj/build", { ignored: true }],
       ["/data/proj/new", { status: "?", index: "?", worktree: "?" }],
       ["/data/proj/.git", {}], // git's own, which it never reports
     ];
     for (const [path, git] of cases) {
-      const menu = rowMenu(row(path, folder, git), place, openers(), vi.fn());
+      const menu = rowMenu(row(path, directory, git), place, openers(), vi.fn());
       expect(labels(menu)).toEqual([
         ["Go into folder", "Terminal"],
         ["Copy absolute path", "Copy relative path"],

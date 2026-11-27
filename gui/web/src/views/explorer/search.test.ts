@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { findMatches, findPattern } from "../../components/find/pattern";
 import { type FileEntry, rows } from "./rows";
 import {
-  foldersOf,
+  directoriesOf,
   foundPaths,
   inTreeOrder,
   listedOf,
@@ -41,7 +41,7 @@ describe("finding files by name", () => {
   it("marks matches in names, a path's only as far as they are in its name", () => {
     expect(finding("me").marks.get("src/app/readme.md")).toEqual([[4, 6]]);
     expect(finding("app/ma").marks.get("src/app/main.py")).toEqual([[0, 2]]);
-    expect(finding("src/").marks.size).toBe(0); // in the folders holding them only
+    expect(finding("src/").marks.size).toBe(0); // in the directories holding them only
   });
 
   it("shows the first matches, counting all", () => {
@@ -61,12 +61,12 @@ describe("finding files by name", () => {
     expect(searchNote(finding("x"), undefined)).toBeUndefined();
   });
 
-  it("shows the matches in the folders holding them, listed as the paths name them", () => {
-    expect(foldersOf("src/app/main.py")).toEqual(["src/", "src/app/"]);
+  it("shows the matches in the directories holding them, listed as the paths name them", () => {
+    expect(directoriesOf("src/app/main.py")).toEqual(["src/", "src/app/"]);
     const search = searchOf(["src/app/main.py", "README"]);
     expect([...search.shown]).toEqual(["src/app/main.py", "README", "src", "src/app"]);
     expect([...search.within]).toEqual(["", "src/", "src/app/"]);
-    const listed = listedOf("/r", ["src/app/main.py", "README"], search.folders);
+    const listed = listedOf("/r", ["src/app/main.py", "README"], search.directories);
     expect(listed.get("/r")?.items.map(({ name, kind }) => [name, kind])).toEqual([
       ["src", "directory"],
       ["README", "file"],
@@ -74,13 +74,13 @@ describe("finding files by name", () => {
     expect(listed.get("/r/src/app")?.items.map(({ name }) => name)).toEqual(["main.py"]);
   });
 
-  it("steps through matches in the tree's order, folders first", () => {
+  it("steps through matches in the tree's order, directories first", () => {
     const found = ["README", "src/app/main.py", "src/app/"];
     const search = searchOf(found);
-    const listed = listedOf("/r", found, search.folders);
+    const listed = listedOf("/r", found, search.directories);
     const tree = rows("/r", {
       loaded: (path) => listed.get(path) as { items: FileEntry[]; count: number },
-      opened: search.folders,
+      opened: search.directories,
       hidden: true,
       sorted: [],
       search,

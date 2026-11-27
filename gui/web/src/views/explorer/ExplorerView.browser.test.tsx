@@ -18,19 +18,19 @@ import type { FileEntry } from "./rows";
 
 // How the Explorer's tree lays out, as a browser draws it: what was wrong once, seen only there.
 
-const folder = (name: string, items: number) => fileEntry(name, { kind: "directory", items });
+const directory = (name: string, items: number) => fileEntry(name, { kind: "directory", items });
 
-/** A Checkout at /r: a folder holding a folder of many files, an untracked folder, and files of
- * some sizes. */
+/** A Checkout at /r: a directory holding a directory of many files, an untracked directory, and
+ * files of some sizes. */
 const DISK: Record<string, FileEntry[]> = {
   "/r": [
-    folder("a", 2),
-    { ...folder("new", 0), status: "?" },
+    directory("a", 2),
+    { ...directory("new", 0), status: "?" },
     fileEntry("small.txt", { size: 486 }),
     fileEntry("big.txt", { size: 19_000 }),
     fileEntry("README.md", { size: 5, status: "M", worktree: "M" }),
   ],
-  "/r/a": [folder("b", 40), fileEntry("a1.txt", { size: 1 })],
+  "/r/a": [directory("b", 40), fileEntry("a1.txt", { size: 1 })],
   "/r/a/b": Array.from({ length: 40 }, (_, at) =>
     fileEntry(`f${String(at).padStart(2, "0")}.txt`, { size: at }),
   ),
@@ -108,7 +108,7 @@ function textEnd(element: Element): number {
 }
 
 describe("the Explorer's tree, as drawn", () => {
-  it("lines up sizes' and folders' numbers at their end", async () => {
+  it("lines up sizes' and directories' numbers at their end", async () => {
     await explorer();
     const size = (name: string) => rowOf(name).querySelector("[data-column=size]") as Element;
     await waitFor(() => expect(size("a").textContent).toBe("2 items"));
@@ -135,7 +135,7 @@ describe("the Explorer's tree, as drawn", () => {
     expect(lines.right).toBeLessThan(chevron.right);
   });
 
-  it("shows the guides of rows within folders only while the pointer is over the list", async () => {
+  it("shows the guides of rows within directories only while the pointer is over the list", async () => {
     await explorer();
     await userEvent.click(screen.getByText("a"));
     await screen.findByText("a1.txt");
@@ -148,7 +148,7 @@ describe("the Explorer's tree, as drawn", () => {
     await expect.poll(() => getComputedStyle(guides()).opacity).toBe("1");
   });
 
-  it("keeps open folders in view below the header, deeper ones below and under them", async () => {
+  it("keeps open directories in view below the header, deeper ones below and under them", async () => {
     await explorer();
     await userEvent.click(screen.getByText("a"));
     await userEvent.click(await screen.findByText("b"));
@@ -185,7 +185,7 @@ describe("the Explorer's tree, as drawn", () => {
     expect(box(diff).left).toBeGreaterThanOrEqual(box(row.querySelector("bdi")).left);
   });
 
-  it("shows a new Terminal before the History of a folder, after its name", async () => {
+  it("shows a new Terminal before the History of a directory, after its name", async () => {
     await explorer();
     const row = rowOf("a");
     await userEvent.hover(row.querySelector("bdi") as Element);
@@ -199,7 +199,7 @@ describe("the Explorer's tree, as drawn", () => {
     expect(box(terminal).left).toBeGreaterThanOrEqual(box(row.querySelector("bdi")).left);
   });
 
-  it("keeps a folder's Terminal in line where it has no History, as git does not track it", async () => {
+  it("keeps a directory's Terminal in line where it has no History, as git does not track it", async () => {
     await explorer();
     const terminalOf = async (name: string) => {
       await userEvent.hover(rowOf(name).querySelector("bdi") as Element);
@@ -272,7 +272,7 @@ describe("the Explorer's tree, as drawn", () => {
 });
 
 describe("the Explorer's find, as drawn", () => {
-  it("brings the match found into view, below the folders stuck, far from the view", async () => {
+  it("brings the match found into view, below the directories stuck, far from the view", async () => {
     await explorer();
     await userEvent.click(screen.getByRole("button", { name: "Find files and folders by name" }));
     await userEvent.keyboard("f");
@@ -289,8 +289,8 @@ describe("the Explorer's find, as drawn", () => {
     });
   });
 
-  it("asks what a folder holding matches holds once its row comes into view", async () => {
-    const folders = Array.from({ length: 60 }, (_, at) => `d${String(at).padStart(2, "0")}`);
+  it("asks what a directory holding matches holds once its row comes into view", async () => {
+    const directories = Array.from({ length: 60 }, (_, at) => `d${String(at).padStart(2, "0")}`);
     const asked: string[] = [];
     serve({
       "GET /api/info": () => json(info()),
@@ -301,14 +301,17 @@ describe("the Explorer's find, as drawn", () => {
         const name = path.split("/").at(-1) ?? "";
         const entries =
           path === "/s"
-            ? folders.map((folder) => fileEntry(folder, { kind: "directory" }))
+            ? directories.map((directory) => fileEntry(directory, { kind: "directory" }))
             : [fileEntry(`x${name}.txt`)];
         return json({ path, top: null, entries, count: entries.length });
       },
       "GET /api/files/paths": () =>
         json({
           path: "/s",
-          paths: folders.flatMap((folder) => [`${folder}/`, `${folder}/x${folder}.txt`]),
+          paths: directories.flatMap((directory) => [
+            `${directory}/`,
+            `${directory}/x${directory}.txt`,
+          ]),
           stopped: null,
           limit: null,
         }),

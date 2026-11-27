@@ -1,7 +1,7 @@
-// Finding files and folders by name below the Directory shown: the Server lists every path
-// below it once (`/api/files/paths`), a folder's ending in `/`; the find row's worker matches
+// Finding files and directories by name below the Directory shown: the Server lists every path
+// below it once (`/api/files/paths`), a directory's ending in `/`; the find row's worker matches
 // them as typed, names, or paths below the Directory where what is typed has a `/`. The tree
-// then shows the first matches, in the folders holding them.
+// then shows the first matches, in the directories holding them.
 
 import { useState } from "react";
 import type { Schemas } from "../../api/client";
@@ -12,7 +12,7 @@ import { below, type Entry, type FileEntry, type Search } from "./rows";
 
 export const MAX_SHOWN = 1_000; // matches shown at most; no one steps through more
 
-/** A path below the Directory without a folder's final `/`: `src/`, `src`. */
+/** A path below the Directory without a directory's final `/`: `src/`, `src`. */
 export const bare = (path: string) => path.replace(/\/$/, "");
 
 /** What lines to match were made of: the paths below which Directory, matched how. */
@@ -97,7 +97,7 @@ export function foundPaths(
     if (shown.at(-1) !== path) continue;
     const key = bare(path);
     const from = byPath ? key.length - basename(key).length : 0;
-    if (end <= from) continue; // in the folders holding it, which show it themselves
+    if (end <= from) continue; // in the directories holding it, which show it themselves
     const mark: [number, number] = [Math.max(start - from, 0), end - from];
     const inName = marks.get(key);
     if (inName) inName.push(mark);
@@ -106,23 +106,24 @@ export function foundPaths(
   return { paths: shown, total, more, marks };
 }
 
-/** The folders holding a path, by their IDs: `a/b/c` is in `a/` and `a/b/`. */
-export function foldersOf(path: string): string[] {
+/** The directories holding a path, by their IDs: `a/b/c` is in `a/` and `a/b/`. */
+export function directoriesOf(path: string): string[] {
   const parts = bare(path).split("/").slice(0, -1);
   return parts.map((_, at) => `${parts.slice(0, at + 1).join("/")}/`);
 }
 
-/** What the tree shows of the paths found: them and the folders holding them. */
-export function searchOf(paths: readonly string[]): Search & { folders: Set<string> } {
-  const folders = new Set(paths.flatMap(foldersOf));
+/** What the tree shows of the paths found: them and the directories holding them. */
+export function searchOf(paths: readonly string[]): Search & { directories: Set<string> } {
+  const directories = new Set(paths.flatMap(directoriesOf));
   return {
-    shown: new Set([...paths, ...folders].map(bare)),
-    within: new Set(["", ...folders]),
-    folders,
+    shown: new Set([...paths, ...directories].map(bare)),
+    within: new Set(["", ...directories]),
+    directories,
   };
 }
 
-/** An entry as a path names it, until its folder's listing tells more: a folder, else a file. */
+/** An entry as a path names it, until its directory's listing tells more: a directory, else a
+ * file. */
 function entryOf(path: string): FileEntry {
   const name = basename(path);
   return {
@@ -143,17 +144,17 @@ function entryOf(path: string): FileEntry {
 }
 
 /**
- * What the folders holding the paths found hold of them, by their paths, as listings would give
+ * What the directories holding the paths found hold of them, by their paths, as listings would give
  * it: to show them at once, before their listings come.
  */
 export function listedOf(
   root: string,
   paths: readonly string[],
-  folders: ReadonlySet<string>,
+  directories: ReadonlySet<string>,
 ): Map<string, { items: FileEntry[]; count: number }> {
   const listed = new Map<string, { items: FileEntry[]; count: number }>();
-  for (const path of new Set([...folders, ...paths])) {
-    const parent = foldersOf(path).at(-1) ?? "";
+  for (const path of new Set([...directories, ...paths])) {
+    const parent = directoriesOf(path).at(-1) ?? "";
     const at = parent === "" ? root : below(root, parent);
     const found = listed.get(at) ?? { items: [], count: 0 };
     found.items.push(entryOf(path));
@@ -163,7 +164,7 @@ export function listedOf(
   return listed;
 }
 
-/** The paths found, as their rows come in the tree, its folders all open: to step through. */
+/** The paths found, as their rows come in the tree, its directories all open: to step through. */
 export function inTreeOrder(rows: readonly Entry[], found: ReadonlySet<string>): string[] {
   return rows.flatMap((row) =>
     row.type === "entry"

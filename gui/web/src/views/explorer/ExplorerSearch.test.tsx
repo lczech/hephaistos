@@ -11,17 +11,18 @@ import { ExplorerView } from "./ExplorerView";
 import type { FileEntry } from "./rows";
 
 const entry = fileEntry;
-const folder = (name: string) => entry(name, { kind: "directory" });
+const directory = (name: string) => entry(name, { kind: "directory" });
 
-/** A disk, by folder: what each holds. */
+/** A disk, by directory: what each holds. */
 const DISK: Record<string, FileEntry[]> = {
-  "/home/me": [folder("proj"), folder("deep"), entry(".bashrc"), entry("notes.md")],
+  "/home/me": [directory("proj"), directory("deep"), entry(".bashrc"), entry("notes.md")],
   "/home/me/proj": [entry("main.py"), entry("old", { kind: "symlink", target: "gone" })],
-  "/home/me/deep": [folder("inner")],
+  "/home/me/deep": [directory("inner")],
   "/home/me/deep/inner": [entry("x.txt")],
 };
 
-/** Every path below a folder of the disk, as the Server lists them: folders ending in `/`. */
+/** Every path below a directory of the disk, as the Server lists them: directories ending in
+ * `/`. */
 function pathsBelow(path: string, prefix = ""): string[] {
   return (DISK[path] ?? []).flatMap((found) =>
     found.kind === "directory"
@@ -82,7 +83,8 @@ function watchNames(): { seen: string[][]; stop: () => void } {
   return { seen, stop: () => observer.disconnect() };
 }
 
-/** Adds an entry to the home directory for this test only, a folder holding `entries`, if given. */
+/** Adds an entry to the home directory for this test only, a directory holding `entries`, if
+ * given. */
 function addToHome(added: FileEntry, entries?: FileEntry[]) {
   const home = DISK["/home/me"] ?? [];
   home.unshift(added);
@@ -118,7 +120,7 @@ const status = () => document.querySelector("search output");
 
 // How the match found comes into view, which jsdom cannot show: `ExplorerView.browser.test.tsx`.
 describe("finding in the Explorer", () => {
-  it("shows matches in the folders holding them, marked, revealing the one found once closed", async () => {
+  it("shows matches in the directories holding them, marked, revealing the one found once closed", async () => {
     serveDisk();
     await finding("ma");
     await waitFor(() => expect(rowTexts()).toEqual(["proj", "main.py"]));
@@ -132,22 +134,22 @@ describe("finding in the Explorer", () => {
     expect(screen.getByText("main.py").closest("[data-current]")).not.toBeNull();
   });
 
-  it("steps through matches in the tree's order, opening the folder stepped into", async () => {
+  it("steps through matches in the tree's order, opening the directory stepped into", async () => {
     serveDisk();
     await finding("m");
     await waitFor(() => expect(status()).toHaveTextContent("1 of 2"));
     expect(document.querySelector("[data-current]")).toHaveTextContent("main.py");
     await userEvent.click(screen.getByRole("button", { name: "Close all folders" }));
-    expect(rowTexts()).toEqual(["proj", "notes.md"]); // the search's folders folded
+    expect(rowTexts()).toEqual(["proj", "notes.md"]); // the search's directories folded
     const next = screen.getByRole("button", { name: "Next match" });
     await userEvent.click(next);
     await waitFor(() => expect(status()).toHaveTextContent("2 of 2"));
     expect(document.querySelector("[data-current]")).toHaveTextContent("notes.md");
-    await userEvent.click(next); // round to the first, its folder opened again
+    await userEvent.click(next); // round to the first, its directory opened again
     await waitFor(() => expect(rowTexts()).toEqual(["proj", "main.py", "notes.md"]));
   });
 
-  it("starts a search typed anew with its folders open, as folded for the one before", async () => {
+  it("starts a search typed anew with its directories open, as folded for the one before", async () => {
     serveDisk();
     await finding("m");
     await waitFor(() => expect(rowTexts()).toEqual(["proj", "main.py", "notes.md"]));
@@ -157,7 +159,7 @@ describe("finding in the Explorer", () => {
     await waitFor(() => expect(rowTexts()).toEqual(["proj", "main.py"]));
   });
 
-  it("matches paths where what is typed has a `/`, and folders, opening to all they hold", async () => {
+  it("matches paths where what is typed has a `/`, and directories, opening to all they hold", async () => {
     serveDisk();
     await finding("proj/ma");
     await waitFor(() => expect(rowTexts()).toEqual(["proj", "main.py"]));
@@ -169,7 +171,7 @@ describe("finding in the Explorer", () => {
     await waitFor(() => expect(rowTexts()).toEqual(["proj", "main.py", "old"]));
   });
 
-  it("leaves hidden files out while they are, and folders unjoined", async () => {
+  it("leaves hidden files out while they are, and directories unjoined", async () => {
     exactRequests(); // counts what it asks
     const requests = serveDisk();
     await finding("bash");
@@ -196,7 +198,7 @@ describe("finding in the Explorer", () => {
   });
 
   it("reveals what it found only below the Directory it found it in", async () => {
-    addToHome(folder("inner"), [entry("x.txt")]); // as in deep/: the same path below another
+    addToHome(directory("inner"), [entry("x.txt")]); // as in deep/: the same path below another
     serveDisk();
     await finding("x", { path: "/home/me/deep" });
     await waitFor(() => expect(rowTexts()).toEqual(["inner", "x.txt"]));
@@ -208,7 +210,7 @@ describe("finding in the Explorer", () => {
     expect(document.querySelector("[data-current]")).toBeNull();
   });
 
-  it("reveals a folder found among those joined, once closed", async () => {
+  it("reveals a directory found among those joined, once closed", async () => {
     serveDisk();
     await finding("inner");
     await waitFor(() => expect(rowTexts()).toEqual(["deep", "inner"]));
@@ -232,7 +234,7 @@ describe("finding in the Explorer", () => {
     expect(listed).toEqual(["false", "true"]);
   });
 
-  it("lists the folder and the paths below it again on Refresh", async () => {
+  it("lists the directory and the paths below it again on Refresh", async () => {
     exactRequests(); // counts what it asks
     const requests = serveDisk();
     await finding("");
@@ -314,7 +316,7 @@ describe("finding in the Explorer", () => {
   }, async () => {
     const many = Array.from({ length: 1_500 }, (_, at) => `f-${String(at).padStart(4, "0")}.txt`);
     addToHome(
-      folder("many"),
+      directory("many"),
       many.map((name) => entry(name)),
     );
     serveDisk({ paths: ["many/", ...many.map((name) => `many/${name}`)] });

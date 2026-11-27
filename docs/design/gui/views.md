@@ -164,9 +164,9 @@ A table's rows come newest first, with their columns as the Server describes the
 The Changes View lists the files a comparison changes, grouped and nested as chosen ([comparisons](#comparisons)).
 A file's row opens its Diff; directories and groups fold.
 A toggle in the bar, before that of the tree, folds all directories at once, in every group, in a tree or flat, or unfolds them all; neither is on while mixed.
-Folding closes new directories too; unfolding leaves them closed, as opening one asks for its files.
-Untracked files and new directories, which may be anything left lying about, come last where they have a group of their own.
-In one list, they sort among the others, new directories first, as directories come before files.
+Folding closes untracked directories too; unfolding leaves them closed, as opening one asks for its files.
+Untracked files and directories, which may be anything left lying about, come last where they have a group of their own.
+In one list, they sort among the others, untracked directories first, as directories come before files.
 
 ## Diff
 
@@ -209,7 +209,7 @@ The Changes View keeps its own folds so (`hephaistos.folds.changes`).
 Each part of a View folds apart from others showing the same directories: the stack and its untracked files, each group of Changes.
 A directory's fold holds for all below it, however its header reads; one by its path below a folded one says so, and shows with it.
 A toggle in the bar folds all files at once, leaving their headers as an index, or unfolds all; neither is on while mixed.
-Untracked files and new directories come last, listed as Changes lists them, each file's diff shown below its row once opened, or all at once.
+Untracked files and directories come last, listed as Changes lists them, each file's diff shown below its row once opened, or all at once.
 
 ### Look
 

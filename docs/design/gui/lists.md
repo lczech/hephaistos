@@ -24,7 +24,7 @@ A row opens by the button in its first cell, or by a click anywhere else on it b
 The cells of a row update in place as their data comes again, so a selection, the focus or a tooltip in them stays: `List` calls the `cell` of each column, which therefore calls no hooks itself, rather than rendering it as a component, which a View building its columns anew would make a new one each time.
 What a row opens, and how it shows that, is in [interaction](interaction.md#rows):
 - details below it;
-- the rows within it, where it folds (`getSubRows`, `data-depth`): the Changes View's groups, directories with changes, and new directories, whose files are asked for once opened;
+- the rows within it, where it folds (`getSubRows`, `data-depth`): the Changes View's groups, directories with changes, and untracked directories, whose files are asked for once opened;
 - another View, as a link does, e.g. a changed file its Diff;
 - nothing, where it shows all it has, e.g. a note.
 

@@ -8,7 +8,7 @@ describe("checkoutName", () => {
       clone("proj", {
         worktrees: [
           worktree("proj", "feature"),
-          // as Orca makes them: the name git has for it an ID, the folder named by the user
+          // as Orca makes them: the name git has for it an ID, the directory named by the user
           worktree("proj", "2837265-1d6db581", {
             path: "/home/me/workspaces/proj/git-graph",
           }),
@@ -17,12 +17,12 @@ describe("checkoutName", () => {
     ]),
   ];
 
-  it("names a Clone and a Worktree by their folders", () => {
+  it("names a Clone and a Worktree by their directories", () => {
     expect(checkoutName(repositories, { clone: "clone-proj" })).toBe("proj");
     expect(checkoutName(repositories, { worktree: "wt-proj-feature" })).toBe("feature");
   });
 
-  it("names a Worktree by its folder, not by git's name for it", () => {
+  it("names a Worktree by its directory, not by git's name for it", () => {
     expect(checkoutName(repositories, { worktree: "wt-proj-2837265-1d6db581" })).toBe("git-graph");
   });
 

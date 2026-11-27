@@ -345,12 +345,12 @@ interface Node {
 }
 
 const node = listColumnHelper<Node>();
-const FOLDER: Node = {
+const DIRECTORY: Node = {
   name: "src",
   subRows: Array.from({ length: 30 }, (_, at) => ({ name: `file ${at + 1}`, subRows: [] })),
 };
 
-/** A tree in a Panel as high as a few rows, its folder open, quiet and marked as shown. */
+/** A tree in a Panel as high as a few rows, its directory open, quiet and marked as shown. */
 function Tree({ embedded = false, menu = false }: { embedded?: boolean; menu?: boolean }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({ src: true });
   const columns = node.columns([
@@ -359,7 +359,7 @@ function Tree({ embedded = false, menu = false }: { embedded?: boolean; menu?: b
   ]);
   const table = useList("tree", "columns", {
     columns,
-    data: [FOLDER],
+    data: [DIRECTORY],
     getRowId: (row) => row.name,
     getSubRows: (row) => row.subRows,
     getRowCanExpand: (row) => row.original.subRows.length > 0,
@@ -487,7 +487,7 @@ describe("a list as a tree, its row stuck", () => {
 });
 
 /** A tree part of a page that scrolls, below and above other content, as the Diff's. */
-/** A tree within a page, its folder open; `onDraw` told of each row's name drawn. */
+/** A tree within a page, its directory open; `onDraw` told of each row's name drawn. */
 function PageTree({ onDraw, above = 100 }: { onDraw?: () => void; above?: number }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({ src: true });
   const columns = node.columns([
@@ -502,7 +502,7 @@ function PageTree({ onDraw, above = 100 }: { onDraw?: () => void; above?: number
   ]);
   const table = useList("page-tree", "columns", {
     columns,
-    data: [FOLDER, { name: "after", subRows: [] }],
+    data: [DIRECTORY, { name: "after", subRows: [] }],
     getRowId: (row) => row.name,
     getSubRows: (row) => row.subRows,
     getRowCanExpand: (row) => row.original.subRows.length > 0,
@@ -597,7 +597,7 @@ describe("a tree part of a page", () => {
 const nested = (count: number, name: string): Node[] =>
   Array.from({ length: count }, (_, at) => ({ name: `${name} ${at + 1}`, subRows: [] }));
 
-/** A compact tree two folders deep, sorted by name, in one layout or the other. */
+/** A compact tree two directories deep, sorted by name, in one layout or the other. */
 function Deep({ layout }: { layout: ListLayout }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({ src: true, inner: true });
   const columns = node.columns([
@@ -1316,7 +1316,7 @@ describe("a list's rows, by the keys, as drawn", () => {
   });
 });
 
-/** The tree of files as given, its folder open or closed from outside, as by a live update. */
+/** The tree of files as given, its directory open or closed from outside, as by a live update. */
 function Folding({ open }: { open: boolean }) {
   const columns = node.columns([
     node.display({ id: "square", cell: Chevron }),
@@ -1324,7 +1324,7 @@ function Folding({ open }: { open: boolean }) {
   ]);
   const table = useList("folding", "columns", {
     columns,
-    data: [FOLDER, { name: "README", subRows: [] }],
+    data: [DIRECTORY, { name: "README", subRows: [] }],
     getRowId: (row) => row.name,
     getSubRows: (row) => row.subRows,
     getRowCanExpand: (row) => row.original.subRows.length > 0,

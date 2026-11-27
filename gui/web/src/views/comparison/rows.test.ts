@@ -70,7 +70,7 @@ describe("the rows", () => {
     ]);
   });
 
-  it("hold a directory's changes, directories and new folders before files", () => {
+  it("hold a directory's changes, directories and untracked directories before files", () => {
     const [row] = entries(
       [
         group("untracked", [
@@ -122,9 +122,9 @@ describe("the rows", () => {
     ]);
   });
 
-  // Untracked files and new folders come last where they have a group of their own; in one list,
-  // new folders come first, as directories do, and untracked files sort among the others.
-  it("lists new folders first in one list, and untracked files among the others by path", () => {
+  // Untracked files and directories come last where they have a group of their own; in one list,
+  // untracked directories come first, as directories do, and untracked files sort among the others.
+  it("lists untracked directories first in one list, and untracked files among the others by path", () => {
     const listed = [
       change("b.txt"),
       change("a.txt", { status: "?" }),
@@ -218,15 +218,20 @@ describe("the rows", () => {
     ]);
   });
 
-  it("nest a new folder's files in its directories", () => {
+  it("nest an untracked directory's files in its directories", () => {
     const found = { items: [change("new/2.txt"), change("new/x/1.txt")], count: 2 };
     const [row] = entries([group("untracked", [SPREAD[5] as Change])], () => found, [], true);
     expect(outline(row?.subRows ?? [])).toEqual(["new/", "  x/", "    1.txt", "  2.txt"]);
   });
 
-  it("hold a folder's files once asked, and say so meanwhile", () => {
-    const folder = change("new/", { status: "?", added: null, removed: null, files: 2 });
-    const untracked = group("untracked", [folder]);
+  it("hold an untracked directory's files once asked, and say so meanwhile", () => {
+    const untrackedDirectory = change("new/", {
+      status: "?",
+      added: null,
+      removed: null,
+      files: 2,
+    });
+    const untracked = group("untracked", [untrackedDirectory]);
     const asking = entries([untracked], nothingWithin, []);
     expect(asking[0]?.subRows[0]?.subRows).toMatchObject([
       { type: "note", text: "Loading files…" },

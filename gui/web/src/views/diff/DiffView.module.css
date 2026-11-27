@@ -8,7 +8,7 @@
 
 .diff {
   /* A directory's header: a line, its padding and its border's two hairlines. */
-  --folder-height: calc(1lh + 2 * var(--space-1) + 2 * var(--space-hair));
+  --directory-header-height: calc(1lh + 2 * var(--space-1) + 2 * var(--space-hair));
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -28,7 +28,7 @@
  * keeps the next directory as close, so that folding it moves nothing below but what it held,
  * and folded ones read as a list; a file after it stays apart, as it is not in it. Folded
  * files after each other read as a list too. */
-.folder + *,
+.directoryHeader + *,
 .totals + *,
 .directory[data-folded] + .directory,
 .file[data-folded] + .file[data-folded] {
@@ -37,19 +37,19 @@
 
 /* As a file's header is, so that their paths and lines line up, but quieter: no box; a
  * directory's with a line below, staying at the top; the totals above all, scrolling away. */
-.folder,
+.directoryHeader,
 .totals {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
-  height: var(--folder-height);
+  height: var(--directory-header-height);
   padding: var(--space-1) var(--space-2);
   border: 1px solid transparent;
   font-size: var(--text-normal);
 }
 
-.folder {
+.directoryHeader {
   position: sticky;
   top: 0;
   z-index: 2;
@@ -57,7 +57,7 @@
   background: var(--background);
 }
 
-.folder[data-foldable] {
+.directoryHeader[data-foldable] {
   cursor: pointer;
 }
 
@@ -89,7 +89,7 @@
 
 /* In a directory, below its header. */
 .directory .header {
-  top: var(--folder-height);
+  top: var(--directory-header-height);
 }
 
 /* One of many: a click on it folds its diff, or unfolds it. */

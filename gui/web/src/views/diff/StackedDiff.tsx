@@ -14,7 +14,7 @@ import {
   entryId,
   filesText,
   type Group,
-  isFolder,
+  isUntrackedDirectory,
   kindCounts,
   moreText,
   totals,
@@ -26,10 +26,11 @@ import { type DiffShow, DirectorySection, FileBody, FileSection } from "./FileSe
 
 const BY_PATH: SortingState = [{ id: "path", desc: false }];
 
-/** The files' rows in the order a list shows them, those within rows too; not folders. */
+/** The files' rows in the order a list shows them, those within rows too; not untracked
+ * directories. */
 function filesOf(rows: Entry[]): Extract<Entry, { type: "change" }>[] {
   return rows.flatMap((row) =>
-    row.type === "change" && !isFolder(row.change) ? [row] : filesOf(row.subRows),
+    row.type === "change" && !isUntrackedDirectory(row.change) ? [row] : filesOf(row.subRows),
   );
 }
 
@@ -57,7 +58,7 @@ export const UNTRACKED = "untracked";
 
 interface Props {
   groups: Group[]; // the changes compared, as `/api/changes` has them
-  query: ChangesQuery; // which, to ask for the files in new folders
+  query: ChangesQuery; // which, to ask for the files in untracked directories
   base: Omit<DiffQuery, "path">; // each file's diff, but its path
   show: DiffShow;
   nested: boolean; // directories in their parents, as Changes lists them
@@ -102,7 +103,7 @@ export function StackedDiff(props: Props) {
           </DirectorySection>
         );
       }
-      if (row.type !== "change" || isFolder(row.change)) return null; // more: said at the end
+      if (row.type !== "change" || isUntrackedDirectory(row.change)) return null; // more: said at the end
       return (
         <FileSection
           key={row.change.path}
@@ -144,11 +145,11 @@ function Totals({ groups }: { groups: Group[] }) {
 }
 
 interface UntrackedProps extends Omit<Props, "groups"> {
-  groups: Group[]; // with only the untracked files and new folders
+  groups: Group[]; // with only the untracked files and directories
 }
 
 /**
- * Untracked files and new folders, which may be anything left lying about: listed as Changes
+ * Untracked files and directories, which may be anything left lying about: listed as Changes
  * lists them, a file's diff shown below its row once opened, or all of them at once.
  */
 function Untracked(props: UntrackedProps) {
@@ -166,7 +167,8 @@ function Untracked(props: UntrackedProps) {
     nested,
     part: UNTRACKED,
   });
-  // All shown: every file's row open, those found in new folders too, but those closed again.
+  // All shown: every file's row open, those found in untracked directories too, but those closed
+  // again.
   const [all, setAll] = useState(false);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
