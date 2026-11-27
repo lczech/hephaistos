@@ -154,4 +154,4 @@ Matches are marked on what is drawn, the current one stronger, its line too: in 
 The current match is brought into view, also from lines not drawn yet; once only, not again as its diff is drawn anew, e.g. an untracked file's scrolled away and back (`seen`).
 What is looked for is in the address's fragment while the row is open (`find=`, and `case`, `word`, `regex` while on); the current match is not.
 Matching runs in a Web Worker, ended after 5 s, so that a regular expression running away cannot hang the page.
-It runs on the page only where there are no workers (WebKit's tests).
+It runs on the page only where there are no workers.

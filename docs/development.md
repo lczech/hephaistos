@@ -126,10 +126,6 @@ Reports for upstream are in [ideas](ideas/gui.md#upstream).
   Only `components/diff/` imports it, as lint makes sure (`gui/biome.json`), so that what an upgrade may change is there.
   Rather than Dependabot: whenever a step touches the Diff View or `components/diff/`, read its changelog since the pin, tell the user what is new and worth having, and upgrade only once they agree.
   On upgrading, check again what `Diff.tsx` relies on: the variables and attributes of `unsafeCSS`, and `metrics.lineHeight` measured in `DiffScroll`, read only when an instance is made, hence the `key`; with wrapping off, Pierre never measures rows, and a wrong height made rows flicker near chunk boundaries with `gui.code.size = 10`.
-- The browser tests in WebKit run without Web Workers (`gui/web/src/test/browser.ts`, `provide: { workers }` in `gui/vitest.config.ts`), since 2026-10-22: the WebKit of Playwright (webkit-2370, WPE) crashes when several module workers load a large module (Shiki) at once, round after round, under the Vite dev server.
-  Reported as microsoft/playwright#43582 (maybe the same as #42330), which holds its reproduction.
-  The issue was closed with a fix in webkit-2386 (microsoft/playwright#43743), which Playwright 1.65.0 includes; we pin 1.64.1.
-  When Playwright updates WebKit, run the reproduction again, and once it no longer crashes, drop the workaround.
 
 ## Branches and worktrees
 

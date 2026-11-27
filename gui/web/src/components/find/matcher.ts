@@ -1,6 +1,6 @@
 // Finding runs in a worker, so that the page stays responsive and a regular expression that takes
 // too long (e.g. `(a+)+$` on many a's) can be stopped: JS cannot interrupt one, but a worker can
-// be ended. Where there are no workers, as in WebKit's tests (`test/browser.ts`), on the page.
+// be ended. Where there are no workers, on the page.
 import FindWorker from "./find.worker.ts?worker";
 import { findMatches, type Match, type Pattern, type Per } from "./pattern";
 

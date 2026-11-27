@@ -13,8 +13,7 @@ function pattern(text: string, regex = false): Pattern {
   return made;
 }
 
-// Where there are workers: not WebKit's tests (`test/browser.ts`).
-describe.skipIf(typeof Worker === "undefined")("finding in a worker", () => {
+describe("finding in a worker", () => {
   it("finds the pattern's matches", async () => {
     expect(await found(["a b a", "b"], pattern("a"))).toEqual({
       matches: [

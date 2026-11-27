@@ -133,11 +133,7 @@ export default defineConfig({
             headless: true,
             screenshotFailures: false,
             viewport: { width: 1280, height: 800 },
-            // WebKit's without workers: `src/test/browser.ts`.
-            instances: browsers.map((browser) => ({
-              browser,
-              provide: { workers: browser !== "webkit", fuzz },
-            })),
+            instances: browsers.map((browser) => ({ browser, provide: { fuzz } })),
           },
         },
       },
