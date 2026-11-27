@@ -1,5 +1,4 @@
 import dataclasses
-import json
 import re
 import uuid
 from pathlib import Path
@@ -12,15 +11,15 @@ from hephaistos.cli.main import app
 from hephaistos.core.observers import clones as observer
 from hephaistos.core.state.checkouts import CheckoutState
 from hephaistos.core.utils.ids import Timestamp
-from support import clone, create, git
+from support import cli_json, clone, create, git
 
 runner = CliRunner()
 
 
 @pytest.fixture
-def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def repo(paths: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A set-up Machine with Clone `repo` of Repository `proj`, as the working directory."""
-    monkeypatch.setenv("HEPHAISTOS_HOME", str(tmp_path / "home"))
+    del paths
     runner.invoke(app, ["setup", "--name", "laptop"])
     runner.invoke(app, ["repo", "register", "proj"])
     repo = clone(create(tmp_path / "origin"), tmp_path / "repo")
@@ -65,7 +64,7 @@ def test_events_are_listed(repo: Path) -> None:
         "from",
         start,
     ]
-    [event] = json.loads(runner.invoke(app, ["event", "list", "-n", "1", "--json"]).output)
+    [event] = cli_json("event", "list", "-n", "1")
     assert event["payload"]["branch"] == "feature"
 
 
@@ -81,7 +80,7 @@ def test_refresh(repo: Path) -> None:
     fields = [re.split(r"\s{2,}", line, maxsplit=1) for line in shown.splitlines()]
     for field in (["status", "?1"], ["upstream", "origin/main"], ["branches", "feature, main"]):
         assert field in fields
-    assert json.loads(runner.invoke(app, ["clone", "show", "--json"]).output)["untracked"] == 1
+    assert cli_json("clone", "show")["untracked"] == 1
 
 
 BASE = CheckoutState(

@@ -22,12 +22,6 @@ from hephaistos.core.utils.paths import Paths
 from support import Spawn
 
 
-@pytest.fixture
-def set_up(paths: Paths) -> Paths:
-    machines.set_up(paths, "test")
-    return paths
-
-
 def _clock(paths: Paths) -> Timestamp:
     with read_session(paths) as session:
         value = session.meta("clock")
@@ -54,9 +48,9 @@ def test_sessions_need_setup(paths: Paths) -> None:
         pass
 
 
-def test_setup_only_once(set_up: Paths) -> None:
+def test_setup_only_once(machine: Paths) -> None:
     with pytest.raises(AlreadySetUpError):
-        machines.set_up(set_up)
+        machines.set_up(machine)
 
 
 def test_failed_setup_leaves_nothing_set_up(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -95,27 +89,27 @@ def test_journal_mode_follows_filesystem(paths: Paths, monkeypatch: pytest.Monke
         assert session.journal_mode == "delete"
 
 
-def test_local_filesystem_uses_wal(set_up: Paths) -> None:
-    with read_session(set_up) as session:
+def test_local_filesystem_uses_wal(machine: Paths) -> None:
+    with read_session(machine) as session:
         assert session.journal_mode == "wal"
 
 
-def test_read_session_cannot_write(set_up: Paths) -> None:
+def test_read_session_cannot_write(machine: Paths) -> None:
     with (
-        read_session(set_up) as session,
+        read_session(machine) as session,
         pytest.raises(sqlite3.OperationalError, match="readonly"),
     ):
         session.conn.execute("DELETE FROM events")
 
 
-def test_write_session_persists_clock(set_up: Paths) -> None:
-    before = _clock(set_up)
-    with write_session(set_up) as session:
+def test_write_session_persists_clock(machine: Paths) -> None:
+    before = _clock(machine)
+    with write_session(machine) as session:
         first = session.tick()
         second = session.tick()
     assert before < first < second
-    assert _clock(set_up) == second
-    with write_session(set_up) as session:
+    assert _clock(machine) == second
+    with write_session(machine) as session:
         assert session.tick() > second
 
 
@@ -125,17 +119,17 @@ def _add_and_fail(paths: Paths) -> None:
         raise ValueError("rolled back")
 
 
-def test_events_are_logged_once_committed(set_up: Paths, caplog: pytest.LogCaptureFixture) -> None:
+def test_events_are_logged_once_committed(machine: Paths, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level("INFO")
     with pytest.raises(ValueError, match="rolled back"):
-        _add_and_fail(set_up)
+        _add_and_fail(machine)
     [rolled_back] = caplog.records
     assert rolled_back.levelname == "WARNING"
     assert rolled_back.getMessage() == "rolled back: ValueError: rolled back"
     assert vars(rolled_back)["events"] == 1
     assert rolled_back.exc_info is None
     caplog.clear()
-    with write_session(set_up) as session:
+    with write_session(machine) as session:
         added = repositories.register(session, "kept")
     [logged] = caplog.records
     assert logged.getMessage() == "recorded repository.registered"
@@ -161,7 +155,7 @@ for number in range(int(sys.argv[2])):
 
 
 def test_concurrent_writers_wait_and_keep_the_clock_in_commit_order(
-    set_up: Paths, tmp_path: Path, spawned: Spawn
+    machine: Paths, tmp_path: Path, spawned: Spawn
 ) -> None:
     writers, sessions_each = 4, 25
     start = tmp_path / "start"
@@ -177,7 +171,7 @@ def test_concurrent_writers_wait_and_keep_the_clock_in_commit_order(
     for process in processes:
         _, errors = process.communicate(timeout=60)
         assert process.returncode == 0, errors
-    with read_session(set_up) as session:
+    with read_session(machine) as session:
         times = [
             row[0]
             for row in session.conn.execute(
@@ -187,48 +181,50 @@ def test_concurrent_writers_wait_and_keep_the_clock_in_commit_order(
         names = {row[0] for row in session.conn.execute("SELECT name FROM registry_repositories")}
     assert len(times) == writers * sessions_each
     assert all(earlier < later for earlier, later in itertools.pairwise(times))
-    assert _clock(set_up) == times[-1]
+    assert _clock(machine) == times[-1]
     assert len(names) == writers * sessions_each
 
 
-def test_reading_does_not_wait_for_a_write_session(set_up: Paths) -> None:
-    with write_session(set_up) as session:
+def test_reading_does_not_wait_for_a_write_session(machine: Paths) -> None:
+    with write_session(machine) as session:
         repositories.register(session, "pending")
-        with read_session(set_up) as reading:
+        with read_session(machine) as reading:
             assert repositories.summaries(reading) == []
-    with read_session(set_up) as reading:
+    with read_session(machine) as reading:
         assert [summary.repository.name for summary in repositories.summaries(reading)] == [
             "pending"
         ]
 
 
-def test_database_busy_too_long_is_reported(set_up: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_database_busy_too_long_is_reported(
+    machine: Paths, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(sessions, "BUSY_TIMEOUT_MS", 50)
-    holder = sqlite3.connect(set_up.database, autocommit=True)
+    holder = sqlite3.connect(machine.database, autocommit=True)
     try:
         holder.execute("BEGIN IMMEDIATE")  # another writer, writing for long
         busy = r"^the database stayed busy for 0\.05 s; try again$"
-        with pytest.raises(DatabaseBusyError, match=busy), write_session(set_up):
+        with pytest.raises(DatabaseBusyError, match=busy), write_session(machine):
             pass
-        with read_session(set_up) as session:  # reading does not wait
+        with read_session(machine) as session:  # reading does not wait
             assert session.clock_value > 0
     finally:
         holder.execute("ROLLBACK")
         holder.close()
 
 
-def test_write_session_rolls_back_on_error(set_up: Paths) -> None:
+def test_write_session_rolls_back_on_error(machine: Paths) -> None:
     def delete_events_then_fail() -> None:
-        with write_session(set_up) as session:
+        with write_session(machine) as session:
             session.tick()
             session.conn.execute("DELETE FROM events")
             raise RuntimeError
 
-    before = _clock(set_up)
+    before = _clock(machine)
     with pytest.raises(RuntimeError):
         delete_events_then_fail()
-    assert _clock(set_up) == before
-    with read_session(set_up) as session:
+    assert _clock(machine) == before
+    with read_session(machine) as session:
         assert session.conn.execute("SELECT count(*) FROM events").fetchone()[0] > 0
 
 
@@ -259,11 +255,11 @@ def test_write_session_rolls_back_on_error(set_up: Paths) -> None:
     ],
 )
 def test_another_schema_is_reported_by_how_it_differs(
-    set_up: Paths, version: int, schema_hash: str, message: str
+    machine: Paths, version: int, schema_hash: str, message: str
 ) -> None:
-    with sqlite3.connect(set_up.database) as conn:
+    with sqlite3.connect(machine.database) as conn:
         conn.execute(f"PRAGMA user_version = {version}")
         conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_hash'", (schema_hash,))
     conn.close()
-    with pytest.raises(SchemaMismatchError, match=message), read_session(set_up):
+    with pytest.raises(SchemaMismatchError, match=message), read_session(machine):
         pass

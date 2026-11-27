@@ -7,21 +7,20 @@ import pytest
 from hephaistos.core.db import raw, values
 from hephaistos.core.db.sessions import read_session, write_session
 from hephaistos.core.db.tables import Category, Table
-from hephaistos.core.registry import machines, repositories
+from hephaistos.core.registry import repositories
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import Timestamp
 from hephaistos.core.utils.paths import Paths
 
 
 @pytest.fixture
-def set_up(paths: Paths) -> Paths:
+def set_up(machine: Paths) -> Paths:
     """A Machine with Repositories `one` and `two`."""
-    machines.set_up(paths, "laptop")
-    with write_session(paths) as session:
+    with write_session(machine) as session:
         repositories.register(session, "one")
-    with write_session(paths) as session:
+    with write_session(machine) as session:
         repositories.register(session, "two")
-    return paths
+    return machine
 
 
 def _change(paths: Paths, *statements: str) -> None:

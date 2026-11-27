@@ -5,13 +5,7 @@ import pytest
 
 from hephaistos.core.utils import graph, history, tips
 from hephaistos.core.utils.tips import Between
-from support import clone, create, git
-
-
-def _commit(repo: Path, message: str, at: int | None = None) -> str:
-    dated = [f"--date=@{at}"] if at is not None else []
-    git(repo, "commit", "--quiet", "--allow-empty", "--message", message, *dated)
-    return git(repo, "rev-parse", "HEAD")
+from support import clone, commit, create, git
 
 
 def _tips(repo: Path, hidden: tuple[str, ...] = ()) -> tips.Tips:
@@ -35,14 +29,14 @@ def _counts(found: tips.Tips) -> list[tuple[str, str, int]]:
 def repo(tmp_path: Path) -> Path:
     """main three ahead of where feature left it, feature two ahead; the first commit before."""
     repo = create(tmp_path / "repo", commits=0)
-    _commit(repo, "first")
-    _commit(repo, "base")
+    commit(repo, "first")
+    commit(repo, "base")
     git(repo, "switch", "--quiet", "--create", "feature")
-    _commit(repo, "feature 1")
-    _commit(repo, "feature 2")
+    commit(repo, "feature 1")
+    commit(repo, "feature 2")
     git(repo, "switch", "--quiet", "main")
     for number in range(3):
-        _commit(repo, f"main {number + 1}")
+        commit(repo, f"main {number + 1}")
     return repo
 
 
@@ -64,10 +58,10 @@ def test_keeps_the_tips_where_they_part_and_the_first_commit(repo: Path) -> None
 
 def test_dates_the_commits_left_out(tmp_path: Path) -> None:
     repo = create(tmp_path / "repo", commits=0)
-    _commit(repo, "first", at=1_700_001_000)
-    _commit(repo, "older", at=1_700_002_000)
-    _commit(repo, "newer", at=1_700_003_000)
-    _commit(repo, "tip", at=1_700_004_000)
+    commit(repo, "first", "--date=@1700001000")
+    commit(repo, "older", "--date=@1700002000")
+    commit(repo, "newer", "--date=@1700003000")
+    commit(repo, "tip", "--date=@1700004000")
     [line] = _tips(repo).lines
     assert (line.count, line.newest, line.oldest) == (
         2,
@@ -78,8 +72,8 @@ def test_dates_the_commits_left_out(tmp_path: Path) -> None:
 
 def test_counts_a_branch_merged_and_gone_in_the_line_it_was_merged_into(repo: Path) -> None:
     git(repo, "switch", "--quiet", "--create", "topic", "main")
-    _commit(repo, "topic 1")
-    _commit(repo, "topic 2")
+    commit(repo, "topic 1")
+    commit(repo, "topic 2")
     git(repo, "switch", "--quiet", "main")
     git(repo, "merge", "--quiet", "--no-ff", "--message", "merge topic", "topic")
     git(repo, "branch", "--quiet", "--delete", "topic")
@@ -92,7 +86,7 @@ def test_counts_a_branch_merged_and_gone_in_the_line_it_was_merged_into(repo: Pa
 def test_draws_a_branch_still_there_merged_and_where_it_went_on(repo: Path) -> None:
     git(repo, "merge", "--quiet", "--no-ff", "--message", "merge feature", "feature")
     git(repo, "switch", "--quiet", "feature")
-    _commit(repo, "feature 3")
+    commit(repo, "feature 3")
     found = _tips(repo)
     assert _subjects(found) == {"feature 3", "merge feature", "feature 2", "base", "first"}
     assert _counts(found) == [
@@ -128,7 +122,7 @@ def test_keeps_commits_asked_for_where_the_walk_has_them(repo: Path) -> None:
     assert _subjects(found) == {"merge feature", "feature 2", "base", "first"}
     assert ("merge feature", "feature 2", 0) in _counts(found)  # its side drawn, as walked from
     git(repo, "switch", "--quiet", "--create", "aside", "feature~2")
-    aside = _commit(repo, "aside")
+    aside = commit(repo, "aside")
     git(repo, "switch", "--quiet", "main")
     elsewhere = tips.tips(repo, starts, order="topo", keep=[aside])
     assert "aside" not in _subjects(elsewhere)  # not on the walk: not walked to for it
@@ -141,11 +135,11 @@ def test_keeps_nothing_without_starts(repo: Path) -> None:
 def test_counts_each_side_of_a_criss_cross_apart(tmp_path: Path) -> None:
     """Two branches merging each other: each line counts what its newer end has alone."""
     repo = create(tmp_path / "repo", commits=0)
-    _commit(repo, "first")
+    commit(repo, "first")
     git(repo, "branch", "other")
-    _commit(repo, "main 1")
+    commit(repo, "main 1")
     git(repo, "switch", "--quiet", "other")
-    _commit(repo, "other 1")
+    commit(repo, "other 1")
     git(repo, "merge", "--quiet", "--no-ff", "--message", "other takes main", "main")
     git(repo, "switch", "--quiet", "main")
     git(repo, "merge", "--quiet", "--no-ff", "--message", "main takes other", "other~")
@@ -169,7 +163,7 @@ def test_reads_commits_in_the_order_asked(repo: Path) -> None:
 def test_a_shallow_clone_ends_at_its_oldest_commit(tmp_path: Path) -> None:
     source = create(tmp_path / "source", commits=0)
     for number in range(4):
-        _commit(source, f"c{number}")
+        commit(source, f"c{number}")
     shallow = clone(source, tmp_path / "shallow", depth=2)
     found = _tips(shallow)  # no parent cut off is looked up
     assert _subjects(found) == {"c3", "c2"}

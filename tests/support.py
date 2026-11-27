@@ -20,9 +20,10 @@ from pathlib import Path
 from typing import Any, Self
 
 import pytest
+from typer.testing import CliRunner
 
 import guards
-from hephaistos.cli.main import run
+from hephaistos.cli.main import app, run
 from hephaistos.core.db.sessions import write_session
 from hephaistos.core.db.tables import Table
 from hephaistos.core.events.kinds import EventKind
@@ -107,6 +108,12 @@ def git(path: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
+def commit(path: Path, message: str, *args: str) -> str:
+    """Commits what is staged in `path`, even nothing, with `message`; returns the new HEAD."""
+    git(path, "commit", "--quiet", "--allow-empty", "--message", message, *args)
+    return git(path, "rev-parse", "HEAD")
+
+
 def create(
     path: Path, *, commits: int = 1, origin: str | None = None, object_format: str = "sha1"
 ) -> Path:
@@ -180,6 +187,19 @@ def foreign_clone(paths: Paths, repository: str, path: Path) -> Clone:
     return clone
 
 
+def cli_json(*args: str) -> Any:  # noqa: ANN401 - any JSON value
+    """What a command prints with `--json`, parsed; fails the test unless it succeeds."""
+    result = CliRunner().invoke(app, [*args, "--json"])
+    assert result.exit_code == 0, result.output
+    return json.loads(result.stdout)  # not `output`, which holds stderr too
+
+
+def cli_fields(*args: str) -> list[list[str]]:
+    """What a command prints as [label, value] pairs, e.g. `show`; labels may hold single spaces."""
+    output = CliRunner().invoke(app, list(args)).output
+    return [re.split(r"\s{2,}", line, maxsplit=1) for line in output.splitlines()]
+
+
 def run_cli(monkeypatch: pytest.MonkeyPatch, *args: str, program: str = "hephaistos") -> object:
     """Runs a command as the entry point does, run as `program`; returns its exit code."""
     monkeypatch.setattr("sys.argv", [program, *args])
@@ -223,7 +243,7 @@ def desktop_checkout(tmp_path: Path, electron: str | None, *, built: bool = True
     return checkout
 
 
-def eventually[T](check: Callable[[], T], timeout: float = 20.0) -> T:
+def eventually[T](check: Callable[[], T | None], timeout: float = 20.0) -> T:
     """The first true result of `check()`, asked every 20 ms, e.g. for what another process
     does; fails the test after `timeout` seconds.
 
@@ -309,8 +329,7 @@ def _of_the_test(held: int, pid: int, run: str) -> bool:
     try:  # a child, not reaped: WNOWAIT leaves it so
         os.waitid(os.P_PIDFD, held, os.WEXITED | os.WNOHANG | os.WNOWAIT)
     except ChildProcessError:
-        told = eventually(lambda: _names_run(held, pid, run))
-        return told is not None and told[0]
+        return eventually(lambda: _names_run(held, pid, run))[0]
     return True
 
 

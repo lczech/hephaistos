@@ -9,7 +9,7 @@ from hephaistos.core.db.tables import Table
 from hephaistos.core.events import events
 from hephaistos.core.events.kinds import EventKind
 from hephaistos.core.observers import clones as observer
-from hephaistos.core.registry import clones, machines, records, repositories
+from hephaistos.core.registry import clones, records, repositories
 from hephaistos.core.registry.clones import Candidate, CloneDetails
 from hephaistos.core.registry.filesystems import Filesystem
 from hephaistos.core.registry.mounts import Mount
@@ -21,11 +21,10 @@ from support import clone, create, git, submodule
 
 
 @pytest.fixture
-def set_up(paths: Paths) -> Paths:
-    machines.set_up(paths, "laptop")
-    with write_session(paths) as session:
+def set_up(machine: Paths) -> Paths:
+    with write_session(machine) as session:
         repositories.register(session, "proj")
-    return paths
+    return machine
 
 
 def add(paths: Paths, path: Path, repository: str = "proj") -> CloneDetails:

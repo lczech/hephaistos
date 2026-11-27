@@ -11,7 +11,6 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from hephaistos.core.db.sessions import read_session
-from hephaistos.core.registry import machines
 from hephaistos.core.state import terminals
 from hephaistos.core.terminals import actions
 from hephaistos.core.terminals.tmux import TmuxKeeper, listable
@@ -55,10 +54,9 @@ def test_escaped_text_is_one_printable_line(text: str) -> None:
 
 
 @pytest.fixture
-def set_up(paths: Paths, keeper: TmuxKeeper) -> Paths:
+def set_up(keeper: TmuxKeeper, machine: Paths) -> Paths:
     del keeper  # its server ended afterwards
-    machines.set_up(paths, "laptop")
-    return paths
+    return machine
 
 
 @pytest.fixture(params=["C.UTF-8", "C"])

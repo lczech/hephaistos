@@ -6,12 +6,7 @@ import pytest
 from hephaistos.core.utils import graph
 from hephaistos.core.utils.graph import Head, Standing
 from hephaistos.core.utils.history import Next, history, refs
-from support import clone, create, git, needs_git
-
-
-def _commit(repo: Path, message: str) -> str:
-    git(repo, "commit", "--quiet", "--allow-empty", "--message", message)
-    return git(repo, "rev-parse", "HEAD")
+from support import clone, commit, create, git, needs_git
 
 
 @pytest.fixture
@@ -20,10 +15,10 @@ def repo(tmp_path: Path) -> Path:
     repo = create(tmp_path / "repo", commits=1)
     git(repo, "branch", "old")
     git(repo, "switch", "--quiet", "--create", "feature")
-    _commit(repo, "on feature")
+    commit(repo, "on feature")
     git(repo, "switch", "--quiet", "main")
-    _commit(repo, "main 1")
-    _commit(repo, "main 2")
+    commit(repo, "main 1")
+    commit(repo, "main 2")
     return repo
 
 
@@ -105,7 +100,7 @@ def test_counts_by_branches_where_tags_have_their_names(
 
 def test_the_default_branch_against_its_upstream(repo: Path, tmp_path: Path) -> None:
     copy = clone(repo, tmp_path / "copy")
-    _commit(copy, "not pushed")
+    commit(copy, "not pushed")
     git(repo, "commit", "--quiet", "--allow-empty", "--message", "not fetched")
     git(copy, "fetch", "--quiet")
     found = graph.standings(copy, "main", refs(copy))
@@ -114,7 +109,7 @@ def test_the_default_branch_against_its_upstream(repo: Path, tmp_path: Path) -> 
 
 def test_walks_start_from_all_local_branches_and_detached_heads(repo: Path, tmp_path: Path) -> None:
     git(repo, "worktree", "add", "--quiet", "--detach", str(tmp_path / "loose"), "main~1")
-    aside = _commit(tmp_path / "loose", "only in the detached worktree")
+    aside = commit(tmp_path / "loose", "only in the detached worktree")
     # The branches as git lists them, the most recent first: those made in a second in any order.
     *branches, last = graph.starts(repo, "local", (), refs(repo))
     assert (sorted(branches), last) == (
@@ -175,7 +170,7 @@ def test_a_walk_from_starts_goes_on_in_pages(repo: Path) -> None:
 
 def test_detached_heads_against_the_default_branch(repo: Path, tmp_path: Path) -> None:
     git(repo, "worktree", "add", "--quiet", "--detach", str(tmp_path / "loose"), "main~2")
-    _commit(tmp_path / "loose", "aside")
+    commit(tmp_path / "loose", "aside")
     found = graph.detached_standings(repo, "main", graph.heads(repo))
     loose = git(tmp_path / "loose", "rev-parse", "HEAD")
     assert found == {loose: Standing(1, 2, "main")}

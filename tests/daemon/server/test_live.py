@@ -8,7 +8,6 @@ import stat
 import subprocess
 import sys
 import threading
-import time
 import uuid
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
@@ -22,7 +21,6 @@ from starlette.websockets import WebSocketDisconnect
 
 from hephaistos.core.db.sessions import ReadSession, write_session
 from hephaistos.core.observers import terminals as observer
-from hephaistos.core.registry import machines
 from hephaistos.core.utils import logs
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon import closing, status
@@ -39,9 +37,7 @@ ORIGIN = "http://127.0.0.1:8264"
 LIVE = "ws://127.0.0.1:8264/api/live"  # in full: the test client's sockets ignore its base URL
 
 
-@pytest.fixture(autouse=True)
-def laptop(paths: Paths) -> None:
-    machines.set_up(paths, "laptop")
+pytestmark = pytest.mark.usefixtures("machine")
 
 
 @pytest.fixture(autouse=True)
@@ -345,6 +341,15 @@ def patient(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(streams, "TOKEN_TIME", 60.0)
 
 
+def _accepted(client: TestClient, url: str) -> bool:
+    """Whether the Server accepts a WebSocket at `url` now."""
+    try:
+        with client.websocket_connect(url):
+            return True
+    except WebSocketDisconnect:
+        return False
+
+
 @pytest.mark.usefixtures("patient")
 @pytest.mark.parametrize("url", [LIVE, _stream()])
 @pytest.mark.parametrize("freed", ["token", "wrong token", "gone"])
@@ -363,20 +368,11 @@ def test_refuses_websockets_past_those_waiting_for_their_token(
         else:
             given = token.token(paths) if freed == "token" else "wrong"
             first.send_json({"token": given})
-        deadline = time.monotonic() + 10
-        while True:  # once the Server took what it sent
-            try:
-                with client.websocket_connect(url):
-                    break
-            except WebSocketDisconnect:
-                assert time.monotonic() < deadline, "no WebSocket accepted again"
-                time.sleep(0.01)
+        eventually(lambda: _accepted(client, url))  # once the Server took what it sent
         live_before = counts.live
         for admitted in range(1, 4):  # in the one place left, each, as they give their token
             sockets.enter_context(_connect(client)).send_json({"token": token.token(paths)})
-            while counts.live < live_before + admitted:
-                assert time.monotonic() < deadline, "the WebSocket with the token was not admitted"
-                time.sleep(0.01)
+            eventually(lambda: counts.live >= live_before + admitted)  # noqa: B023 - called here
 
 
 def test_websockets_that_give_no_token_in_time_wait_no_longer(
@@ -386,14 +382,7 @@ def test_websockets_that_give_no_token_in_time_wait_no_longer(
     monkeypatch.setattr(streams, "TOKEN_TIME", 0.2)
     with contextlib.ExitStack() as sockets:
         _waiting(client, sockets)
-        deadline = time.monotonic() + 10
-        while True:
-            try:
-                with client.websocket_connect(LIVE):
-                    break
-            except WebSocketDisconnect:
-                assert time.monotonic() < deadline, "no WebSocket accepted again"
-                time.sleep(0.05)
+        eventually(lambda: _accepted(client, LIVE))
 
 
 @pytest.mark.parametrize(
@@ -488,10 +477,7 @@ def test_a_client_joining_as_the_loop_ends_gets_a_loop(
     looked.clear()
     with _connect(client) as socket:
         socket.send_json({"token": token.token(paths)})
-        deadline = time.monotonic() + 10
-        while counts.live == 0:  # joined while the first loop still closes
-            assert time.monotonic() < deadline
-            time.sleep(0.01)
+        eventually(lambda: counts.live)  # joined while the first loop still closes
         closed.set()
         assert looked.wait(10), "no loop looks for the client that joined"
 

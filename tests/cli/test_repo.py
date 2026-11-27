@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 
 import pytest
@@ -7,7 +6,7 @@ from typer.testing import CliRunner
 from hephaistos.cli import tty
 from hephaistos.cli.main import app
 from hephaistos.core.utils.errors import HephaistosError
-from support import clone, create, git
+from support import cli_json, clone, create, git
 
 runner = CliRunner()
 
@@ -30,7 +29,7 @@ def test_register_list_rename() -> None:
         "proj   0       -       -",
     ]
     runner.invoke(app, ["repo", "rename", "proj", "project"])
-    data = json.loads(runner.invoke(app, ["repo", "list", "--json"]).output)
+    data = cli_json("repo", "list")
     assert [repository["name"] for repository in data] == ["other", "project"]
 
 
@@ -56,7 +55,7 @@ def test_register_a_directory_suggests_its_clone(
 
 def test_show() -> None:
     runner.invoke(app, ["repo", "register", "proj"])
-    data = json.loads(runner.invoke(app, ["repo", "show", "proj", "--json"]).output)
+    data = cli_json("repo", "show", "proj")
     assert data["name"] == "proj"
     assert data["clones"] == []
 
@@ -66,11 +65,11 @@ def test_show_says_when_the_repository_and_its_clones_were_active(tmp_path: Path
     runner.invoke(app, ["scan", str(tmp_path), "--yes"])
     git(repo, "commit", "--quiet", "--allow-empty", "--message", "two")
     assert runner.invoke(app, ["observe"]).exit_code == 0
-    data = json.loads(runner.invoke(app, ["repo", "show", "repo", "--json"]).output)
+    data = cli_json("repo", "show", "repo")
     [clone_data] = data["clones"]
     assert data["active_at"] is not None
     assert clone_data["active_at"] == data["active_at"]
-    [listed] = json.loads(runner.invoke(app, ["repo", "list", "--json"]).output)
+    [listed] = cli_json("repo", "list")
     assert listed["active_at"] == data["active_at"]
 
 

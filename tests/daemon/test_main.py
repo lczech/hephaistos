@@ -37,18 +37,9 @@ from hephaistos.daemon.server import token
 from hephaistos.daemon.status import Checked, PassStatus, ServerStatus, Status
 from hephaistos.daemon.watcher.watcher import STOPPING, Watcher
 from hephaistos.daemon.watcher.worker import Done, PassFailed, Worker, WorkerDiedError
-from support import SlowGit, Spawn, git, logged
+from support import SlowGit, Spawn, eventually, git, logged
 
 WAIT = 20.0  # seconds a test waits for the Daemon at most
-
-
-def _until[T](found: Callable[[], T | None]) -> T:
-    """What `found` returns once it is something, polling until WAIT has passed."""
-    deadline = time.monotonic() + WAIT
-    while (value := found()) is None:
-        assert time.monotonic() < deadline, "timed out"
-        time.sleep(0.05)
-    return value
 
 
 class Crashing:
@@ -382,7 +373,7 @@ def _messages(paths: Paths) -> list[object]:
 def test_observes_until_stopped(paths: Paths, repo: Path, daemons: Daemons) -> None:
     daemon = daemons()
     try:
-        assert _until(lambda: _running(paths, daemon)).stopped_at is None
+        assert eventually(lambda: _running(paths, daemon)).stopped_at is None
         git(repo, "commit", "--quiet", "--allow-empty", "--message", "two")
 
         def committed() -> bool | None:
@@ -390,7 +381,7 @@ def test_observes_until_stopped(paths: Paths, repo: Path, daemons: Daemons) -> N
                 kinds = [event.kind for event in events.recent(session)]
             return True if "clone.committed" in kinds else None
 
-        _until(committed)
+        eventually(committed)
 
         second = daemons()
         _, err = second.communicate(timeout=WAIT)
@@ -418,7 +409,7 @@ def test_observes_until_stopped(paths: Paths, repo: Path, daemons: Daemons) -> N
 def test_ctrl_c_stops_it_and_a_crash_is_noticed(paths: Paths, daemons: Daemons) -> None:
     status.write(paths.state_dir, Status(41233, "0.1.0", datetime.now(UTC)))  # never stopped
     daemon = daemons()
-    _until(lambda: _running(paths, daemon))
+    eventually(lambda: _running(paths, daemon))
     daemon.send_signal(signal.SIGINT)
     daemon.communicate(timeout=WAIT)
     assert daemon.returncode == 0
@@ -453,7 +444,7 @@ def _server(paths: Paths, daemon: subprocess.Popen[str]) -> ServerStatus | None:
 def test_serves_until_stopped(paths: Paths, daemons: Daemons) -> None:
     daemon = daemons(port=0)  # a free port, as it reports
     try:
-        port = _until(lambda: _server(paths, daemon)).port
+        port = eventually(lambda: _server(paths, daemon)).port
         assert port > 0
         value = token.token(paths)
         status_code, info = _get(port, "/api/info", {"Authorization": f"Bearer {value}"})
@@ -469,7 +460,7 @@ def test_serves_until_stopped(paths: Paths, daemons: Daemons) -> None:
             (401, "wrong token"),
             (400, "this server answers only to localhost, not to evil.example"),
         ]
-        counted = _until(lambda: _server(paths, daemon) if _requests(paths) else None)
+        counted = eventually(lambda: _server(paths, daemon) if _requests(paths) else None)
         assert (counted.requests, counted.refused) == (1, 3)
     finally:
         daemon.send_signal(signal.SIGTERM)
@@ -493,13 +484,13 @@ def _checked(paths: Paths, after: datetime) -> Checked | None:
 def test_records_its_checks_at_start_and_when_asked(paths: Paths, daemons: Daemons) -> None:
     daemon = daemons(port=0)
     try:
-        port = _until(lambda: _server(paths, daemon)).port
-        started = _until(lambda: _checked(paths, datetime.min.replace(tzinfo=UTC)))
+        port = eventually(lambda: _server(paths, daemon)).port
+        started = eventually(lambda: _checked(paths, datetime.min.replace(tzinfo=UTC)))
         assert started.checks[0].name == "git"
         headers = {"Authorization": f"Bearer {token.token(paths)}"}
         status_code, answer = _get(port, "/api/status", headers)
         assert status_code == 200
-        asked = _until(lambda: _checked(paths, started.at))
+        asked = eventually(lambda: _checked(paths, started.at))
         assert [check_json(check) for check in asked.checks] == answer["checks"]
         assert answer["daemon"]["checks"]["checks"] == answer["checks"]
     finally:
@@ -515,10 +506,10 @@ def test_stopping_closes_live_connections_first(paths: Paths, daemons: Daemons) 
     daemon = daemons(port=0)
     stopping = False
     try:
-        port = _until(lambda: _server(paths, daemon)).port
+        port = eventually(lambda: _server(paths, daemon)).port
         with connect(f"ws://127.0.0.1:{port}/api/live", proxy=None) as socket_:
             socket_.send(json.dumps({"token": token.token(paths)}))
-            _until(lambda: _server(paths, daemon) if _live(paths) else None)
+            eventually(lambda: _server(paths, daemon) if _live(paths) else None)
             daemon.send_signal(signal.SIGTERM)
             stopping = True
             code = _close_code(socket_)
@@ -559,8 +550,8 @@ def test_a_taken_port_fails_only_the_server(paths: Paths, daemons: Daemons) -> N
         port = taken.getsockname()[1]
         daemon = daemons(port=port)
         try:
-            failed = _until(lambda: _server(paths, daemon))
-            _until(lambda: _running(paths, daemon))
+            failed = eventually(lambda: _server(paths, daemon))
+            eventually(lambda: _running(paths, daemon))
         finally:
             daemon.send_signal(signal.SIGTERM)
             daemon.communicate(timeout=WAIT)
@@ -573,7 +564,7 @@ def test_a_taken_port_fails_only_the_server(paths: Paths, daemons: Daemons) -> N
 def test_observes_on_request_only(paths: Paths, daemons: Daemons) -> None:
     daemon = daemons(port=0, interval=0)
     try:
-        port = _until(lambda: _server(paths, daemon)).port
+        port = eventually(lambda: _server(paths, daemon)).port
         headers = {"Authorization": f"Bearer {token.token(paths)}"}
         assert _get(port, "/api/observe", headers, method="POST") == (204, None)
         found = status.read(paths.state_dir)
@@ -614,14 +605,14 @@ def _in_thread(port: int, path: str, headers: dict[str, str], method: str = "GET
 @pytest.mark.usefixtures("repo")
 def test_a_second_signal_exits_at_once(paths: Paths, slow_git: SlowGit, daemons: Daemons) -> None:
     daemon = daemons(port=0, interval=0)
-    port = _until(lambda: _server(paths, daemon)).port
+    port = eventually(lambda: _server(paths, daemon)).port
     headers = {"Authorization": f"Bearer {token.token(paths)}"}
     _, (clone,) = _get(port, "/api/clones", headers)
     slow_git.hang.touch()
     _in_thread(port, f"/api/changes?clone={clone['id']}", headers)  # git runs in the Server
-    _until(lambda: slow_git.started.exists() or None)
+    eventually(lambda: slow_git.started.exists() or None)
     daemon.send_signal(signal.SIGTERM)
-    _until(lambda: None if _listening(port) else True)  # it waits for the request
+    eventually(lambda: None if _listening(port) else True)  # it waits for the request
     daemon.send_signal(signal.SIGTERM)
     daemon.communicate(timeout=WAIT)
     assert daemon.returncode == 128 + signal.SIGTERM
@@ -633,15 +624,15 @@ def test_open_requests_finish_when_stopping(
     paths: Paths, slow_git: SlowGit, daemons: Daemons
 ) -> None:
     daemon = daemons(port=0, interval=0)
-    port = _until(lambda: _server(paths, daemon)).port
+    port = eventually(lambda: _server(paths, daemon)).port
     headers = {"Authorization": f"Bearer {token.token(paths)}"}
     slow_git.hang.touch()
     answered = _in_thread(port, "/api/observe", headers, method="POST")
-    _until(lambda: slow_git.started.exists() or None)  # in the pass it waits for
+    eventually(lambda: slow_git.started.exists() or None)  # in the pass it waits for
     daemon.send_signal(signal.SIGTERM)
     _, err = daemon.communicate(timeout=WAIT)
     assert daemon.returncode == 0, err
-    assert _until(lambda: answered or None) == [
+    assert eventually(lambda: answered or None) == [
         (503, {"error": "the pass failed: the daemon is stopping", "checkout": None})
     ]
     errors = [record for record in logged(paths) if record["level"] in {"ERROR", "CRITICAL"}]

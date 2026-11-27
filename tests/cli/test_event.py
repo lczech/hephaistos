@@ -18,6 +18,7 @@ from hephaistos.core.events.kinds import EventKind, Priority, PriorityName
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import new_id, short_id
 from hephaistos.core.utils.paths import Paths
+from support import cli_json
 
 runner = CliRunner()
 
@@ -145,7 +146,7 @@ def test_show_a_payload_that_isnt_an_object(paths: Paths) -> None:
 
 
 def test_json() -> None:
-    [event] = json.loads(runner.invoke(app, ["event", "list", "-n", "1", "--json"]).output)
+    [event] = cli_json("event", "list", "-n", "1")
     assert event["kind"] == "repository.changed"
     assert event["recorded_by"]["name"] == "laptop"
     subject = event["subject"]["id"]
@@ -168,7 +169,7 @@ def test_json() -> None:
 
 
 def test_a_machines_events_say_its_chassis() -> None:
-    [machine] = json.loads(runner.invoke(app, ["machine", "list", "--json"]).output)
+    [machine] = cli_json("machine", "list")
     listed = runner.invoke(app, ["event", "list", "--kind", "machine", "--json"]).output
     [event] = json.loads(listed)
     assert machine["chassis"] is not None
@@ -181,7 +182,7 @@ def test_kinds() -> None:
     assert [line.split() for line in lines[1:]] == [
         [kind.value, kind.default_priority.name.lower()] for kind in EventKind
     ]
-    listed = json.loads(runner.invoke(app, ["event", "kinds", "--json"]).output)
+    listed = cli_json("event", "kinds")
     assert {"kind": "clone.missing", "priority": Priority.HIGH} in listed
     assert len(listed) == len(EventKind)
 
@@ -211,7 +212,7 @@ def test_a_kind_of_a_newer_version_is_shown_raw(paths: Paths) -> None:
     assert row[1:] == ["now", "high", "terminal.opened", "laptop", short_id(subject)]
     assert [found[0] for found in _rows("-k", "terminal")] == [row[0]]
 
-    [event] = json.loads(runner.invoke(app, ["event", "list", "-n", "1", "--json"]).output)
+    [event] = cli_json("event", "list", "-n", "1")
     assert (event["kind"], event["priority"], event["summary"]) == ("terminal.opened", 30, "")
     assert event["subject"] == {
         "id": str(subject),

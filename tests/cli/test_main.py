@@ -13,7 +13,7 @@ from hephaistos.cli.main import app, without_debug
 from hephaistos.core.registry import machines
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths, short_path
-from support import logged, run_cli
+from support import cli_json, logged, run_cli
 
 runner = CliRunner()
 
@@ -176,15 +176,15 @@ def test_machine_list() -> None:
     assert lines[0].split() == ["name", "hostname", "chassis"]
     assert lines[1].split()[:2] == ["*", "laptop"]
     assert lines[1].split()[-1] == "laptop"  # as the tests' stub of systemd says
-    [machine] = json.loads(runner.invoke(app, ["machine", "list", "--json"]).output)
+    [machine] = cli_json("machine", "list")
     assert (machine["name"], machine["this"]) == ("laptop", True)
 
 
 @pytest.mark.usefixtures("paths")
 def test_machine_show_by_name_matches_list() -> None:
     runner.invoke(app, ["setup", "--name", "laptop"])
-    [listed] = json.loads(runner.invoke(app, ["machine", "list", "--json"]).output)
-    shown = json.loads(runner.invoke(app, ["machine", "show", "laptop", "--json"]).output)
+    [listed] = cli_json("machine", "list")
+    shown = cli_json("machine", "show", "laptop")
     assert shown == listed | {"setup": shown["setup"]}
     assert "journal_mode" in shown["setup"]
 
@@ -193,7 +193,7 @@ def test_machine_show_by_name_matches_list() -> None:
 
 
 def _this_id() -> str:
-    return json.loads(runner.invoke(app, ["machine", "show", "--json"]).output)["id"]
+    return cli_json("machine", "show")["id"]
 
 
 def test_setup_sets_up_everything_again_keeping_the_database(

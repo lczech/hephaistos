@@ -15,15 +15,15 @@ import pytest
 
 import guards
 from hephaistos.core import config
-from hephaistos.core.db.sessions import read_session
-from hephaistos.core.registry import machines
+from hephaistos.core.db.sessions import read_session, write_session
+from hephaistos.core.registry import clones, machines, repositories
 from hephaistos.core.state import terminals as terminal_states
 from hephaistos.core.terminals.keeper import KeeperError, Session
 from hephaistos.core.terminals.tmux import TmuxKeeper, scope_of, terminal_scopes
 from hephaistos.core.utils import commit_graph, processes, scopes
 from hephaistos.core.utils.paths import HOME_VARIABLE, PATH_VARIABLES, Paths
 from hephaistos.desktop import apparmor
-from support import KILLED_END, Reaped, Spawn, eventually, hostnamectl
+from support import KILLED_END, Reaped, Spawn, clone, create, eventually, hostnamectl
 
 # Typer reads this when it first formats output: plain text, even where GITHUB_ACTIONS or
 # FORCE_COLOR would colour usage errors and help.
@@ -189,6 +189,24 @@ def paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Paths:
     """Our files in a temporary HEPHAISTOS_HOME, never in the real ones."""
     monkeypatch.setenv("HEPHAISTOS_HOME", str(tmp_path / "home"))
     return Paths.from_environment()
+
+
+@pytest.fixture
+def machine(paths: Paths) -> Paths:
+    """`paths`, with this Machine set up, as `laptop`."""
+    machines.set_up(paths, "laptop")
+    return paths
+
+
+@pytest.fixture
+def repo(machine: Paths, tmp_path: Path) -> Path:
+    """A set-up Machine with Clone `repo` of Repository `proj`, cloned from `origin`."""
+    repo = clone(create(tmp_path / "origin"), tmp_path / "repo")
+    candidate = clones.inspect(repo)
+    with write_session(machine) as session:
+        repositories.register(session, "proj")
+        clones.register(session, "proj", candidate)
+    return repo
 
 
 def kill_server(keeper: TmuxKeeper) -> None:

@@ -25,7 +25,7 @@ from hephaistos.daemon.server import token, web
 from hephaistos.daemon.server.app import create_app
 from hephaistos.daemon.server.guard import Counts
 from hephaistos.daemon.watcher.worker import PassFailed
-from support import FakeWatcher, foreign_clone, git
+from support import FakeWatcher, cli_json, commit, foreign_clone, git
 from support import clone as clone_of
 
 VERSION = "0.1.0 (test)"
@@ -51,12 +51,6 @@ def client(paths: Paths, repo: Path, counts: Counts, watcher: FakeWatcher) -> Te
     app = create_app(paths, counts, VERSION, watcher.observe, None)
     headers = {"Authorization": f"Bearer {token.token(paths)}"}
     return TestClient(app, base_url="http://localhost:8264", headers=headers)
-
-
-def _cli(*args: str) -> Any:  # noqa: ANN401 - parsed JSON
-    result = runner.invoke(cli, [*args, "--json"])
-    assert result.exit_code == 0, result.output
-    return json.loads(result.output)
 
 
 def test_info(client: TestClient) -> None:
@@ -125,11 +119,11 @@ def test_terminal_endpoints_return_what_the_cli_prints(
     del keeper  # the tmux socket of this test alone, ended afterwards
     created = runner.invoke(cli, ["terminal", "create", "-n", "api", "-d", str(repo)])
     assert created.exit_code == 0, created.output
-    [terminal] = _cli("terminal", "list")
+    [terminal] = cli_json("terminal", "list")
     assert terminal["checkout"]["repository"]["name"] == "proj"
     assert client.get("/api/terminals").json() == [terminal]
     assert client.get(f"/api/terminals/{terminal['id']}").json() == terminal
-    shown = _cli("terminal", "show", "api")  # observed again: only that time is newer
+    shown = cli_json("terminal", "show", "api")  # observed again: only that time is newer
     assert {**shown, "observed_at": terminal["observed_at"]} == terminal
 
 
@@ -150,29 +144,29 @@ def test_endpoints_return_what_the_cli_prints(
 
     open_database = sessions._open  # noqa: SLF001  # pyright: ignore[reportPrivateUsage] - where every session opens
     monkeypatch.setattr(sessions, "_open", opening)
-    [machine] = _cli("machine", "list")
+    [machine] = cli_json("machine", "list")
     assert api("/api/machines") == [machine]
-    assert api(f"/api/machines/{machine['id']}") == _cli("machine", "show")
-    [repository] = _cli("repo", "list")
+    assert api(f"/api/machines/{machine['id']}") == cli_json("machine", "show")
+    [repository] = cli_json("repo", "list")
     assert api("/api/repositories") == [repository]
-    assert api(f"/api/repositories/{repository['id']}") == _cli("repo", "show", "proj")
-    [clone] = _cli("clone", "list")
+    assert api(f"/api/repositories/{repository['id']}") == cli_json("repo", "show", "proj")
+    [clone] = cli_json("clone", "list")
     assert api("/api/clones") == [clone]
     assert api(f"/api/clones?repository={repository['id']}") == [clone]
-    assert api(f"/api/clones/{clone['id']}") == _cli("clone", "show", clone["path"])
-    [worktree] = _cli("worktree", "list")
+    assert api(f"/api/clones/{clone['id']}") == cli_json("clone", "show", clone["path"])
+    [worktree] = cli_json("worktree", "list")
     assert worktree["name"] == "side"
     assert api("/api/worktrees") == [worktree]
-    assert api(f"/api/worktrees/{worktree['id']}") == _cli("worktree", "show", "side")
-    listed = _cli("event", "list", "-n", "0", "--reverse")
+    assert api(f"/api/worktrees/{worktree['id']}") == cli_json("worktree", "show", "side")
+    listed = cli_json("event", "list", "-n", "0", "--reverse")
     assert api("/api/events?limit=0") == listed
     first = listed[0]
-    assert api(f"/api/events/{first['id']}") == _cli("event", "show", first["id"])
-    assert api("/api/events/kinds") == _cli("event", "kinds")
-    assert api("/api/config") == _cli("config", "show")
-    assert api("/api/db/tables") == _cli("db", "tables")
+    assert api(f"/api/events/{first['id']}") == cli_json("event", "show", first["id"])
+    assert api("/api/events/kinds") == cli_json("event", "kinds")
+    assert api("/api/config") == cli_json("config", "show")
+    assert api("/api/db/tables") == cli_json("db", "tables")
     rows = "/api/db/tables/events?column=kind&column=id&limit=2&offset=1"
-    assert api(rows) == _cli(
+    assert api(rows) == cli_json(
         "db", "dump", "events", "-c", "kind", "-c", "id", "-n", "2", "--offset", "1", "--reverse"
     )
     assert opened
@@ -260,9 +254,9 @@ def test_events_of_a_checkout_or_priority_as_the_cli_lists_them(
     """The filters that the Events View links to, which only the CLI's tests cover otherwise."""
     git(repo, "commit", "--quiet", "--allow-empty", "--message", "two")  # of low priority
     assert runner.invoke(cli, ["observe"]).exit_code == 0
-    [clone] = _cli("clone", "list")
-    [worktree] = _cli("worktree", "list")
-    every = _cli("event", "list", "--limit", "0", "--reverse")
+    [clone] = cli_json("clone", "list")
+    [worktree] = cli_json("worktree", "list")
+    every = cli_json("event", "list", "--limit", "0", "--reverse")
     side = str(repo.parent / "side")
     chosen = [
         ({"clone": clone["id"]}, ["--clone", str(repo)]),
@@ -270,7 +264,7 @@ def test_events_of_a_checkout_or_priority_as_the_cli_lists_them(
         ({"priority": "normal"}, ["--priority", "normal"]),
     ]
     for params, options in chosen:
-        expected = _cli("event", "list", "--limit", "0", "--reverse", *options)
+        expected = cli_json("event", "list", "--limit", "0", "--reverse", *options)
         assert 0 < len(expected) < len(every), options
         assert client.get("/api/events", params={"limit": 0, **params}).json() == expected
 
@@ -311,7 +305,7 @@ def test_files_as_the_cli_lists_them(client: TestClient, repo: Path) -> None:
     (repo / "new.txt").write_text("hello\n")
     response = client.get("/api/files", params={"path": str(repo), "fields": ["git", "size"]})
     assert response.status_code == 200, response.text
-    assert response.json() == _cli("files", "list", str(repo), "--fields", "size,git")
+    assert response.json() == cli_json("files", "list", str(repo), "--fields", "size,git")
     entries = {entry["name"]: entry for entry in response.json()["entries"]}
     assert (entries["new.txt"]["status"], entries["new.txt"]["size"]) == ("?", 6)
     assert entries["new.txt"]["modified"] is None  # not asked for
@@ -361,7 +355,7 @@ def test_file_paths_as_the_cli_lists_them(client: TestClient, repo: Path) -> Non
     (repo / "src" / "new.txt").write_text("hello\n")
     response = client.get("/api/files/paths", params={"path": str(repo)})  # hidden ones too
     assert response.status_code == 200, response.text
-    assert response.json() == _cli("files", "paths", str(repo))
+    assert response.json() == cli_json("files", "paths", str(repo))
     assert "src/new.txt" in response.json()["paths"]
     assert response.json()["stopped"] is None
 
@@ -398,8 +392,8 @@ def test_file_paths_refused(client: TestClient, tmp_path: Path) -> None:
 
 
 def test_changes_of_a_clone_and_a_worktree(client: TestClient, repo: Path) -> None:
-    [clone] = _cli("clone", "list")
-    [worktree] = _cli("worktree", "list")
+    [clone] = cli_json("clone", "list")
+    [worktree] = cli_json("worktree", "list")
     (repo / "new.txt").write_text("one\ntwo\n")
     (repo.parent / "side" / "other.txt").write_text("x\n")
     found = client.get("/api/changes", params={"clone": clone["id"]}).json()
@@ -437,7 +431,7 @@ def test_changes_of_a_clone_and_a_worktree(client: TestClient, repo: Path) -> No
 
 
 def test_changes_refused(client: TestClient, repo: Path) -> None:
-    [clone] = _cli("clone", "list")
+    [clone] = cli_json("clone", "list")
     nope = client.get("/api/changes", params={"clone": clone["id"], "from": "nope", "to": "HEAD"})
     assert (nope.status_code, nope.json()["error"]) == (
         400,
@@ -468,8 +462,8 @@ def test_checkouts_on_another_machine_or_away_are_refused(
             "checkout": {"clone": str(peer.id), "worktree": None, "gone": None},
         },
     )
-    [clone] = [found for found in _cli("clone", "list") if found["id"] != str(peer.id)]
-    [worktree] = _cli("worktree", "list")
+    [clone] = [found for found in cli_json("clone", "list") if found["id"] != str(peer.id)]
+    [worktree] = cli_json("worktree", "list")
     side = repo.parent / "side"
     git(repo, "worktree", "lock", "--reason", "away", str(side))
     assert runner.invoke(cli, ["observe"]).exit_code == 0  # which reads the lock
@@ -485,8 +479,8 @@ def test_checkouts_on_another_machine_or_away_are_refused(
 
 
 def test_gone_checkouts_say_what_happened(client: TestClient, repo: Path) -> None:
-    [clone] = _cli("clone", "list")
-    [worktree] = _cli("worktree", "list")
+    [clone] = cli_json("clone", "list")
+    [worktree] = cli_json("worktree", "list")
     side = short_path(repo.parent / "side")
     git(repo, "worktree", "remove", str(repo.parent / "side"))
     assert runner.invoke(cli, ["observe"]).exit_code == 0
@@ -515,7 +509,7 @@ def test_gone_checkouts_say_what_happened(client: TestClient, repo: Path) -> Non
 
 
 def test_diff_of_a_file(client: TestClient, repo: Path) -> None:
-    [clone] = _cli("clone", "list")
+    [clone] = cli_json("clone", "list")
     (repo / "new.txt").write_text("one\ntwo\n")
     asked = {"clone": clone["id"], "from": "index", "to": "working-tree", "path": "new.txt"}
     found = client.get("/api/diff", params=asked).json()
@@ -540,7 +534,7 @@ def test_diff_of_a_file(client: TestClient, repo: Path) -> None:
 
 
 def test_diffs_of_a_comparison(client: TestClient, repo: Path) -> None:
-    [clone] = _cli("clone", "list")
+    [clone] = cli_json("clone", "list")
     for name in ("a.txt", "b.txt"):
         (repo / name).write_text(f"{name}\n")
     git(repo, "add", "a.txt", "b.txt")
@@ -556,14 +550,9 @@ def test_diffs_of_a_comparison(client: TestClient, repo: Path) -> None:
     assert rest == {"diffs": each[1:], "new": None, "next": None}
 
 
-def _commit(repo: Path, message: str, *args: str) -> str:
-    git(repo, "commit", "--quiet", "--allow-empty", "--message", message, *args)
-    return git(repo, "rev-parse", "HEAD")
-
-
 def test_history_in_pages_with_the_refs(client: TestClient, repo: Path) -> None:
-    [clone] = _cli("clone", "list")
-    head = _commit(repo, "second", "--message", "With a body.")
+    [clone] = cli_json("clone", "list")
+    head = commit(repo, "second", "--message", "With a body.")
     first = client.get("/api/history", params={"clone": clone["id"], "limit": 1}).json()
     assert (first["head"], first["branch"]) == (head, "main")
     assert [(ref["kind"], ref["name"]) for ref in first["refs"]] == [
@@ -571,10 +560,10 @@ def test_history_in_pages_with_the_refs(client: TestClient, repo: Path) -> None:
         ("branch", "side"),
         ("remote", "origin/main"),
     ]
-    [commit] = first["commits"]
-    assert (commit["hash"], commit["subject"], commit["body"]) == (head, "second", "With a body.")
-    assert commit["author"]["name"] == "Test"
-    assert commit["refs"] == [
+    [shown] = first["commits"]
+    assert (shown["hash"], shown["subject"], shown["body"]) == (head, "second", "With a body.")
+    assert shown["author"]["name"] == "Test"
+    assert shown["refs"] == [
         {"name": "main", "full": "refs/heads/main", "kind": "branch", "commit": head}
     ]
     assert first["next"] == {"start": head, "path": None, "skip": 1}
@@ -587,7 +576,7 @@ def test_history_in_pages_with_the_refs(client: TestClient, repo: Path) -> None:
     assert found.json()["found"] is None
     # A hash, on another branch: found, with the branch leading to it.
     git(repo, "switch", "--quiet", "--create", "other", "HEAD~1")
-    aside = _commit(repo, "aside")
+    aside = commit(repo, "aside")
     git(repo, "switch", "--quiet", "main")
     named = client.get("/api/history", params={"clone": clone["id"], "search": aside[:7]}).json()
     assert named["commits"] == []
@@ -613,13 +602,13 @@ def test_history_in_pages_with_the_refs(client: TestClient, repo: Path) -> None:
 
 
 def test_history_of_the_branches_a_graph_shows(client: TestClient, repo: Path) -> None:
-    [clone] = _cli("clone", "list")
+    [clone] = cli_json("clone", "list")
     side = repo.parent / "side"
-    aside = _commit(side, "on side")
+    aside = commit(side, "on side")
     git(repo, "branch", "parked")
-    _commit(repo, "on main")
+    commit(repo, "on main")
     git(repo, "worktree", "add", "--quiet", "--detach", str(repo.parent / "loose"), "parked")
-    loose = _commit(repo.parent / "loose", "detached")
+    loose = commit(repo.parent / "loose", "detached")
     asked: dict[str, Any] = {"clone": clone["id"], "branches": "local", "order": "topo"}
     listed = client.get("/api/history", params=asked).json()["commits"]
     hashes = [commit["hash"] for commit in listed]
@@ -640,12 +629,12 @@ def test_history_of_the_branches_a_graph_shows(client: TestClient, repo: Path) -
 
 
 def test_graph_of_a_clone_its_branches_and_heads(client: TestClient, repo: Path) -> None:
-    [clone] = _cli("clone", "list")
-    [worktree] = _cli("worktree", "list")
+    [clone] = cli_json("clone", "list")
+    [worktree] = cli_json("worktree", "list")
     side = repo.parent / "side"
-    _commit(side, "on side")
-    _commit(repo, "on main 1")
-    _commit(repo, "on main 2")
+    commit(side, "on side")
+    commit(repo, "on main 1")
+    commit(repo, "on main 2")
     answer = client.get("/api/graph", params={"worktree": worktree["id"]}).json()
     assert answer["default_branch"] == "main"
     by_name = {branch["name"]: branch for branch in answer["branches"]}
@@ -664,10 +653,10 @@ def test_graph_of_a_clone_its_branches_and_heads(client: TestClient, repo: Path)
 
 
 def test_lines_of_a_graph_as_its_history_lays_them_out(client: TestClient, repo: Path) -> None:
-    [clone] = _cli("clone", "list")
+    [clone] = cli_json("clone", "list")
     side = repo.parent / "side"
-    aside = _commit(side, "on side")
-    _commit(repo, "on main")
+    aside = commit(side, "on side")
+    commit(repo, "on main")
     asked: dict[str, Any] = {"clone": clone["id"], "branches": "local", "order": "topo"}
     listed = client.get("/api/history", params=asked).json()["commits"]
     lines = client.get("/api/graph/lines", params={**asked, "limit": 100}).json()["commits"]
@@ -685,11 +674,11 @@ def test_lines_of_a_graph_as_its_history_lays_them_out(client: TestClient, repo:
 
 
 def test_branch_tips_only_of_a_graph(client: TestClient, repo: Path) -> None:
-    [clone] = _cli("clone", "list")
-    aside = _commit(repo.parent / "side", "on side")
+    [clone] = cli_json("clone", "list")
+    aside = commit(repo.parent / "side", "on side")
     fork = git(repo, "rev-parse", "HEAD")
-    _commit(repo, "main 1")
-    main = _commit(repo, "main 2")
+    commit(repo, "main 1")
+    main = commit(repo, "main 2")
     asked: dict[str, Any] = {"clone": clone["id"], "branches": "local", "tips": "true"}
     answer = client.get("/api/history", params=asked).json()
     kept = [commit["hash"] for commit in answer["commits"]]
@@ -715,7 +704,7 @@ def test_branch_tips_only_of_a_graph(client: TestClient, repo: Path) -> None:
 
 
 def test_history_in_an_order_writes_the_commit_graph_file(client: TestClient, repo: Path) -> None:
-    [clone] = _cli("clone", "list")
+    [clone] = cli_json("clone", "list")
     client.get("/api/history", params={"clone": clone["id"]})
     commit_graph.settle()
     assert commit_graph.age(repo) is None  # in the order of git: no need
@@ -731,10 +720,10 @@ def test_history_in_an_order_writes_the_commit_graph_file(client: TestClient, re
 
 
 def test_a_commits_changes_and_diff(client: TestClient, repo: Path) -> None:
-    [clone] = _cli("clone", "list")
+    [clone] = cli_json("clone", "list")
     (repo / "new.txt").write_text("one\n")
     git(repo, "add", "new.txt")
-    head = _commit(repo, "add new")
+    head = commit(repo, "add new")
     asked = {"clone": clone["id"], "commit": head[:7]}
     found = client.get("/api/changes", params=asked).json()
     assert found["commit"]["name"] == head[:7]
@@ -757,9 +746,9 @@ def test_a_commits_changes_and_diff(client: TestClient, repo: Path) -> None:
 
 
 def test_a_commit_amended_away(client: TestClient, repo: Path) -> None:
-    [clone] = _cli("clone", "list")
-    old = _commit(repo, "first try")
-    new = _commit(repo, "second try", "--amend")
+    [clone] = cli_json("clone", "list")
+    old = commit(repo, "first try")
+    new = commit(repo, "second try", "--amend")
     assert runner.invoke(cli, ["observe"]).exit_code == 0
     found = client.get("/api/changes", params={"clone": clone["id"], "commit": old}).json()
     assert found["commit"]["commit"]["subject"] == "first try"  # the reflog keeps it
@@ -779,7 +768,7 @@ def test_a_bare_clone_has_history_and_commits(
 ) -> None:
     bare = clone_of(repo, tmp_path / "bare.git", bare=True)
     assert runner.invoke(cli, ["clone", "register", str(bare), "--repo", "proj"]).exit_code == 0
-    found = next(found for found in _cli("clone", "list") if found["path"].endswith("bare.git"))
+    found = next(found for found in cli_json("clone", "list") if found["path"].endswith("bare.git"))
     history = client.get("/api/history", params={"clone": found["id"]}).json()
     assert len(history["commits"]) == 1
     head = history["commits"][0]["hash"]
@@ -894,7 +883,7 @@ def test_no_docs_but_the_schema_with_the_token(client: TestClient) -> None:
 def test_revisions_that_look_like_options_reach_git_as_revisions(
     client: TestClient, repo: Path, asked: dict[str, Any]
 ) -> None:
-    [clone] = _cli("clone", "list")
+    [clone] = cli_json("clone", "list")
     where = "/api/graph/lines" if "until" in asked else "/api/history"
     response = client.get(where, params={"clone": clone["id"], **asked})
     assert response.status_code != 500, response.text
@@ -911,7 +900,7 @@ def test_events_of_a_kind_of_a_newer_version_as_the_cli_lists_them(
             (uuid.uuid4().bytes, session.tick(), session.machine_id.bytes, uuid.uuid4().bytes),
         )
     [event] = client.get("/api/events", params={"kind": "terminal"}).json()
-    assert [event] == _cli("event", "list", "--kind", "terminal")
+    assert [event] == cli_json("event", "list", "--kind", "terminal")
     assert (event["kind"], event["subject"]["type"]) == ("terminal.opened", "terminal")
     assert client.get(f"/api/events/{event['id']}").json() == event
 
@@ -924,8 +913,8 @@ def test_an_outdated_database_is_shown_with_warnings(paths: Paths, client: TestC
     conn.close()
     tables = client.get("/api/db/tables")
     assert tables.status_code == 200, tables.text
-    assert tables.json() == _cli("db", "tables")
+    assert tables.json() == cli_json("db", "tables")
     assert len(tables.json()["warnings"]) == 2
     rows = client.get("/api/db/tables/old_things").json()
-    assert rows == _cli("db", "dump", "old_things", "--reverse")
+    assert rows == cli_json("db", "dump", "old_things", "--reverse")
     assert rows["warnings"] == tables.json()["warnings"][:1]

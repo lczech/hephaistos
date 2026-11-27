@@ -12,7 +12,7 @@ from hephaistos.core.events.kinds import Priority
 from hephaistos.core.observers import clones as observer
 from hephaistos.core.registry import clones, machines, repositories
 from hephaistos.core.utils.paths import Paths
-from support import clone, create, git, needs_git
+from support import clone, commit, create, git, needs_git
 
 
 @pytest.fixture
@@ -40,11 +40,6 @@ def repo(paths: Paths, origin: Path, tmp_path: Path) -> Path:
     return repo
 
 
-def _commit(path: Path, message: str, *args: str) -> str:
-    git(path, "commit", "--quiet", "--allow-empty", "--message", message, *args)
-    return git(path, "rev-parse", "HEAD")
-
-
 def _kinds(result: observer.Result) -> list[str]:
     return [event.kind for event in result.events]
 
@@ -56,12 +51,12 @@ def test_first_commit_of_a_clone_added_without_commits(paths: Paths, tmp_path: P
     git(repo, "init", "--quiet", "--initial-branch=main")
     _add(paths, repo)
     assert observer.observe(paths).events == []
-    commit = _commit(repo, "First")
+    head = commit(repo, "First")
     result = observer.observe(paths)
     assert _kinds(result) == ["clone.branch_created", "clone.committed"]
     assert (result.events[1].payload["how"], result.events[1].payload["head"]["new"]) == (
         "initial",
-        commit,
+        head,
     )
     assert observer.observe(paths).events == []
 
@@ -73,10 +68,10 @@ def test_commits_in_a_clone_with_reftable_refs(paths: Paths, tmp_path: Path) -> 
     repo = tmp_path / "new"
     repo.mkdir()
     git(repo, "init", "--quiet", "--initial-branch=main", "--ref-format=reftable")
-    _commit(repo, "First")
+    commit(repo, "First")
     _add(paths, repo)
     assert observer.observe(paths).events == []
-    _commit(repo, "Second")
+    commit(repo, "Second")
     assert _kinds(observer.observe(paths)) == ["clone.committed"]
 
 
@@ -85,7 +80,7 @@ def test_worktree_without_commits(paths: Paths, repo: Path, tmp_path: Path) -> N
     orphan = tmp_path / "orphan"
     git(repo, "worktree", "add", "--quiet", "--orphan", "-b", "pages", str(orphan))
     assert _kinds(observer.observe(paths)) == ["worktree.added"]
-    _commit(orphan, "First page")
+    commit(orphan, "First page")
     result = observer.observe(paths)
     assert _kinds(result) == ["clone.branch_created", "worktree.committed"]
     assert result.events[1].payload["how"] == "initial"
@@ -97,13 +92,13 @@ def test_commits_count_from_the_first_observation(
 ) -> None:
     machines.set_up(paths, "laptop")
     repo = clone(origin, tmp_path / "repo")
-    _commit(repo, "before")
+    commit(repo, "before")
     _add(paths, repo)
-    _commit(repo, "added, not observed yet")
+    commit(repo, "added, not observed yet")
     assert observer.observe(paths).events == []
 
     before = git(repo, "rev-parse", "HEAD")
-    after = _commit(repo, "Fix it")
+    after = commit(repo, "Fix it")
     [event] = observer.observe(paths).events
     assert (event.kind, event.priority) == ("clone.committed", Priority.LOW)
     assert event.payload["head"] == {"old": before, "new": after}
@@ -116,9 +111,9 @@ def test_commits_count_from_the_first_observation(
 def test_import_history(paths: Paths, origin: Path, tmp_path: Path) -> None:
     machines.set_up(paths, "laptop")
     repo = clone(origin, tmp_path / "repo")
-    _commit(repo, "earlier")
+    commit(repo, "earlier")
     git(repo, "worktree", "add", "--quiet", "-b", "side", str(tmp_path / "side"))
-    _commit(tmp_path / "side", "on the side")
+    commit(tmp_path / "side", "on the side")
     _add(paths, repo, import_history=True)
     kinds = _kinds(observer.observe(paths))
     assert kinds == ["clone.head_moved", "clone.committed", "worktree.added", "worktree.committed"]
@@ -132,10 +127,10 @@ def test_worktrees_there_at_the_first_observation_count_from_it(
     side = tmp_path / "side"
     git(repo, "worktree", "add", "--quiet", "-b", "side", str(side))
     for number in range(3):
-        _commit(side, f"before {number}")
+        commit(side, f"before {number}")
     _add(paths, repo)
     assert _kinds(observer.observe(paths)) == ["worktree.added"]
-    _commit(side, "after")
+    commit(side, "after")
     assert _kinds(observer.observe(paths)) == ["worktree.committed"]
 
 
@@ -145,7 +140,7 @@ def test_more_entries_than_a_page(
     monkeypatch.setattr(observer, "PAGE", 2)
     # Dated before the cursor, so that only finding it on a further page reads them.
     monkeypatch.setenv("GIT_COMMITTER_DATE", "2001-01-01T00:00:00Z")
-    commits = [_commit(repo, f"Commit {number}") for number in range(5)]
+    commits = [commit(repo, f"Commit {number}") for number in range(5)]
     checked: list[Path] = []
     has_reflog = observer.git.has_reflog
 
@@ -165,7 +160,7 @@ def test_cursor_entry_gone_reads_what_is_newer(
     paths: Paths, repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("GIT_COMMITTER_DATE", "2090-01-01T00:00:00Z")
-    commits = [_commit(repo, f"Commit {number}") for number in range(2)]
+    commits = [commit(repo, f"Commit {number}") for number in range(2)]
     git(repo, "reflog", "delete", "HEAD@{2}")  # the entry the cursor names, as if expired
     result = observer.observe(paths)
     assert [event.payload["head"]["new"] for event in result.events] == commits
@@ -173,8 +168,8 @@ def test_cursor_entry_gone_reads_what_is_newer(
 
 
 def test_amend_switch_reset_and_stash(paths: Paths, repo: Path) -> None:
-    first = _commit(repo, "First")
-    _commit(repo, "First, better", "--amend")
+    first = commit(repo, "First")
+    commit(repo, "First, better", "--amend")
     git(repo, "switch", "--quiet", "--create", "feature")
     git(repo, "reset", "--quiet", "--hard", "HEAD~1")
     (repo / "README").write_text("x")
@@ -195,9 +190,9 @@ def test_amend_switch_reset_and_stash(paths: Paths, repo: Path) -> None:
 
 
 def test_commits_keep_their_messages_and_amends_lead_on(paths: Paths, repo: Path) -> None:
-    first = _commit(repo, "First", "--message", "Why it was done.\n\nAnd how.")
-    second = _commit(repo, "First, better", "--amend")
-    third = _commit(repo, "First, best", "--amend", "--message", "Now with a body.")
+    first = commit(repo, "First", "--message", "Why it was done.\n\nAnd how.")
+    second = commit(repo, "First, better", "--amend")
+    third = commit(repo, "First, best", "--amend", "--message", "Now with a body.")
     result = observer.observe(paths)
     bodies = [event.payload["body"] for event in result.events]
     assert bodies == ["Why it was done.\n\nAnd how.", "", "Now with a body."]
@@ -211,7 +206,7 @@ def test_commits_keep_their_messages_and_amends_lead_on(paths: Paths, repo: Path
 
 def test_merge_push_and_pull(paths: Paths, repo: Path, origin: Path, tmp_path: Path) -> None:
     git(repo, "switch", "--quiet", "--create", "feature")
-    _commit(repo, "Feature")
+    commit(repo, "Feature")
     git(repo, "switch", "--quiet", "main")
     git(repo, "merge", "--quiet", "--no-ff", "--no-edit", "feature")
     git(repo, "push", "--quiet", "origin", "main")
@@ -223,7 +218,7 @@ def test_merge_push_and_pull(paths: Paths, repo: Path, origin: Path, tmp_path: P
     assert pushed["commit"]["new"] == git(repo, "rev-parse", "HEAD")
 
     other = clone(origin, tmp_path / "other")
-    _commit(other, "Elsewhere")
+    commit(other, "Elsewhere")
     git(other, "push", "--quiet", "origin", "main")
     git(repo, "pull", "--quiet", "--ff-only")
     [pulled] = observer.observe(paths).events  # the fetch it made is no push
@@ -237,11 +232,11 @@ def test_pushes_and_commits_come_in_time_order(
         monkeypatch.setenv("GIT_COMMITTER_DATE", f"2030-01-01T00:00:0{second}Z")
 
     at(1)
-    first = _commit(repo, "First")
+    first = commit(repo, "First")
     at(2)
     git(repo, "push", "--quiet", "origin", "main")
     at(3)
-    second = _commit(repo, "Second")
+    second = commit(repo, "Second")
     result = observer.observe(paths)
     moved = {"clone.committed": "head", "clone.pushed": "commit"}  # what each moved
     assert [(event.kind, event.payload[moved[event.kind]]["new"]) for event in result.events] == [
@@ -262,9 +257,9 @@ def _pushed(result: observer.Result) -> list[tuple[str, str]]:
 
 def _push(repo: Path, remote: str, branch: str, message: str) -> str:
     """Pushes a new commit on the current branch to `branch` of `remote`; the commit."""
-    commit = _commit(repo, message)
+    head = commit(repo, message)
     git(repo, "push", "--quiet", remote, f"HEAD:{branch}")
-    return commit
+    return head
 
 
 def test_emptied_remote_head_reflog_repeats_no_pushes(
@@ -336,13 +331,13 @@ def test_emptied_head_reflog_repeats_nothing(
     paths: Paths, repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("GIT_COMMITTER_DATE", "2090-01-01T00:00:00Z")
-    _commit(repo, "First")
+    commit(repo, "First")
     assert _kinds(observer.observe(paths)) == ["clone.committed"]
     # Emptied, HEAD's reflog lists its branch's entries under its own name.
     git(repo, "reflog", "expire", "--expire=now", "HEAD")
     assert observer.observe(paths).events == []
     monkeypatch.setenv("GIT_COMMITTER_DATE", "2090-01-02T00:00:00Z")
-    later = _commit(repo, "Later")
+    later = commit(repo, "Later")
     [committed] = observer.observe(paths).events
     assert (committed.kind, committed.payload["head"]["new"]) == ("clone.committed", later)
 
@@ -375,7 +370,7 @@ def test_force_push(paths: Paths, repo: Path) -> None:
     replaced = _push(repo, "origin", "main", "Replaced")
     observer.observe(paths)
     git(repo, "reset", "--quiet", "--hard", "HEAD~1")
-    forced = _commit(repo, "Instead")
+    forced = commit(repo, "Instead")
     git(repo, "push", "--quiet", "--force", "origin", "main")
     [pushed] = [e for e in observer.observe(paths).events if e.kind == "clone.pushed"]
     assert pushed.payload["commit"] == {"old": replaced, "new": forced}
@@ -415,12 +410,12 @@ def test_pushes_dated_before_the_last_observation_are_recorded_with_a_warning(
 def test_rebase_waits_until_finished(paths: Paths, repo: Path) -> None:
     (repo / "file").write_text("main")
     git(repo, "add", "file")
-    _commit(repo, "On main")
+    commit(repo, "On main")
     git(repo, "switch", "--quiet", "--create", "feature", "HEAD~1")
     (repo / "file").write_text("feature")
     git(repo, "add", "file")
-    _commit(repo, "On feature")
-    _commit(repo, "More on feature")
+    commit(repo, "On feature")
+    commit(repo, "More on feature")
     observer.observe(paths)
 
     with pytest.raises(subprocess.CalledProcessError):
@@ -437,20 +432,20 @@ def test_rebase_waits_until_finished(paths: Paths, repo: Path) -> None:
 def test_quit_rebase_and_work_after_it(paths: Paths, repo: Path) -> None:
     (repo / "file").write_text("main")
     git(repo, "add", "file")
-    _commit(repo, "On main")
+    commit(repo, "On main")
     git(repo, "switch", "--quiet", "--create", "feature", "HEAD~1")
     (repo / "file").write_text("feature")
     git(repo, "add", "file")
-    _commit(repo, "On feature")
+    commit(repo, "On feature")
     observer.observe(paths)
 
     with pytest.raises(subprocess.CalledProcessError):
         git(repo, "rebase", "main")
     git(repo, "rebase", "--quit")  # leaves no reflog entry
     git(repo, "add", "file")
-    _commit(repo, "After quitting")
+    commit(repo, "After quitting")
     assert _kinds(observer.observe(paths)) == ["clone.rebased", "clone.committed"]
-    _commit(repo, "Later")
+    commit(repo, "Later")
     assert _kinds(observer.observe(paths)) == ["clone.committed"]
 
 
@@ -481,12 +476,12 @@ def test_branch_created_without_a_reflog(paths: Paths, repo: Path) -> None:
 def test_worktree_activity(paths: Paths, repo: Path, tmp_path: Path) -> None:
     side = tmp_path / "side"
     git(repo, "worktree", "add", "--quiet", "-b", "side", str(side))
-    commit = _commit(side, "On the side")
+    head = commit(side, "On the side")
     result = observer.observe(paths)
     assert _kinds(result) == ["clone.branch_created", "worktree.added", "worktree.committed"]
     committed = result.events[2]
     assert committed.subject == result.events[1].subject
-    assert committed.payload["head"]["new"] == commit
+    assert committed.payload["head"]["new"] == head
     assert committed.payload["clone_id"] == result.events[1].payload["clone_id"]
     assert observer.observe(paths).events == []
 
@@ -496,18 +491,18 @@ def test_worktree_whose_history_continues_is_restored(
 ) -> None:
     side = tmp_path / "side"
     git(repo, "worktree", "add", "--quiet", "-b", "side", str(side))
-    _commit(side, "Before")
+    commit(side, "Before")
     added = observer.observe(paths).events[1]
     assert added.kind == "worktree.added"
 
     away = side.rename(tmp_path / "away")  # e.g. a filesystem not mounted for a while
     assert _kinds(observer.observe(paths)) == ["worktree.removed"]
-    commit = _commit(away, "While away")
+    head = commit(away, "While away")
     away.rename(side)
     result = observer.observe(paths)
     assert _kinds(result) == ["worktree.restored", "worktree.committed"]
     assert {event.subject for event in result.events} == {added.subject}
-    assert result.events[1].payload["head"]["new"] == commit
+    assert result.events[1].payload["head"]["new"] == head
 
     moved = side.rename(tmp_path / "moved")  # by hand, then repaired
     assert _kinds(observer.observe(paths)) == ["worktree.removed"]
@@ -524,7 +519,7 @@ def test_removed_worktree_is_kept_and_its_name_reused(
     side = tmp_path / "side"
     git(repo, "worktree", "add", "--quiet", "-b", "side", str(side))
     # Else the new one's reflog might equal it, if made within the same second.
-    _commit(side, "Its own history")
+    commit(side, "Its own history")
     added = observer.observe(paths).events[1]
     assert added.kind == "worktree.added"
     shutil.rmtree(side)
@@ -554,9 +549,9 @@ def test_commits_in_a_worktree_of_a_bare_clone_are_the_worktrees_only(
         active_at = clones.find(session, bare).state.active_at
     wt = tmp_path / "wt"
     git(bare, "worktree", "add", "--quiet", str(wt), "main")
-    _commit(wt, "In wt")
+    commit(wt, "In wt")
     assert _kinds(observer.observe(paths)) == ["worktree.added", "worktree.committed"]
-    _commit(wt, "Again in wt")
+    commit(wt, "Again in wt")
     assert _kinds(observer.observe(paths)) == ["worktree.committed"]
     with read_session(paths) as session:
         assert clones.find(session, bare).state.active_at == active_at
@@ -572,8 +567,8 @@ def test_clone_added_on_an_unborn_branch_counts_from_the_first_observation(
     _add(paths, repo)
     assert observer.observe(paths).events == []
     monkeypatch.setenv("GIT_COMMITTER_DATE", "2090-01-01T00:00:00Z")
-    commit = _commit(repo, "First page")
+    head = commit(repo, "First page")
     result = observer.observe(paths)
     assert _kinds(result) == ["clone.branch_created", "clone.committed"]
-    assert result.events[1].payload["head"]["new"] == commit
+    assert result.events[1].payload["head"]["new"] == head
     assert observer.observe(paths).events == []

@@ -8,15 +8,15 @@ from typer.testing import CliRunner
 from hephaistos.cli import tty
 from hephaistos.cli.main import app
 from hephaistos.core.utils.errors import HephaistosError
-from support import clone, create, git
+from support import cli_fields, cli_json, clone, create, git
 
 runner = CliRunner()
 
 
 @pytest.fixture
-def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def repo(paths: object, tmp_path: Path) -> Path:
     """A Clone `repo` of Repository `proj` with Worktree `feature` inside it, observed."""
-    monkeypatch.setenv("HEPHAISTOS_HOME", str(tmp_path / "home"))
+    del paths
     runner.invoke(app, ["setup", "--name", "laptop"])
     runner.invoke(app, ["repo", "register", "proj"])
     repo = create(tmp_path / "repo")
@@ -24,11 +24,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     git(repo, "worktree", "add", "--quiet", "-b", "feature", str(repo / ".worktrees" / "feature"))
     runner.invoke(app, ["observe"])
     return repo
-
-
-def _fields(*args: str) -> list[list[str]]:
-    output = runner.invoke(app, list(args)).output
-    return [re.split(r"\s{2,}", line, maxsplit=1) for line in output.splitlines()]
 
 
 def test_list_and_show(repo: Path) -> None:
@@ -44,20 +39,19 @@ def test_list_and_show(repo: Path) -> None:
     ]
 
     for target in (str(repo / ".worktrees" / "feature"), "feature"):
-        fields = _fields("worktree", "show", target)
+        fields = cli_fields("worktree", "show", target)
         assert ["name", "feature"] in fields
         assert ["locked", "no"] in fields
         assert ["status", "clean"] in fields
 
-    [listed] = json.loads(runner.invoke(app, ["worktree", "list", "--json"]).output)
-    shown = json.loads(runner.invoke(app, ["worktree", "show", "feature", "--json"]).output)
+    [listed] = cli_json("worktree", "list")
+    shown = cli_json("worktree", "show", "feature")
     assert listed == shown
-    [in_clone] = json.loads(runner.invoke(app, ["clone", "show", str(repo), "--json"]).output)[
-        "worktrees"
-    ]
+    [in_clone] = cli_json("clone", "show", str(repo))["worktrees"]
     assert shown.items() >= in_clone.items()
-    assert ["worktree", ".worktrees/feature  feature  clean"] in _fields("clone", "show", str(repo))
-    assert ["worktree", ".worktrees/feature  feature  clean"] in _fields("repo", "show", "proj")
+    listed = ["worktree", ".worktrees/feature  feature  clean"]
+    assert listed in cli_fields("clone", "show", str(repo))
+    assert listed in cli_fields("repo", "show", "proj")
 
 
 def test_show_from_inside_a_clone_is_refused(repo: Path) -> None:

@@ -31,7 +31,7 @@ from hephaistos.core.utils.git import (
     without_credentials,
     worktrees,
 )
-from support import clone, create, git, needs_git, submodule
+from support import clone, commit, create, git, needs_git, submodule
 
 
 def test_locate_from_a_subdirectory_through_a_symlink(tmp_path: Path) -> None:
@@ -128,8 +128,7 @@ def test_root_commits_leave_out_where_a_shallow_repository_is_cut_off(tmp_path: 
     source = create(tmp_path / "source", commits=3)
     main_root = git(source, "rev-list", "--max-parents=0", "HEAD")
     git(source, "checkout", "--quiet", "--orphan", "pages")
-    git(source, "commit", "--quiet", "--allow-empty", "--message", "pages")
-    pages_root = git(source, "rev-parse", "HEAD")
+    pages_root = commit(source, "pages")
     git(source, "checkout", "--quiet", "main")
     repo = clone(source, tmp_path / "repo", depth=1)
     assert snapshot(locate(repo)).root_commits == ()

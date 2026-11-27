@@ -27,7 +27,7 @@ from hephaistos.core.terminals.keeper import TERMINAL_VARIABLE, Session
 from hephaistos.core.terminals.tmux import SIZED, TmuxKeeper, installation
 from hephaistos.core.utils import scopes
 from hephaistos.core.utils.paths import Paths
-from support import Reaped, clone, create, eventually, git, kill_nothing, slow_scopes
+from support import Reaped, cli_json, clone, create, eventually, git, kill_nothing, slow_scopes
 
 pytestmark = pytest.mark.tmux
 
@@ -644,7 +644,7 @@ def test_attach_from_a_tmux_of_the_user(outer: Outer, proj: Path) -> None:
     """tmux attaches from a pane of another server; so do we, also where `HEPHAISTOS_TERMINAL`
     spread into it, as into a tmux of the user whose server started inside the Terminal."""
     ok("create", "-d", str(proj), "-n", "api", "--", "sh", "-c", "echo hello there; exec sleep 600")
-    shown = json.loads(runner.invoke(app, ["terminal", "show", "api", "--json"]).stdout)
+    shown = cli_json("terminal", "show", "api")
     # TMUX names the socket of the outer one.
     outer.run("terminal", "attach", "api", in_tmux=True, spread=shown["id"])
     eventually(lambda: "hello there" in outer.screen())

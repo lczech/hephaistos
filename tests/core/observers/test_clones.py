@@ -20,18 +20,6 @@ from hephaistos.core.utils.paths import Paths
 from support import clone, create, foreign_clone, git, needs_git
 
 
-@pytest.fixture
-def repo(paths: Paths, tmp_path: Path) -> Path:
-    """A set-up Machine with Clone `repo` of Repository `proj`, cloned from `origin`."""
-    machines.set_up(paths, "laptop")
-    repo = clone(create(tmp_path / "origin"), tmp_path / "repo")
-    candidate = clones.inspect(repo)
-    with write_session(paths) as session:
-        repositories.register(session, "proj")
-        clones.register(session, "proj", candidate)
-    return repo
-
-
 def _kinds(result: observer.Result) -> list[str]:
     return [event.kind for event in result.events]
 

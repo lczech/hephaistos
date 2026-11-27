@@ -1,7 +1,5 @@
 import json
-import re
 from pathlib import Path
-from typing import Any
 
 import pytest
 from typer.testing import CliRunner
@@ -9,15 +7,15 @@ from typer.testing import CliRunner
 from hephaistos.cli import tty
 from hephaistos.cli.main import app
 from hephaistos.core.utils.errors import HephaistosError
-from support import clone, create, git
+from support import cli_fields, cli_json, clone, create, git
 
 runner = CliRunner()
 
 
 @pytest.fixture
-def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def repo(paths: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A set-up Machine with Repository `proj`, and a git repository as the working directory."""
-    monkeypatch.setenv("HEPHAISTOS_HOME", str(tmp_path / "home"))
+    del paths
     runner.invoke(app, ["setup", "--name", "laptop"])
     runner.invoke(app, ["repo", "register", "proj"])
     repo = create(tmp_path / "repo", origin="git@host:me/hephaistos.git")
@@ -32,7 +30,7 @@ def interactive(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def repository_names() -> list[str]:
-    return [r["name"] for r in json.loads(runner.invoke(app, ["repo", "list", "--json"]).output)]
+    return [r["name"] for r in cli_json("repo", "list")]
 
 
 def test_no_match_offers_a_new_repository(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -141,7 +139,7 @@ def test_matching_clone_needs_confirmation(
     assert result.exit_code == 1
     result = runner.invoke(app, ["clone", "register", str(copy)], input="\n")
     assert result.exit_code == 0, result.output
-    assert len(json.loads(runner.invoke(app, ["clone", "list", "--json"]).output)) == 2
+    assert len(cli_json("clone", "list")) == 2
 
 
 def test_several_matches_are_numbered(
@@ -168,7 +166,7 @@ def test_unregister(repo: Path) -> None:
     assert result.exit_code == 0, result.output
     assert "files untouched" in result.output
     assert repo.exists()
-    assert json.loads(runner.invoke(app, ["clone", "list", "--json"]).output) == []
+    assert cli_json("clone", "list") == []
     assert result.output.splitlines()[-1] == (
         "proj has no clones left; unregister it with `hephaistos repo unregister proj`"
     )
@@ -183,7 +181,7 @@ def test_nested_repository_is_refused(repo: Path, monkeypatch: pytest.MonkeyPatc
         result = runner.invoke(app, command)
         assert isinstance(result.exception, HephaistosError), command
         assert "is a git repository of its own, not a clone" in str(result.exception)
-    assert len(_json("clone", "list")) == 1
+    assert len(cli_json("clone", "list")) == 1
 
 
 def test_move_from_missing_to_found(
@@ -192,7 +190,7 @@ def test_move_from_missing_to_found(
     git(repo, "worktree", "add", "--quiet", str(repo / ".worktrees" / "fix"))
     runner.invoke(app, ["clone", "register", "--repo", "proj"])
     runner.invoke(app, ["observe"])
-    [worktree] = _json("worktree", "list")
+    [worktree] = cli_json("worktree", "list")
     (tmp_path / "work").mkdir()
     moved = repo.rename(tmp_path / "work" / "repo")
     monkeypatch.chdir(tmp_path)
@@ -207,10 +205,10 @@ def test_move_from_missing_to_found(
     result = runner.invoke(app, ["clone", "move", str(repo), str(moved)])
     assert result.exit_code == 0, result.output
 
-    kinds = [event["kind"] for event in _json("event", "list", "--reverse")]
+    kinds = [event["kind"] for event in cli_json("event", "list", "--reverse")]
     assert set(kinds[:2]) == {"clone.found", "worktree.moved"}  # observed right after the move
     assert kinds[2:4] == ["clone.moved", "clone.missing"]
-    [after] = _json("worktree", "list")
+    [after] = cli_json("worktree", "list")
     assert (after["id"], after["path"]) == (worktree["id"], str(moved / ".worktrees" / "fix"))
 
 
@@ -232,19 +230,9 @@ def test_move_with_hint_for_nested(
     assert result.output.rstrip().endswith("~/repo → ~/moved")
 
 
-def _json(*args: str) -> Any:  # noqa: ANN401 - any JSON value
-    return json.loads(runner.invoke(app, [*args, "--json"]).output)
-
-
-def _fields(*args: str) -> list[list[str]]:
-    """`show` output as [label, value] pairs; labels may contain single spaces."""
-    output = runner.invoke(app, list(args)).output
-    return [re.split(r"\s{2,}", line, maxsplit=1) for line in output.splitlines()]
-
-
 def test_show_has_everything_and_list_entries_match_it(repo: Path) -> None:
     runner.invoke(app, ["clone", "register", "--repo", "proj"])
-    fields = _fields("clone", "show")
+    fields = cli_fields("clone", "show")
     for field in (
         ["resolved path", str(repo)],
         ["observed by", "laptop"],
@@ -254,10 +242,10 @@ def test_show_has_everything_and_list_entries_match_it(repo: Path) -> None:
     ):
         assert field in fields
 
-    [listed] = _json("clone", "list")
-    assert listed == _json("clone", "show")
-    [repository] = _json("repo", "list")
-    assert repository == _json("repo", "show", "proj")
+    [listed] = cli_json("clone", "list")
+    assert listed == cli_json("clone", "show")
+    [repository] = cli_json("repo", "list")
+    assert repository == cli_json("repo", "show", "proj")
     assert repository["remotes"] == ["host/me/hephaistos"]
     assert repository["clones"] == [listed]
-    assert ["remote", "host/me/hephaistos"] in _fields("repo", "show", "proj")
+    assert ["remote", "host/me/hephaistos"] in cli_fields("repo", "show", "proj")

@@ -15,9 +15,9 @@ runner = CliRunner()
 
 
 @pytest.fixture
-def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def root(paths: object, tmp_path: Path) -> Path:
     """A set-up Machine, and a directory with clones of two projects, one with a Worktree."""
-    monkeypatch.setenv("HEPHAISTOS_HOME", str(tmp_path / "home"))
+    del paths
     runner.invoke(app, ["setup", "--name", "laptop"])
     root = tmp_path / "Repos"
     first = create(root / "proj", origin="git@host:me/proj.git")

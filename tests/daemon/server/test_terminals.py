@@ -29,7 +29,6 @@ from websockets.uri import parse_uri
 from hephaistos.core import config
 from hephaistos.core.db.sessions import write_session
 from hephaistos.core.observers import terminals as observer
-from hephaistos.core.registry import machines
 from hephaistos.core.terminals import actions as terminal_actions
 from hephaistos.core.terminals import tmux_stream
 from hephaistos.core.terminals.keeper import (
@@ -51,16 +50,9 @@ from hephaistos.daemon.server.app import create_app
 from hephaistos.daemon.server.guard import Counts, Guard
 from support import FakeWatcher, Reaped, eventually, kill_nothing, running, silent_client
 
-pytestmark = pytest.mark.tmux
+pytestmark = [pytest.mark.tmux, pytest.mark.usefixtures("keeper", "machine")]
 
 ORIGIN = "http://127.0.0.1:8264"
-
-
-@pytest.fixture(autouse=True)
-def laptop(paths: Paths, keeper: TmuxKeeper) -> None:
-    """This Machine, its Keeper that of this test, its server ended afterwards."""
-    del keeper
-    machines.set_up(paths, "laptop")
 
 
 @pytest.fixture(autouse=True)

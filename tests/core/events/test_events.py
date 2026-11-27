@@ -8,7 +8,6 @@ from hephaistos.core.db.sessions import ReadSession, read_session, write_session
 from hephaistos.core.events import events
 from hephaistos.core.events.events import Event
 from hephaistos.core.events.kinds import EventKind, Priority
-from hephaistos.core.registry import machines
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import Timestamp, new_id
 from hephaistos.core.utils.paths import Paths
@@ -17,16 +16,9 @@ SETUP_KINDS = ["mount.registered", "filesystem.registered", "machine.registered"
 
 
 @pytest.fixture
-def set_up(paths: Paths) -> Paths:
-    """A Machine whose setup recorded the SETUP_KINDS."""
-    machines.set_up(paths, "laptop")
-    return paths
-
-
-@pytest.fixture
-def session(set_up: Paths) -> Iterator[ReadSession]:
+def session(machine: Paths) -> Iterator[ReadSession]:
     """A read session; each query sees what was committed before it."""
-    with read_session(set_up) as session:
+    with read_session(machine) as session:
         yield session
 
 
@@ -48,9 +40,9 @@ def test_newest_first_with_limit(session: ReadSession) -> None:
     assert _kinds(events.recent(session, limit=2)) == SETUP_KINDS[:2]
 
 
-def test_read_back(set_up: Paths, session: ReadSession) -> None:
+def test_read_back(machine: Paths, session: ReadSession) -> None:
     subject = new_id()
-    with write_session(set_up) as writing:
+    with write_session(machine) as writing:
         recorded = events.record(
             writing,
             EventKind.REPOSITORY_REGISTERED,
@@ -71,8 +63,8 @@ def test_read_back(set_up: Paths, session: ReadSession) -> None:
     assert event.payload == {"name": "proj"}
 
 
-def test_kind_prefix_matches_whole_parts(set_up: Paths, session: ReadSession) -> None:
-    _insert(set_up, "machines.renamed")
+def test_kind_prefix_matches_whole_parts(machine: Paths, session: ReadSession) -> None:
+    _insert(machine, "machines.renamed")
     assert _kinds(events.recent(session, kinds=["machine"])) == ["machine.registered"]
     assert _kinds(events.recent(session, kinds=["machine.registered"])) == ["machine.registered"]
     assert _kinds(events.recent(session, kinds=["machine", "mount"])) == [
@@ -81,8 +73,8 @@ def test_kind_prefix_matches_whole_parts(set_up: Paths, session: ReadSession) ->
     ]
 
 
-def test_kind_glob(set_up: Paths, session: ReadSession) -> None:
-    _insert(set_up, "clone.unregistered")
+def test_kind_glob(machine: Paths, session: ReadSession) -> None:
+    _insert(machine, "clone.unregistered")
     assert _kinds(events.recent(session, kinds=["*.registered"])) == SETUP_KINDS
     assert _kinds(events.recent(session, kinds=["clone.*", "m?chine.*"])) == [
         "clone.unregistered",
@@ -90,10 +82,10 @@ def test_kind_glob(set_up: Paths, session: ReadSession) -> None:
     ]
 
 
-def test_min_priority(set_up: Paths, session: ReadSession) -> None:
-    _insert(set_up, "agent.waiting", priority=Priority.HIGH)
-    _insert(set_up, "agent.failed", priority=Priority.URGENT)
-    _insert(set_up, "agent.unknown", priority=35)
+def test_min_priority(machine: Paths, session: ReadSession) -> None:
+    _insert(machine, "agent.waiting", priority=Priority.HIGH)
+    _insert(machine, "agent.failed", priority=Priority.URGENT)
+    _insert(machine, "agent.unknown", priority=35)
     assert _kinds(events.recent(session, min_priority=Priority.HIGH)) == [
         "agent.unknown",
         "agent.failed",
@@ -113,11 +105,11 @@ def test_since(session: ReadSession) -> None:
     assert events.recent(session, since=now + timedelta(minutes=1)) == []
 
 
-def test_by_short_id(set_up: Paths, session: ReadSession) -> None:
+def test_by_short_id(machine: Paths, session: ReadSession) -> None:
     first = uuid.UUID("01999999-0000-7000-8000-0000000000ab")
     second = uuid.UUID("01999999-0000-7000-8000-0000000001ab")
-    _insert(set_up, "test.first", first)
-    _insert(set_up, "test.second", second)
+    _insert(machine, "test.first", first)
+    _insert(machine, "test.second", second)
     assert events.by_short_id(session, "00ab").id == first
     assert events.by_short_id(session, "01AB").id == second
     assert events.by_short_id(session, str(first)).id == first
@@ -129,9 +121,9 @@ def test_by_short_id(set_up: Paths, session: ReadSession) -> None:
         events.by_short_id(session, "xyz")
 
 
-def test_occurred_at_and_key_read_back(set_up: Paths, session: ReadSession) -> None:
+def test_occurred_at_and_key_read_back(machine: Paths, session: ReadSession) -> None:
     occurred = datetime(2026, 10, 7, 14, 3, 21, 125000, tzinfo=timezone(timedelta(hours=2)))
-    with write_session(set_up) as writing:
+    with write_session(machine) as writing:
         recorded = events.record(
             writing,
             EventKind.CLONE_COMMITTED,

@@ -15,7 +15,6 @@ from hephaistos.core import config
 from hephaistos.core.db import sessions
 from hephaistos.core.db.sessions import read_session
 from hephaistos.core.observers import terminals as observer
-from hephaistos.core.registry import machines
 from hephaistos.core.state import terminals
 from hephaistos.core.state.terminals import TerminalStatus
 from hephaistos.core.terminals import actions
@@ -29,10 +28,9 @@ pytestmark = pytest.mark.tmux
 
 
 @pytest.fixture
-def set_up(paths: Paths, keeper: TmuxKeeper) -> Paths:
+def set_up(keeper: TmuxKeeper, machine: Paths) -> Paths:
     del keeper  # its server ended afterwards
-    machines.set_up(paths, "laptop")
-    return paths
+    return machine
 
 
 def stored(paths: Paths) -> dict[str, terminals.TerminalState]:

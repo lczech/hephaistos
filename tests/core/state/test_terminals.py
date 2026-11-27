@@ -13,7 +13,6 @@ from hypothesis import strategies as st
 
 from hephaistos.core.db.sessions import read_session, write_session
 from hephaistos.core.observers import terminals as observer
-from hephaistos.core.registry import machines
 from hephaistos.core.state import terminals
 from hephaistos.core.state.terminals import Changes, TerminalStatus
 from hephaistos.core.terminals.keeper import Ending, Keeper, Session
@@ -28,12 +27,6 @@ LOSE = (
     "UPDATE state_terminals SET status = 'lost', noticed_at = 0, lost_because = 'server',"
     " pid = NULL, program_pid = NULL WHERE id = ?"
 )
-
-
-@pytest.fixture
-def set_up(paths: Paths) -> Paths:
-    machines.set_up(paths, "laptop")
-    return paths
 
 
 def session(name: str, terminal_id: uuid.UUID | None = None, **changed: object) -> Session:
@@ -83,31 +76,31 @@ def statuses(paths: Paths) -> dict[str, TerminalStatus]:
     return {name: state.status for name, state in stored(paths).items()}
 
 
-def test_found_ones_are_stored(set_up: Paths) -> None:
+def test_found_ones_are_stored(machine: Paths) -> None:
     api = new_id()
-    assert update(set_up, session("api", api)) == Changes(
+    assert update(machine, session("api", api)) == Changes(
         open=1, added=1, ended=0, closed=0, lost=0
     )
-    state = stored(set_up)["api"]
+    state = stored(machine)["api"]
     assert (state.id, state.status, state.boot_id, state.command) == (api, "open", BOOT, None)
     assert (state.directory, state.current_directory) == (
         Path("/home/u/proj"),
         Path("/home/u/proj/src"),
     )
     assert (state.started_at, state.program, state.attached, state.panes) == (STARTED, "bash", 0, 1)
-    with read_session(set_up) as read:
+    with read_session(machine) as read:
         assert state.observed_by == read.machine_id
 
 
-def test_observing_again_changes_only_what_changed(set_up: Paths) -> None:
+def test_observing_again_changes_only_what_changed(machine: Paths) -> None:
     api = new_id()
-    update(set_up, session("api", api))
-    first = stored(set_up)["api"]
+    update(machine, session("api", api))
+    first = stored(machine)["api"]
     later = datetime(2026, 11, 6, 10, 0, tzinfo=UTC)
-    assert update(set_up, session("api", api, program="vim", attached=1, active_at=later)) == (
+    assert update(machine, session("api", api, program="vim", attached=1, active_at=later)) == (
         Changes(open=1, added=0, ended=0, closed=0, lost=0)
     )
-    second = stored(set_up)["api"]
+    second = stored(machine)["api"]
     assert (second.program, second.attached, second.active_at) == ("vim", 1, later)
     assert second.observed_at > first.observed_at
     assert (
@@ -118,87 +111,87 @@ def test_observing_again_changes_only_what_changed(set_up: Paths) -> None:
     )
 
 
-def test_the_directory_stays_where_it_started(set_up: Paths) -> None:
+def test_the_directory_stays_where_it_started(machine: Paths) -> None:
     api = new_id()
-    update(set_up, session("api", api))
-    update(set_up, session("api", api, directory=Path("/elsewhere")))
-    assert stored(set_up)["api"].directory == Path("/home/u/proj")
+    update(machine, session("api", api))
+    update(machine, session("api", api, directory=Path("/elsewhere")))
+    assert stored(machine)["api"].directory == Path("/home/u/proj")
 
 
-def test_sessions_without_an_id_wait(set_up: Paths) -> None:
-    assert update(set_up, session("mine")) == Changes(open=0, added=0, ended=0, closed=0, lost=0)
-    assert stored(set_up) == {}
+def test_sessions_without_an_id_wait(machine: Paths) -> None:
+    assert update(machine, session("mine")) == Changes(open=0, added=0, ended=0, closed=0, lost=0)
+    assert stored(machine) == {}
 
 
-def test_ended_with_the_server_running(set_up: Paths) -> None:
-    update(set_up, session("api", new_id()), session("web", new_id()))
-    assert update(set_up, session("web", stored(set_up)["web"].id)) == Changes(1, 0, 0, 1, 0)
-    assert statuses(set_up) == {"web": "open"}
+def test_ended_with_the_server_running(machine: Paths) -> None:
+    update(machine, session("api", new_id()), session("web", new_id()))
+    assert update(machine, session("web", stored(machine)["web"].id)) == Changes(1, 0, 0, 1, 0)
+    assert statuses(machine) == {"web": "open"}
 
 
-def test_ones_that_cannot_be_read_stay(set_up: Paths) -> None:
+def test_ones_that_cannot_be_read_stay(machine: Paths) -> None:
     api, web = new_id(), new_id()
-    update(set_up, session("api", api), session("web", web))
-    with write_session(set_up) as written:
+    update(machine, session("api", api), session("web", web))
+    with write_session(machine) as written:
         changes = terminals.update(
             written,
             [session("web", web)],
             running=True,
             boot_id=BOOT,
-            started=clock(set_up),
+            started=clock(machine),
             kept={api},
         )
     assert changes.closed == 0
-    assert set(stored(set_up)) == {"api", "web"}
+    assert set(stored(machine)) == {"api", "web"}
 
 
-def test_lost_when_the_server_died(set_up: Paths) -> None:
-    update(set_up, session("api", new_id()))
-    assert update(set_up, running=False) == Changes(open=0, added=0, ended=0, closed=0, lost=1)
-    assert statuses(set_up) == {"api": "lost"}
-    assert update(set_up, running=False) == Changes(0, 0, 0, 0, 0)  # lost stays lost
+def test_lost_when_the_server_died(machine: Paths) -> None:
+    update(machine, session("api", new_id()))
+    assert update(machine, running=False) == Changes(open=0, added=0, ended=0, closed=0, lost=1)
+    assert statuses(machine) == {"api": "lost"}
+    assert update(machine, running=False) == Changes(0, 0, 0, 0, 0)  # lost stays lost
 
 
-def test_lost_after_a_reboot(set_up: Paths) -> None:
-    update(set_up, session("api", new_id()))
-    assert update(set_up, running=True, boot="boot-2").lost == 1  # e.g. a new server since
-    assert statuses(set_up) == {"api": "lost"}
+def test_lost_after_a_reboot(machine: Paths) -> None:
+    update(machine, session("api", new_id()))
+    assert update(machine, running=True, boot="boot-2").lost == 1  # e.g. a new server since
+    assert statuses(machine) == {"api": "lost"}
 
 
-def test_lost_ones_are_open_again_once_found(set_up: Paths) -> None:
+def test_lost_ones_are_open_again_once_found(machine: Paths) -> None:
     api = new_id()
-    update(set_up, session("api", api))
-    update(set_up, running=False)
-    assert update(set_up, session("api", api), boot="boot-2") == Changes(1, 0, 0, 0, 0)
-    state = stored(set_up)["api"]
+    update(machine, session("api", api))
+    update(machine, running=False)
+    assert update(machine, session("api", api), boot="boot-2") == Changes(1, 0, 0, 0, 0)
+    state = stored(machine)["api"]
     assert (state.status, state.boot_id) == ("open", "boot-2")
 
 
-def test_a_rename_by_hand(set_up: Paths) -> None:
+def test_a_rename_by_hand(machine: Paths) -> None:
     api = new_id()
-    update(set_up, session("api", api))
-    update(set_up, session("web", api))
-    assert {name: state.id for name, state in stored(set_up).items()} == {"web": api}
+    update(machine, session("api", api))
+    update(machine, session("web", api))
+    assert {name: state.id for name, state in stored(machine).items()} == {"web": api}
 
 
-def test_a_rename_onto_a_lost_ones_name(set_up: Paths) -> None:
+def test_a_rename_onto_a_lost_ones_name(machine: Paths) -> None:
     api, web = new_id(), new_id()
-    update(set_up, session("api", api), session("web", web))
-    update(set_up, session("web", web), running=False)  # api lost, as if crashed alone
-    with write_session(set_up) as written:
+    update(machine, session("api", api), session("web", web))
+    update(machine, session("web", web), running=False)  # api lost, as if crashed alone
+    with write_session(machine) as written:
         written.conn.execute(LOSE, (api,))
-    update(set_up, session("api", web))
-    assert {name: (state.id, state.status) for name, state in stored(set_up).items()} == {
+    update(machine, session("api", web))
+    assert {name: (state.id, state.status) for name, state in stored(machine).items()} == {
         "api": (web, "open"),
         "api-1": (api, "lost"),
     }
 
 
-def test_names_swapped_by_hand(set_up: Paths) -> None:
+def test_names_swapped_by_hand(machine: Paths) -> None:
     api, web = new_id(), new_id()
-    update(set_up, session("api", api), session("web", web))
-    update(set_up, session("web", api), session("api", web))
-    assert {name: state.id for name, state in stored(set_up).items()} == {"web": api, "api": web}
+    update(machine, session("api", api), session("web", web))
+    update(machine, session("web", api), session("api", web))
+    assert {name: state.id for name, state in stored(machine).items()} == {"web": api, "api": web}
 
 
 #: Names that collide when some are given and others moved to the next free number.
@@ -209,15 +202,15 @@ NAMES_TO_SHUFFLE = ["a", "a-1", "a-2", "a-1-1", "b", "b-1", "c"]
     max_examples=60, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
 )
 @given(data=st.data())
-def test_renames_by_hand_in_one_pass(set_up: Paths, data: st.DataObject) -> None:
+def test_renames_by_hand_in_one_pass(machine: Paths, data: st.DataObject) -> None:
     """Each found one has the name of its session; the others keep their rows, lost as they were."""
-    with write_session(set_up) as written:
+    with write_session(machine) as written:
         written.conn.execute("DELETE FROM state_terminals")
     some_names = st.lists(st.sampled_from(NAMES_TO_SHUFFLE), min_size=2, max_size=6, unique=True)
     before = {new_id(): name for name in data.draw(some_names)}
-    update(set_up, *(session(name, i) for i, name in before.items()))
+    update(machine, *(session(name, i) for i, name in before.items()))
     lost = data.draw(st.sets(st.sampled_from(list(before)), max_size=len(before) - 1))
-    with write_session(set_up) as written:
+    with write_session(machine) as written:
         for terminal_id in lost:
             written.conn.execute(LOSE, (terminal_id,))
     found = data.draw(st.permutations([i for i in before if i not in lost]))
@@ -225,8 +218,8 @@ def test_renames_by_hand_in_one_pass(set_up: Paths, data: st.DataObject) -> None
         st.sampled_from(NAMES_TO_SHUFFLE), min_size=len(found), max_size=len(found), unique=True
     )
     after = dict(zip(found, data.draw(names), strict=True))
-    update(set_up, *(session(name, i) for i, name in after.items()))
-    rows = {state.id: state for state in stored(set_up).values()}
+    update(machine, *(session(name, i) for i, name in after.items()))
+    rows = {state.id: state for state in stored(machine).values()}
     assert rows.keys() == before.keys()
     assert {i: rows[i].name for i in after} == after
     assert {i for i, row in rows.items() if row.status is TerminalStatus.LOST} == lost
@@ -241,59 +234,59 @@ def test_renames_by_hand_in_one_pass(set_up: Paths, data: st.DataObject) -> None
     ],
 )
 def test_names_rotated_by_hand(
-    set_up: Paths, before: list[str], after: list[tuple[int, str]]
+    machine: Paths, before: list[str], after: list[tuple[int, str]]
 ) -> None:
     ids = [new_id() for _ in before]
-    update(set_up, *(session(name, i) for name, i in zip(before, ids, strict=True)))
-    update(set_up, *(session(name, ids[index]) for index, name in after))
-    assert {state.id: name for name, state in stored(set_up).items()} == {
+    update(machine, *(session(name, i) for name, i in zip(before, ids, strict=True)))
+    update(machine, *(session(name, ids[index]) for index, name in after))
+    assert {state.id: name for name, state in stored(machine).items()} == {
         ids[index]: name for index, name in after
     }
 
 
-def test_names_alike_once_stored_keep_their_rows(set_up: Paths) -> None:
+def test_names_alike_once_stored_keep_their_rows(machine: Paths) -> None:
     # The database holds bytes that are not UTF-8 as U+FFFD, so these two names store alike.
     first, second = new_id(), new_id()
-    update(set_up, session("x\udcff", first))
-    update(set_up, session("x\udcff", first), session("x\udcfe", second))
-    assert {state.id for state in stored(set_up).values()} == {first}
+    update(machine, session("x\udcff", first))
+    update(machine, session("x\udcff", first), session("x\udcfe", second))
+    assert {state.id for state in stored(machine).values()} == {first}
 
 
-def test_a_lost_one_renamed_onto_a_taken_name(set_up: Paths) -> None:
+def test_a_lost_one_renamed_onto_a_taken_name(machine: Paths) -> None:
     api, web = new_id(), new_id()
-    update(set_up, session("api", api), session("web", web), running=True)
-    update(set_up, session("web", web), boot="boot-2")  # api lost by a reboot
-    with read_session(set_up) as read:
+    update(machine, session("api", api), session("web", web), running=True)
+    update(machine, session("web", web), boot="boot-2")  # api lost by a reboot
+    with read_session(machine) as read:
         lost = terminals.by_name(read, "api")
     with (
         pytest.raises(HephaistosError, match="a terminal named web exists"),
-        write_session(set_up) as written,
+        write_session(machine) as written,
     ):
         terminals.rename_lost(written, lost, "web")
-    assert set(stored(set_up)) == {"api", "web"}
+    assert set(stored(machine)) == {"api", "web"}
 
 
 @pytest.mark.parametrize("name", ["x y", "ünï-😀", "-lead", "tab\tname"])
-def test_names_made_by_hand_are_kept(set_up: Paths, name: str) -> None:
-    update(set_up, session(name, new_id()))
-    assert list(stored(set_up)) == [name]
+def test_names_made_by_hand_are_kept(machine: Paths, name: str) -> None:
+    update(machine, session(name, new_id()))
+    assert list(stored(machine)) == [name]
 
 
-def test_an_older_snapshot_leaves_newer_rows(set_up: Paths) -> None:
+def test_an_older_snapshot_leaves_newer_rows(machine: Paths) -> None:
     api = new_id()
-    started = clock(set_up)  # sessions listed: none yet
-    update(set_up, session("api", api))  # created and observed meanwhile, by another process
-    assert update(set_up, started=started) == Changes(open=0, added=0, ended=0, closed=0, lost=0)
-    assert statuses(set_up) == {"api": "open"}
-    assert update(set_up, running=False, started=started).lost == 0
-    assert update(set_up).closed == 1  # a snapshot taken since has it gone
+    started = clock(machine)  # sessions listed: none yet
+    update(machine, session("api", api))  # created and observed meanwhile, by another process
+    assert update(machine, started=started) == Changes(open=0, added=0, ended=0, closed=0, lost=0)
+    assert statuses(machine) == {"api": "open"}
+    assert update(machine, running=False, started=started).lost == 0
+    assert update(machine).closed == 1  # a snapshot taken since has it gone
 
 
-def test_a_creator_tells_what_a_row_stored_first_runs(set_up: Paths) -> None:
+def test_a_creator_tells_what_a_row_stored_first_runs(machine: Paths) -> None:
     api = new_id()
-    started = clock(set_up)  # the creator lists its new session
-    update(set_up, session("api", api))  # another process stores it first, without a command
-    with write_session(set_up) as written:
+    started = clock(machine)  # the creator lists its new session
+    update(machine, session("api", api))  # another process stores it first, without a command
+    with write_session(machine) as written:
         terminals.update(
             written,
             [session("api", api)],
@@ -302,37 +295,37 @@ def test_a_creator_tells_what_a_row_stored_first_runs(set_up: Paths) -> None:
             started=started,
             command={api: ("make", "test")},
         )
-    assert stored(set_up)["api"].command == ("make", "test")
+    assert stored(machine)["api"].command == ("make", "test")
 
 
-def test_newer_readings_with_the_clock_ahead(set_up: Paths) -> None:
+def test_newer_readings_with_the_clock_ahead(machine: Paths) -> None:
     """After the clock of a Peer, ahead of ours, the clock runs ahead of the wall: what counts as
     newer still follows the order of the writes."""
-    with write_session(set_up) as written:
+    with write_session(machine) as written:
         written.clock.receive(Timestamp.of(wall_ms() + MAX_DRIFT_MS - 60_000))
     api, web = new_id(), new_id()
-    update(set_up, session("api", api))
-    started = clock(set_up)
-    update(set_up, session("api", api), session("web", web))  # web created meanwhile
-    assert update(set_up, session("api", api), started=started).closed == 0
-    assert update(set_up).closed == 2
+    update(machine, session("api", api))
+    started = clock(machine)
+    update(machine, session("api", api), session("web", web))  # web created meanwhile
+    assert update(machine, session("api", api), started=started).closed == 0
+    assert update(machine).closed == 2
 
 
-def test_an_older_snapshot_leaves_a_newer_name(set_up: Paths) -> None:
+def test_an_older_snapshot_leaves_a_newer_name(machine: Paths) -> None:
     api = new_id()
-    update(set_up, session("api", api))
-    started = clock(set_up)  # lists `api`
-    update(set_up, session("web", api))  # renamed and observed meanwhile
-    update(set_up, session("api", api), started=started)
-    assert {name: state.id for name, state in stored(set_up).items()} == {"web": api}
+    update(machine, session("api", api))
+    started = clock(machine)  # lists `api`
+    update(machine, session("web", api))  # renamed and observed meanwhile
+    update(machine, session("api", api), started=started)
+    assert {name: state.id for name, state in stored(machine).items()} == {"web": api}
     other = new_id()  # listed by the old snapshot, named as a newer row is
-    assert update(set_up, session("web", other), started=started).added == 0
-    assert {name: state.id for name, state in stored(set_up).items()} == {"web": api}
+    assert update(machine, session("web", other), started=started).added == 0
+    assert {name: state.id for name, state in stored(machine).items()} == {"web": api}
 
 
-def test_another_machines_names_are_its_own(set_up: Paths) -> None:
-    update(set_up, session("api", new_id()))
-    with write_session(set_up) as written:
+def test_another_machines_names_are_its_own(machine: Paths) -> None:
+    update(machine, session("api", new_id()))
+    with write_session(machine) as written:
         other = new_id()  # as Sync will bring it
         written.conn.execute(
             "INSERT INTO registry_machines (id, name, hostname, modified_at, modified_by)"
@@ -345,15 +338,15 @@ def test_another_machines_names_are_its_own(set_up: Paths) -> None:
             f" SELECT ?, {copied} FROM state_terminals",
             (new_id(), other),
         )
-    assert update(set_up, session("api", stored(set_up)["api"].id)).closed == 0
-    with read_session(set_up) as read:
+    assert update(machine, session("api", stored(machine)["api"].id)).closed == 0
+    with read_session(machine) as read:
         rows = read.conn.execute("SELECT count(*) FROM state_terminals").fetchone()[0]
     assert rows == 2
 
 
-def test_commands_are_kept(set_up: Paths) -> None:
+def test_commands_are_kept(machine: Paths) -> None:
     api = new_id()
-    with write_session(set_up) as written:
+    with write_session(machine) as written:
         terminals.update(
             written,
             [session("api", api)],
@@ -362,8 +355,8 @@ def test_commands_are_kept(set_up: Paths) -> None:
             started=written.clock_value,
             command={api: ("make", "test")},
         )
-    update(set_up, session("api", api))
-    assert stored(set_up)["api"].command == ("make", "test")
+    update(machine, session("api", api))
+    assert stored(machine)["api"].command == ("make", "test")
 
 
 @pytest.mark.parametrize(
@@ -382,15 +375,15 @@ def test_commands_are_kept(set_up: Paths) -> None:
         ("id", b"short"),
     ],
 )
-def test_the_schema_refuses(set_up: Paths, column: str, value: object) -> None:
-    update(set_up, session("api", new_id()))
-    with pytest.raises(sqlite3.IntegrityError), write_session(set_up) as written:
+def test_the_schema_refuses(machine: Paths, column: str, value: object) -> None:
+    update(machine, session("api", new_id()))
+    with pytest.raises(sqlite3.IntegrityError), write_session(machine) as written:
         written.conn.execute(f"UPDATE state_terminals SET {column} = ?", (value,))  # noqa: S608
 
 
-def test_one_name_per_machine(set_up: Paths) -> None:
-    update(set_up, session("api", new_id()))
-    with pytest.raises(sqlite3.IntegrityError), write_session(set_up) as written:
+def test_one_name_per_machine(machine: Paths) -> None:
+    update(machine, session("api", new_id()))
+    with pytest.raises(sqlite3.IntegrityError), write_session(machine) as written:
         written.conn.execute(
             f"INSERT INTO state_terminals ({', '.join(terminals.COLUMNS)})"  # noqa: S608
             f" SELECT ?, {', '.join(terminals.COLUMNS[1:])} FROM state_terminals",
@@ -398,15 +391,15 @@ def test_one_name_per_machine(set_up: Paths) -> None:
         )
 
 
-def test_default_names(set_up: Paths) -> None:
-    with read_session(set_up) as read:
+def test_default_names(machine: Paths) -> None:
+    with read_session(machine) as read:
         assert terminals.default_name(read, Path("/home/u/My Thesis")) == "My-Thesis-1"
         assert terminals.default_name(read, Path("/home/u/.config")) == "config-1"
         assert terminals.default_name(read, Path("/")) == "terminal-1"
         assert terminals.default_name(read, Path("/x/" + "a" * 80)) == "a" * 62 + "-1"
-    update(set_up, session("proj-1", new_id()), session("proj-3", new_id()))
-    update(set_up, running=False)  # lost ones keep their names
-    with read_session(set_up) as read:
+    update(machine, session("proj-1", new_id()), session("proj-3", new_id()))
+    update(machine, running=False)  # lost ones keep their names
+    with read_session(machine) as read:
         assert terminals.default_name(read, Path("/home/u/proj")) == "proj-2"
 
 
@@ -421,10 +414,10 @@ def test_invalid_names(name: str) -> None:
         terminals.NAMES.check(name)
 
 
-def test_many_terminals(set_up: Paths) -> None:
+def test_many_terminals(machine: Paths) -> None:
     found = [session(f"t{n}", new_id(), key=f"${n}") for n in range(200)]
-    assert update(set_up, *found).added == 200
-    assert update(set_up, *found).open == 200
+    assert update(machine, *found).added == 200
+    assert update(machine, *found).open == 200
 
 
 def test_names_sort_numbers_as_numbers() -> None:
@@ -458,11 +451,11 @@ def ended(
     return session(name, terminal_id, ending=Ending(status=status, signal=signal, at=at))
 
 
-def test_at_its_prompt_while_its_own_process_is_in_the_foreground(set_up: Paths) -> None:
+def test_at_its_prompt_while_its_own_process_is_in_the_foreground(machine: Paths) -> None:
     api, job = new_id(), new_id()
     shell = {"program_pid": 4242, "in_foreground": True}
-    update(set_up, session("api", api, **shell), session("job", job, **shell))
-    with write_session(set_up) as written:
+    update(machine, session("api", api, **shell), session("job", job, **shell))
+    with write_session(machine) as written:
         terminals.update(
             written,
             [session("api", api, **shell), session("job", job, **shell)],
@@ -471,29 +464,29 @@ def test_at_its_prompt_while_its_own_process_is_in_the_foreground(set_up: Paths)
             started=written.clock_value,
             command={job: ("bash", "build.sh")},
         )
-    found = stored(set_up)
+    found = stored(machine)
     assert (found["api"].pid, found["api"].program_pid, found["api"].at_prompt) == (
         4242,
         4242,
         True,
     )
     assert not found["job"].at_prompt  # a command, never at a prompt
-    update(set_up, session("api", api, program="vim", program_pid=4250), session("job", job))
-    assert not stored(set_up)["api"].at_prompt
-    update(set_up, session("api", api, program_pid=None), ended("job", job))  # the OS says none
-    found = stored(set_up)
+    update(machine, session("api", api, program="vim", program_pid=4250), session("job", job))
+    assert not stored(machine)["api"].at_prompt
+    update(machine, session("api", api, program_pid=None), ended("job", job))  # the OS says none
+    found = stored(machine)
     assert not found["api"].at_prompt
     assert (found["job"].pid, found["job"].program_pid) == (None, None)
-    update(set_up, running=False)
-    lost = stored(set_up)["api"]
+    update(machine, running=False)
+    lost = stored(machine)["api"]
     assert (lost.status, lost.pid, lost.program_pid, lost.at_prompt) == ("lost", None, None, False)
 
 
-def test_a_dead_pane_keeps_no_process(set_up: Paths) -> None:
+def test_a_dead_pane_keeps_no_process(machine: Paths) -> None:
     """Before tmux 3.8, a dead pane keeps the ID of its process, which another may have by now."""
     api = new_id()
-    update(set_up, session("api", api, alive=False, in_foreground=True))
-    found = stored(set_up)["api"]
+    update(machine, session("api", api, alive=False, in_foreground=True))
+    found = stored(machine)["api"]
     assert (found.status, found.pid, found.program_pid, found.at_prompt) == (
         "open",
         None,
@@ -502,21 +495,21 @@ def test_a_dead_pane_keeps_no_process(set_up: Paths) -> None:
     )
 
 
-def test_an_ended_one_keeps_how(set_up: Paths) -> None:
+def test_an_ended_one_keeps_how(machine: Paths) -> None:
     api = new_id()
-    update(set_up, session("api", api))
-    assert update(set_up, ended("api", api)) == Changes(open=0, added=0, ended=1, closed=0, lost=0)
-    state = stored(set_up)["api"]
+    update(machine, session("api", api))
+    assert update(machine, ended("api", api)) == Changes(open=0, added=0, ended=1, closed=0, lost=0)
+    state = stored(machine)["api"]
     assert (state.status, state.exit_status, state.exit_signal) == ("ended", 1, None)
     assert (state.ended_at, state.noticed_at, state.session_gone) == (ENDED_AT, None, False)
     assert terminals.ending_text(state) == "exited with status 1"
-    assert update(set_up, ended("api", api)).ended == 0  # already
+    assert update(machine, ended("api", api)).ended == 0  # already
 
 
-def test_one_ended_at_once_is_added_as_ended(set_up: Paths) -> None:
-    changes = update(set_up, ended("build", new_id(), status=127))
+def test_one_ended_at_once_is_added_as_ended(machine: Paths) -> None:
+    changes = update(machine, ended("build", new_id(), status=127))
     assert (changes.added, changes.ended, changes.open) == (1, 1, 0)
-    assert stored(set_up)["build"].exit_status == 127
+    assert stored(machine)["build"].exit_status == 127
 
 
 @pytest.mark.parametrize(
@@ -531,59 +524,59 @@ def test_one_ended_at_once_is_added_as_ended(set_up: Paths) -> None:
     ],
 )
 def test_how_they_ended(
-    set_up: Paths, status: int | None, signal: int | None, text: str, brief: str
+    machine: Paths, status: int | None, signal: int | None, text: str, brief: str
 ) -> None:
     """In the words of the line tmux shows in an ended Terminal."""
-    update(set_up, ended("api", new_id(), status=status, signal=signal))
-    state = stored(set_up)["api"]
+    update(machine, ended("api", new_id(), status=status, signal=signal))
+    state = stored(machine)["api"]
     assert (state.exit_status, state.exit_signal) == (status, signal)
     assert (terminals.ending_text(state), terminals.ending_brief(state)) == (text, brief)
 
 
-def test_when_it_ended_unless_the_keeper_says(set_up: Paths) -> None:
+def test_when_it_ended_unless_the_keeper_says(machine: Paths) -> None:
     """tmux before 3.3 does not say: the first observation that sees it ended stamps it."""
     api = new_id()
-    update(set_up, session("api", api))
+    update(machine, session("api", api))
     before = datetime.now(UTC)
-    update(set_up, ended("api", api, at=None))
-    first = stored(set_up)["api"].ended_at
+    update(machine, ended("api", api, at=None))
+    first = stored(machine)["api"].ended_at
     assert first is not None
     assert before.timestamp() - 1 < first.timestamp() < datetime.now(UTC).timestamp() + 1
-    update(set_up, ended("api", api, at=None))
-    assert stored(set_up)["api"].ended_at == first
+    update(machine, ended("api", api, at=None))
+    assert stored(machine)["api"].ended_at == first
 
 
-def test_one_that_runs_again_is_open(set_up: Paths) -> None:
+def test_one_that_runs_again_is_open(machine: Paths) -> None:
     """E.g. respawned by hand: how it ended before goes."""
     api = new_id()
-    update(set_up, ended("api", api))
-    update(set_up, session("api", api))
-    state = stored(set_up)["api"]
+    update(machine, ended("api", api))
+    update(machine, session("api", api))
+    state = stored(machine)["api"]
     assert (state.status, state.exit_status, state.ended_at) == ("open", None, None)
 
 
-def test_an_ended_one_killed_by_hand_goes(set_up: Paths) -> None:
-    update(set_up, ended("api", new_id()), session("web", new_id()))
-    assert update(set_up, session("web", stored(set_up)["web"].id)).closed == 1
-    assert statuses(set_up) == {"web": "open"}
+def test_an_ended_one_killed_by_hand_goes(machine: Paths) -> None:
+    update(machine, ended("api", new_id()), session("web", new_id()))
+    assert update(machine, session("web", stored(machine)["web"].id)).closed == 1
+    assert statuses(machine) == {"web": "open"}
 
 
 @pytest.mark.parametrize(
     ("running", "boot", "because"), [(False, BOOT, "server"), (True, "boot-2", "reboot")]
 )
 def test_an_ended_one_whose_session_went_stays_ended(
-    set_up: Paths,
+    machine: Paths,
     running: bool,  # noqa: FBT001
     boot: str,
     because: str,
 ) -> None:
     """With how it ended, and when and why its last screen went."""
     api = new_id()
-    update(set_up, ended("api", api, status=2), session("web", new_id(), attached=1))
+    update(machine, ended("api", api, status=2), session("web", new_id(), attached=1))
     before = datetime.now(UTC)
-    changes = update(set_up, running=running, boot=boot)
+    changes = update(machine, running=running, boot=boot)
     assert (changes.lost, changes.closed) == (2, 0)
-    api_state, web_state = stored(set_up)["api"], stored(set_up)["web"]
+    api_state, web_state = stored(machine)["api"], stored(machine)["web"]
     assert (api_state.status, api_state.exit_status, api_state.ended_at) == ("ended", 2, ENDED_AT)
     assert (web_state.status, web_state.attached) == ("lost", 0)
     for state in (api_state, web_state):
@@ -591,16 +584,16 @@ def test_an_ended_one_whose_session_went_stays_ended(
         assert state.lost_because == because
         assert state.noticed_at is not None
         assert state.noticed_at.timestamp() > before.timestamp() - 1
-    assert update(set_up, running=running, boot=boot) == Changes(0, 0, 0, 0, 0)  # they stay
+    assert update(machine, running=running, boot=boot) == Changes(0, 0, 0, 0, 0)  # they stay
 
 
-def test_one_whose_session_went_is_found_again(set_up: Paths) -> None:
+def test_one_whose_session_went_is_found_again(machine: Paths) -> None:
     """E.g. adopted by a session made by hand: open, without what it was."""
     api = new_id()
-    update(set_up, ended("api", api))
-    update(set_up, running=False)
-    update(set_up, session("api", api), boot="boot-2")
-    state = stored(set_up)["api"]
+    update(machine, ended("api", api))
+    update(machine, running=False)
+    update(machine, session("api", api), boot="boot-2")
+    state = stored(machine)["api"]
     assert (state.status, state.noticed_at, state.lost_because, state.exit_status) == (
         "open",
         None,
@@ -609,9 +602,9 @@ def test_one_whose_session_went_is_found_again(set_up: Paths) -> None:
     )
 
 
-def test_only_running_ones_count_as_open(set_up: Paths) -> None:
+def test_only_running_ones_count_as_open(machine: Paths) -> None:
     found = [session("a", new_id()), ended("b", new_id()), ended("c", new_id(), status=0)]
-    assert update(set_up, *found).open == 1
+    assert update(machine, *found).open == 1
 
 
 @pytest.mark.parametrize(
@@ -645,9 +638,9 @@ def test_only_running_ones_count_as_open(set_up: Paths) -> None:
         ),
     ],
 )
-def test_the_schema_refuses_endings_that_cannot_be(set_up: Paths, assignments: str) -> None:
-    update(set_up, session("api", new_id()))
-    with pytest.raises(sqlite3.IntegrityError), write_session(set_up) as written:
+def test_the_schema_refuses_endings_that_cannot_be(machine: Paths, assignments: str) -> None:
+    update(machine, session("api", new_id()))
+    with pytest.raises(sqlite3.IntegrityError), write_session(machine) as written:
         written.conn.execute(f"UPDATE state_terminals SET {assignments}")  # noqa: S608
 
 
@@ -681,25 +674,25 @@ STEPS = st.lists(
 )
 @given(steps=STEPS)
 def test_observations_follow_what_the_keeper_shows(
-    set_up: Paths, steps: list[tuple[list[object], bool, str]]
+    machine: Paths, steps: list[tuple[list[object], bool, str]]
 ) -> None:
     """Over any series of observations, each Terminal is as its session shows, or as it was when
     its session went: closed with the server running in the same boot, else gone, its row kept."""
-    with write_session(set_up) as written:
+    with write_session(machine) as written:
         written.conn.execute("DELETE FROM state_terminals")
     ids = [new_id() for _ in range(4)]
     names = {terminal_id: f"t{n}" for n, terminal_id in enumerate(ids)}
-    update(set_up, *(session(names[i], i, key=f"${n}") for n, i in enumerate(ids)))
+    update(machine, *(session(names[i], i, key=f"${n}") for n, i in enumerate(ids)))
     for findings, server, boot in steps:
-        before = {state.id: state for state in stored(set_up).values()}
+        before = {state.id: state for state in stored(machine).values()}
         found = {
             i: session(names[i], i, key=f"${n}", ending=None if f == "running" else f)
             for n, (i, f) in enumerate(zip(ids, findings, strict=True))
             if f != "absent"
         }
         running = server or bool(found)  # a server that lists sessions runs
-        update(set_up, *found.values(), running=running, boot=boot)
-        after = {state.id: state for state in stored(set_up).values()}
+        update(machine, *found.values(), running=running, boot=boot)
+        after = {state.id: state for state in stored(machine).values()}
         for terminal_id in ids:
             old, new = before.get(terminal_id), after.get(terminal_id)
             if (item := found.get(terminal_id)) is not None:
@@ -736,12 +729,12 @@ def test_observations_follow_what_the_keeper_shows(
                 assert new.noticed_at is not None
 
 
-def test_an_ended_one_keeps_the_program_it_last_ran(set_up: Paths) -> None:
+def test_an_ended_one_keeps_the_program_it_last_ran(machine: Paths) -> None:
     """The Keeper gives what a dead pane started, e.g. the shell, not what ran last."""
     api = new_id()
-    update(set_up, session("api", api, program="make", current_directory=Path("/home/u/proj/b")))
-    update(set_up, session("api", api, program="bash", ending=END))
-    state = stored(set_up)["api"]
+    update(machine, session("api", api, program="make", current_directory=Path("/home/u/proj/b")))
+    update(machine, session("api", api, program="bash", ending=END))
+    state = stored(machine)["api"]
     assert (state.program, state.current_directory) == ("make", Path("/home/u/proj/b"))
 
 
@@ -759,35 +752,35 @@ def first_seen(paths: Paths, item: Session, command: tuple[str, ...] | None) -> 
         )
 
 
-def test_one_ended_at_once_has_the_program_of_its_command(set_up: Paths) -> None:
+def test_one_ended_at_once_has_the_program_of_its_command(machine: Paths) -> None:
     build = new_id()
-    first_seen(set_up, session("build", build, program="", ending=END), ("/usr/bin/mkae", "test"))
-    assert stored(set_up)["build"].program == "mkae"
+    first_seen(machine, session("build", build, program="", ending=END), ("/usr/bin/mkae", "test"))
+    assert stored(machine)["build"].program == "mkae"
 
 
-def test_one_seen_starting_has_the_program_of_its_command_once_ended(set_up: Paths) -> None:
+def test_one_seen_starting_has_the_program_of_its_command_once_ended(machine: Paths) -> None:
     """Seen first while a wrapper starts it, the Keeper giving no program, then ended."""
     build = new_id()
-    first_seen(set_up, session("build", build, program=""), ("/usr/bin/make", "test"))
-    assert stored(set_up)["build"].program == ""
-    update(set_up, session("build", build, program="", ending=END))
-    assert stored(set_up)["build"].program == "make"
+    first_seen(machine, session("build", build, program=""), ("/usr/bin/make", "test"))
+    assert stored(machine)["build"].program == ""
+    update(machine, session("build", build, program="", ending=END))
+    assert stored(machine)["build"].program == "make"
 
 
-def test_a_shell_seen_only_starting_has_the_program_it_started(set_up: Paths) -> None:
+def test_a_shell_seen_only_starting_has_the_program_it_started(machine: Paths) -> None:
     """E.g. killed by a signal at once: the Keeper gives the shell it started."""
     shell = new_id()
-    first_seen(set_up, session("sh", shell, program="bash"), None)
-    update(set_up, session("sh", shell, program="bash", ending=Ending(None, 9, ENDED_AT)))
-    assert stored(set_up)["sh"].program == "bash"
+    first_seen(machine, session("sh", shell, program="bash"), None)
+    update(machine, session("sh", shell, program="bash", ending=Ending(None, 9, ENDED_AT)))
+    assert stored(machine)["sh"].program == "bash"
 
 
-def test_a_shell_whose_program_is_not_known_has_none(set_up: Paths) -> None:
+def test_a_shell_whose_program_is_not_known_has_none(machine: Paths) -> None:
     """Where the Keeper knows neither, e.g. for a session started by hand."""
     shell = new_id()
-    first_seen(set_up, session("sh", shell, program=""), None)
-    update(set_up, session("sh", shell, program="", ending=Ending(None, 9, ENDED_AT)))
-    assert stored(set_up)["sh"].program == ""
+    first_seen(machine, session("sh", shell, program=""), None)
+    update(machine, session("sh", shell, program="", ending=Ending(None, 9, ENDED_AT)))
+    assert stored(machine)["sh"].program == ""
 
 
 def close_asked(paths: Paths, terminal_id: uuid.UUID, at: datetime | None = None) -> None:
@@ -815,13 +808,13 @@ def update_closing(
         )
 
 
-def test_one_closed_with_programs_left_is_closing(set_up: Paths) -> None:
+def test_one_closed_with_programs_left_is_closing(machine: Paths) -> None:
     api = new_id()
-    update(set_up, session("api", api, program_pid=4242, in_foreground=True))
+    update(machine, session("api", api, program_pid=4242, in_foreground=True))
     asked = datetime.now(UTC) - timedelta(seconds=1)
-    close_asked(set_up, api, asked)
-    assert update_closing(set_up, leftovers={api: ["python3"]}).closed == 0
-    closing = stored(set_up)["api"]
+    close_asked(machine, api, asked)
+    assert update_closing(machine, leftovers={api: ["python3"]}).closed == 0
+    closing = stored(machine)["api"]
     assert (closing.status, closing.still_running) == (TerminalStatus.CLOSING, ())  # not yet
     assert closing.closed_at is not None
     assert abs(closing.closed_at - asked) < timedelta(milliseconds=1)  # as asked, to the ms
@@ -832,29 +825,29 @@ def test_one_closed_with_programs_left_is_closing(set_up: Paths) -> None:
         0,
     )
     assert closing.program == "bash"  # as last seen
-    update_closing(set_up, leftovers={api: ["python3", "sleep"]}, kill_after=timedelta(0))
-    assert stored(set_up)["api"].still_running == ("python3", "sleep")
-    assert update_closing(set_up, leftovers={api: []}).closed == 1
-    assert stored(set_up) == {}
+    update_closing(machine, leftovers={api: ["python3", "sleep"]}, kill_after=timedelta(0))
+    assert stored(machine)["api"].still_running == ("python3", "sleep")
+    assert update_closing(machine, leftovers={api: []}).closed == 1
+    assert stored(machine) == {}
 
 
-def test_one_closed_with_nothing_left_goes(set_up: Paths) -> None:
+def test_one_closed_with_nothing_left_goes(machine: Paths) -> None:
     api = new_id()
-    update(set_up, session("api", api))
-    update_closing(set_up, leftovers={})
-    assert stored(set_up) == {}
+    update(machine, session("api", api))
+    update_closing(machine, leftovers={})
+    assert stored(machine) == {}
 
 
-def test_one_that_closed_by_itself_with_programs_left_is_ended(set_up: Paths) -> None:
+def test_one_that_closed_by_itself_with_programs_left_is_ended(machine: Paths) -> None:
     """E.g. a shell that exited while a job it started with nohup runs on, or a session killed
     by hand: not closing, as hephaistos closed nothing; its programs show at once, as nothing
     ends them, until none is left, and then its row goes, as that of one closed."""
     api = new_id()
-    update(set_up, session("api", api))
-    assert update_closing(set_up, leftovers={api: ["make"]}) == Changes(
+    update(machine, session("api", api))
+    assert update_closing(machine, leftovers={api: ["make"]}) == Changes(
         open=0, added=0, ended=0, closed=0, lost=1
     )
-    ended = stored(set_up)["api"]
+    ended = stored(machine)["api"]
     assert (ended.status, ended.lost_because, ended.still_running) == ("ended", "closed", ("make",))
     assert (ended.exit_status, ended.exit_signal, ended.closed_at) == (None, None, None)
     assert ended.noticed_at is not None
@@ -862,80 +855,80 @@ def test_one_that_closed_by_itself_with_programs_left_is_ended(set_up: Paths) ->
     assert not ended.ending_known
     assert (terminals.ending_text(ended), terminals.ending_brief(ended)) == ("ended", "")
     assert terminals.looked_at(ended)
-    with unwritten(set_up):
-        assert observe_closing(set_up, LeftoversKeeper({api: ["make"]}))
-    assert not observe_closing(set_up, LeftoversKeeper({}))
-    assert stored(set_up) == {}
+    with unwritten(machine):
+        assert observe_closing(machine, LeftoversKeeper({api: ["make"]}))
+    assert not observe_closing(machine, LeftoversKeeper({}))
+    assert stored(machine) == {}
 
 
-def test_an_ended_one_that_closed_by_itself_keeps_how_it_ended(set_up: Paths) -> None:
+def test_an_ended_one_that_closed_by_itself_keeps_how_it_ended(machine: Paths) -> None:
     """E.g. by Ctrl+D attached from the CLI, while a job its command left runs on."""
     api = new_id()
-    update(set_up, session("api", api, ending=Ending(2, None, ENDED_AT), alive=False))
-    update_closing(set_up, leftovers={api: ["sleep"]})
-    ended = stored(set_up)["api"]
+    update(machine, session("api", api, ending=Ending(2, None, ENDED_AT), alive=False))
+    update_closing(machine, leftovers={api: ["sleep"]})
+    ended = stored(machine)["api"]
     assert (ended.status, ended.exit_status, ended.ended_at) == ("ended", 2, ENDED_AT)
     assert (ended.lost_because, ended.still_running) == ("closed", ("sleep",))
     assert terminals.ending_text(ended) == "exited with status 2"
-    assert update_closing(set_up, leftovers={api: []}).closed == 1  # as the Watcher finds it
-    assert stored(set_up) == {}
+    assert update_closing(machine, leftovers={api: []}).closed == 1  # as the Watcher finds it
+    assert stored(machine) == {}
 
 
-def test_a_close_asked_for_outlasts_an_observation_finding_its_session(set_up: Paths) -> None:
+def test_a_close_asked_for_outlasts_an_observation_finding_its_session(machine: Paths) -> None:
     """E.g. by the Watcher, between the record and the end of the session: once gone, it is
     closing, since the close was asked for."""
     api = new_id()
-    update(set_up, session("api", api))
+    update(machine, session("api", api))
     asked = datetime.now(UTC) - timedelta(seconds=1)
-    close_asked(set_up, api, asked)
-    update(set_up, session("api", api))
-    found = stored(set_up)["api"]
+    close_asked(machine, api, asked)
+    update(machine, session("api", api))
+    found = stored(machine)["api"]
     assert found.status is TerminalStatus.OPEN
     assert found.closed_at is not None
     assert abs(found.closed_at - asked) < timedelta(milliseconds=1)  # as asked, to the ms
-    update_closing(set_up, leftovers={api: ["python3"]})
-    closing = stored(set_up)["api"]
+    update_closing(machine, leftovers={api: ["python3"]})
+    closing = stored(machine)["api"]
     assert (closing.status, closing.closed_at) == ("closing", found.closed_at)
 
 
-def test_a_close_not_done_is_forgotten(set_up: Paths) -> None:
+def test_a_close_not_done_is_forgotten(machine: Paths) -> None:
     """E.g. refused, as a program runs: once its session goes otherwise, it closed by itself."""
     api = new_id()
-    update(set_up, session("api", api))
-    close_asked(set_up, api)
-    with write_session(set_up) as written:
-        terminals.close_unasked(written, stored(set_up)["api"])
-    assert stored(set_up)["api"].closed_at is None
-    update_closing(set_up, leftovers={api: ["python3"]})
-    ended = stored(set_up)["api"]
+    update(machine, session("api", api))
+    close_asked(machine, api)
+    with write_session(machine) as written:
+        terminals.close_unasked(written, stored(machine)["api"])
+    assert stored(machine)["api"].closed_at is None
+    update_closing(machine, leftovers={api: ["python3"]})
+    ended = stored(machine)["api"]
     assert (ended.status, ended.lost_because) == ("ended", "closed")
 
 
-def test_a_close_that_ended_nothing_in_time_is_forgotten(set_up: Paths) -> None:
+def test_a_close_that_ended_nothing_in_time_is_forgotten(machine: Paths) -> None:
     """E.g. as the process closing died before it ended the session: once `CLOSE_TAKES` passed
     with the session found still, the record goes, so that the end of its server makes it lost,
     not closed. Within that time, it stays, as the close may end the session still."""
     api, web = new_id(), new_id()
-    update(set_up, session("api", api), session("web", web))
+    update(machine, session("api", api), session("web", web))
     now = datetime.now(UTC)
-    close_asked(set_up, api, now - terminals.CLOSE_TAKES - timedelta(seconds=1))
-    close_asked(set_up, web, now - terminals.CLOSE_TAKES + timedelta(seconds=10))
-    update(set_up, session("api", api), session("web", web))
-    assert stored(set_up)["api"].closed_at is None
-    assert stored(set_up)["web"].closed_at is not None
-    update_closing(set_up, leftovers={}, running=False)
-    assert statuses(set_up) == {"api": "lost"}
+    close_asked(machine, api, now - terminals.CLOSE_TAKES - timedelta(seconds=1))
+    close_asked(machine, web, now - terminals.CLOSE_TAKES + timedelta(seconds=10))
+    update(machine, session("api", api), session("web", web))
+    assert stored(machine)["api"].closed_at is None
+    assert stored(machine)["web"].closed_at is not None
+    update_closing(machine, leftovers={}, running=False)
+    assert statuses(machine) == {"api": "lost"}
 
 
-def test_closing_one_that_closed_by_itself_makes_it_closing(set_up: Paths) -> None:
+def test_closing_one_that_closed_by_itself_makes_it_closing(machine: Paths) -> None:
     """As since its session was found gone; nothing of how it ended stays."""
     api = new_id()
-    update(set_up, session("api", api, ending=Ending(2, None, ENDED_AT), alive=False))
-    update_closing(set_up, leftovers={api: ["sleep"]})
-    ended = stored(set_up)["api"]
-    with write_session(set_up) as written:
+    update(machine, session("api", api, ending=Ending(2, None, ENDED_AT), alive=False))
+    update_closing(machine, leftovers={api: ["sleep"]})
+    ended = stored(machine)["api"]
+    with write_session(machine) as written:
         terminals.close_gone(written, ended)
-    closing = stored(set_up)["api"]
+    closing = stored(machine)["api"]
     assert (closing.status, closing.closed_at, closing.lost_because) == (
         "closing",
         ended.noticed_at,
@@ -944,59 +937,59 @@ def test_closing_one_that_closed_by_itself_makes_it_closing(set_up: Paths) -> No
     assert (closing.exit_status, closing.ended_at, closing.noticed_at) == (None, None, None)
 
 
-def test_an_ended_one_closed_with_programs_left_is_closing(set_up: Paths) -> None:
+def test_an_ended_one_closed_with_programs_left_is_closing(machine: Paths) -> None:
     api = new_id()
-    update(set_up, session("api", api, ending=Ending(1, None, ENDED_AT), alive=False))
-    close_asked(set_up, api)
-    update_closing(set_up, leftovers={api: ["sleep"]})
-    closing = stored(set_up)["api"]
+    update(machine, session("api", api, ending=Ending(1, None, ENDED_AT), alive=False))
+    close_asked(machine, api)
+    update_closing(machine, leftovers={api: ["sleep"]})
+    closing = stored(machine)["api"]
     assert (closing.status, closing.exit_status, closing.ended_at) == ("closing", None, None)
 
 
-def test_a_closing_one_goes_with_its_server_once_nothing_is_left(set_up: Paths) -> None:
+def test_a_closing_one_goes_with_its_server_once_nothing_is_left(machine: Paths) -> None:
     api, web = new_id(), new_id()
-    update(set_up, session("api", api), session("web", web))
-    close_asked(set_up, api)
-    update_closing(set_up, session("web", web), leftovers={api: ["python3"]})
-    update_closing(set_up, leftovers={api: ["python3"]}, running=False, boot="boot-2")
-    assert statuses(set_up) == {"api": "closing", "web": "lost"}  # still left of api
-    update_closing(set_up, leftovers={api: []}, running=False, boot="boot-2")
-    assert statuses(set_up) == {"web": "lost"}
+    update(machine, session("api", api), session("web", web))
+    close_asked(machine, api)
+    update_closing(machine, session("web", web), leftovers={api: ["python3"]})
+    update_closing(machine, leftovers={api: ["python3"]}, running=False, boot="boot-2")
+    assert statuses(machine) == {"api": "closing", "web": "lost"}  # still left of api
+    update_closing(machine, leftovers={api: []}, running=False, boot="boot-2")
+    assert statuses(machine) == {"web": "lost"}
 
 
-def test_a_closing_one_found_again_is_open(set_up: Paths) -> None:
+def test_a_closing_one_found_again_is_open(machine: Paths) -> None:
     api = new_id()
-    update(set_up, session("api", api))
-    close_asked(set_up, api)
-    update_closing(set_up, leftovers={api: ["python3"]})
-    update(set_up, session("api", api))
-    found = stored(set_up)["api"]
+    update(machine, session("api", api))
+    close_asked(machine, api)
+    update_closing(machine, leftovers={api: ["python3"]})
+    update(machine, session("api", api))
+    found = stored(machine)["api"]
     assert (found.status, found.closed_at, found.still_running) == ("open", None, ())
 
 
-def test_closing_ones_change_only_when_their_programs_do(set_up: Paths) -> None:
+def test_closing_ones_change_only_when_their_programs_do(machine: Paths) -> None:
     """The Daemon looks each second: each look writes only what changed, so that GUIs hear of
     nothing else."""
     api = new_id()
-    update(set_up, session("api", api))
-    close_asked(set_up, api)
-    update_closing(set_up, leftovers={api: ["python3"]})
-    before = stored(set_up)["api"]
+    update(machine, session("api", api))
+    close_asked(machine, api)
+    update_closing(machine, leftovers={api: ["python3"]})
+    before = stored(machine)["api"]
     found = terminals.Closing({api: ["python3"]}, timedelta(seconds=5))
     assert not terminals.closing_changes(before, found)
-    with write_session(set_up) as written:
-        assert terminals.update_closing(written, found, clock(set_up))  # closing still
-    assert stored(set_up)["api"] == before
+    with write_session(machine) as written:
+        assert terminals.update_closing(written, found, clock(machine))  # closing still
+    assert stored(machine)["api"] == before
     shown = terminals.Closing({api: ["python3"]}, timedelta(0))
     assert terminals.closing_changes(before, shown)
-    with write_session(set_up) as written:
-        terminals.update_closing(written, shown, clock(set_up))
-    assert stored(set_up)["api"].still_running == ("python3",)
+    with write_session(machine) as written:
+        terminals.update_closing(written, shown, clock(machine))
+    assert stored(machine)["api"].still_running == ("python3",)
     gone = terminals.Closing({api: []}, timedelta(0))
-    assert terminals.closing_changes(stored(set_up)["api"], gone)
-    with write_session(set_up) as written:
-        assert not terminals.update_closing(written, gone, clock(set_up))
-    assert stored(set_up) == {}
+    assert terminals.closing_changes(stored(machine)["api"], gone)
+    with write_session(machine) as written:
+        assert not terminals.update_closing(written, gone, clock(machine))
+    assert stored(machine) == {}
 
 
 class LeftoversKeeper:
@@ -1039,145 +1032,145 @@ def unwritten(paths: Paths) -> Generator[None]:
 
 
 @pytest.mark.parametrize("ahead", [0, 10_000], ids=["closed now", "closed 10 s ahead"])
-def test_looking_at_closing_ones_writes_nothing_unchanged(set_up: Paths, ahead: int) -> None:
+def test_looking_at_closing_ones_writes_nothing_unchanged(machine: Paths, ahead: int) -> None:
     """Also where it closed after now by the clock of the Machine, e.g. set back since: its
     programs show only once `terminals.kill_after_seconds` passed since, by that clock."""
     api = new_id()
-    update(set_up, session("api", api))
-    close_asked(set_up, api)
-    update_closing(set_up, leftovers={api: ["python3"]})
-    with write_session(set_up) as written:
+    update(machine, session("api", api))
+    close_asked(machine, api)
+    update_closing(machine, leftovers={api: ["python3"]})
+    with write_session(machine) as written:
         written.conn.execute(
             "UPDATE state_terminals SET closed_at = closed_at + ? WHERE id = ?", (ahead, api)
         )
-    before = stored(set_up)["api"]
+    before = stored(machine)["api"]
     keeper = LeftoversKeeper({api: ["python3"]})
-    with unwritten(set_up):
-        assert observe_closing(set_up, keeper)
-        assert observe_closing(set_up, keeper)
-    assert stored(set_up)["api"] == before
+    with unwritten(machine):
+        assert observe_closing(machine, keeper)
+        assert observe_closing(machine, keeper)
+    assert stored(machine)["api"] == before
     assert keeper.asked == [(api, False)] * 2
 
 
-def test_closing_goes_by_the_clock_of_the_machine_alone(set_up: Paths) -> None:
+def test_closing_goes_by_the_clock_of_the_machine_alone(machine: Paths) -> None:
     """Not by the hybrid clock, which may run ahead of it, e.g. after a Peer ahead: programs show
     no earlier, and a look writes only what changed, not each second."""
-    with write_session(set_up) as written:
+    with write_session(machine) as written:
         written.clock.receive(Timestamp.of(wall_ms() + MAX_DRIFT_MS - 60_000))
     api = new_id()
-    update(set_up, session("api", api))
-    close_asked(set_up, api)
-    update_closing(set_up, leftovers={api: ["python3"]}, kill_after=timedelta(minutes=5))
-    assert stored(set_up)["api"].still_running == ()  # not yet
-    with write_session(set_up) as written:  # shown, as by the hybrid clock
+    update(machine, session("api", api))
+    close_asked(machine, api)
+    update_closing(machine, leftovers={api: ["python3"]}, kill_after=timedelta(minutes=5))
+    assert stored(machine)["api"].still_running == ()  # not yet
+    with write_session(machine) as written:  # shown, as by the hybrid clock
         written.conn.execute(
             "UPDATE state_terminals SET still_running = '[\"python3\"]' WHERE id = ?", (api,)
         )
     keeper = LeftoversKeeper({api: ["python3"]})
-    assert observe_closing(set_up, keeper)
-    assert stored(set_up)["api"].still_running == ()  # by the clock of the Machine
-    with unwritten(set_up):
-        assert observe_closing(set_up, keeper)
+    assert observe_closing(machine, keeper)
+    assert stored(machine)["api"].still_running == ()  # by the clock of the Machine
+    with unwritten(machine):
+        assert observe_closing(machine, keeper)
 
 
-def test_one_written_meanwhile_closes_still(set_up: Paths) -> None:
+def test_one_written_meanwhile_closes_still(machine: Paths) -> None:
     """A look skips a row written after it started, which another look then takes."""
     api = new_id()
-    update(set_up, session("api", api))
-    close_asked(set_up, api)
-    update_closing(set_up, leftovers={api: ["python3"]})
+    update(machine, session("api", api))
+    close_asked(machine, api)
+    update_closing(machine, leftovers={api: ["python3"]})
 
     def meanwhile() -> None:  # e.g. a pass of the Watcher, once it showed its programs
-        if not stored(set_up)["api"].still_running:
-            update_closing(set_up, leftovers={api: ["python3"]}, kill_after=timedelta(0))
+        if not stored(machine)["api"].still_running:
+            update_closing(machine, leftovers={api: ["python3"]}, kill_after=timedelta(0))
 
-    assert observe_closing(set_up, LeftoversKeeper({}, meanwhile))  # nothing left, but newer
-    assert statuses(set_up) == {"api": "closing"}
-    assert not observe_closing(set_up, LeftoversKeeper({}))
-    assert stored(set_up) == {}
+    assert observe_closing(machine, LeftoversKeeper({}, meanwhile))  # nothing left, but newer
+    assert statuses(machine) == {"api": "closing"}
+    assert not observe_closing(machine, LeftoversKeeper({}))
+    assert stored(machine) == {}
 
 
-def test_what_is_left_of_one_gone_with_its_server_shows_until_none_is(set_up: Paths) -> None:
+def test_what_is_left_of_one_gone_with_its_server_shows_until_none_is(machine: Paths) -> None:
     """At once, as nothing ends it; lost or ended alike. The Daemon looks at it each second while
     any is left; after a reboot, none is."""
     api, build = new_id(), new_id()
-    update(set_up, session("api", api), session("build", build, ending=Ending(0, None, ENDED_AT)))
-    update_closing(set_up, leftovers={api: ["python3"], build: ["sleep"]}, running=False)
-    assert {name: (t.status, t.still_running) for name, t in stored(set_up).items()} == {
+    update(machine, session("api", api), session("build", build, ending=Ending(0, None, ENDED_AT)))
+    update_closing(machine, leftovers={api: ["python3"], build: ["sleep"]}, running=False)
+    assert {name: (t.status, t.still_running) for name, t in stored(machine).items()} == {
         "api": ("lost", ("python3",)),
         "build": ("ended", ("sleep",)),
     }
     keeper = LeftoversKeeper({api: ["python3", "sh"]})
-    assert observe_closing(set_up, keeper)  # build ended meanwhile
-    assert stored(set_up)["api"].still_running == ("python3", "sh")
-    assert stored(set_up)["build"].still_running == ()
-    update_closing(set_up, leftovers={}, running=False, boot="another")
-    assert stored(set_up)["api"].still_running == ()
-    assert statuses(set_up) == {"api": "lost", "build": "ended"}
-    assert not observe_closing(set_up, LeftoversKeeper({}))
+    assert observe_closing(machine, keeper)  # build ended meanwhile
+    assert stored(machine)["api"].still_running == ("python3", "sh")
+    assert stored(machine)["build"].still_running == ()
+    update_closing(machine, leftovers={}, running=False, boot="another")
+    assert stored(machine)["api"].still_running == ()
+    assert statuses(machine) == {"api": "lost", "build": "ended"}
+    assert not observe_closing(machine, LeftoversKeeper({}))
 
 
-def test_closing_one_gone_makes_it_closing_since_it_was_found_gone(set_up: Paths) -> None:
+def test_closing_one_gone_makes_it_closing_since_it_was_found_gone(machine: Paths) -> None:
     api = new_id()
-    update(set_up, session("api", api))
-    update_closing(set_up, leftovers={api: ["python3"]}, running=False)
-    lost = stored(set_up)["api"]
-    with write_session(set_up) as written:
+    update(machine, session("api", api))
+    update_closing(machine, leftovers={api: ["python3"]}, running=False)
+    lost = stored(machine)["api"]
+    with write_session(machine) as written:
         terminals.close_gone(written, lost)
-    closing = stored(set_up)["api"]
+    closing = stored(machine)["api"]
     assert (closing.status, closing.closed_at) == ("closing", lost.noticed_at)
     assert (closing.noticed_at, closing.lost_because, closing.still_running) == (None, None, ())
-    update_closing(set_up, leftovers={api: ["python3"]}, kill_after=timedelta(0))
-    assert stored(set_up)["api"].still_running == ("python3",)
+    update_closing(machine, leftovers={api: ["python3"]}, kill_after=timedelta(0))
+    assert stored(machine)["api"].still_running == ("python3",)
 
 
-def test_forgetting_one_gone_leaves_it_found_again_meanwhile(set_up: Paths) -> None:
+def test_forgetting_one_gone_leaves_it_found_again_meanwhile(machine: Paths) -> None:
     """E.g. restored by another process: only a row still gone is deleted."""
     api = new_id()
-    update(set_up, session("api", api))
-    update_closing(set_up, leftovers={}, running=False)
-    lost = stored(set_up)["api"]
-    update(set_up, session("api", api))
-    with write_session(set_up) as written:
+    update(machine, session("api", api))
+    update_closing(machine, leftovers={}, running=False)
+    lost = stored(machine)["api"]
+    update(machine, session("api", api))
+    with write_session(machine) as written:
         terminals.forget(written, lost)
-    assert statuses(set_up) == {"api": "open"}
-    update_closing(set_up, leftovers={}, running=False)
-    with write_session(set_up) as written:
+    assert statuses(machine) == {"api": "open"}
+    update_closing(machine, leftovers={}, running=False)
+    with write_session(machine) as written:
         terminals.forget(written, lost)
-    assert stored(set_up) == {}
+    assert stored(machine) == {}
 
 
-def test_a_closing_one_keeps_its_scope(set_up: Paths) -> None:
+def test_a_closing_one_keeps_its_scope(machine: Paths) -> None:
     """As last seen while it ran: once ended, a pane says none, but what it left runs there."""
     api = new_id()
-    update(set_up, session("api", api, scoped=True))
-    assert stored(set_up)["api"].scoped
-    update(set_up, session("api", api, ending=Ending(1, None, ENDED_AT), alive=False))
-    assert stored(set_up)["api"].scoped
-    close_asked(set_up, api)
-    update_closing(set_up, leftovers={api: ["sleep"]})
-    assert stored(set_up)["api"].scoped
+    update(machine, session("api", api, scoped=True))
+    assert stored(machine)["api"].scoped
+    update(machine, session("api", api, ending=Ending(1, None, ENDED_AT), alive=False))
+    assert stored(machine)["api"].scoped
+    close_asked(machine, api)
+    update_closing(machine, leftovers={api: ["sleep"]})
+    assert stored(machine)["api"].scoped
     keeper = LeftoversKeeper({api: ["sleep"]})
-    observe_closing(set_up, keeper)
+    observe_closing(machine, keeper)
     assert keeper.asked == [(api, True)]
-    update(set_up, session("web", new_id()))
-    assert not stored(set_up)["web"].scoped
+    update(machine, session("web", new_id()))
+    assert not stored(machine)["web"].scoped
 
 
-def test_renaming_one_gone_meanwhile_brings_it_not_back(set_up: Paths) -> None:
+def test_renaming_one_gone_meanwhile_brings_it_not_back(machine: Paths) -> None:
     """E.g. one closing, deleted by the Daemon as its last process ended."""
     api = new_id()
-    update(set_up, session("api", api))
-    close_asked(set_up, api)
-    update_closing(set_up, leftovers={api: ["python3"]})
-    closing = stored(set_up)["api"]
-    update_closing(set_up, leftovers={api: []})
+    update(machine, session("api", api))
+    close_asked(machine, api)
+    update_closing(machine, leftovers={api: ["python3"]})
+    closing = stored(machine)["api"]
+    update_closing(machine, leftovers={api: []})
     with (
         pytest.raises(terminals.NoSuchTerminalError, match="no terminal named api"),
-        write_session(set_up) as written,
+        write_session(machine) as written,
     ):
         terminals.rename_lost(written, closing, "old")
-    assert stored(set_up) == {}
+    assert stored(machine) == {}
 
 
 def test_still_running_text() -> None:

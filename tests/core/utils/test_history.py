@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+import support
 from hephaistos.core.utils import git as git_facts
 from hephaistos.core.utils import history as history_module
 from hephaistos.core.utils.changes import ChangesError, changes, commit_revisions
@@ -25,8 +26,7 @@ def _commit(repo: Path, message: str, files: dict[str, str] | None = None) -> st
     for path, text in (files or {}).items():
         (repo / path).write_text(text)
     git(repo, "add", "--all")
-    git(repo, "commit", "--quiet", "--allow-empty", "--message", message)
-    return git(repo, "rev-parse", "HEAD")
+    return support.commit(repo, message)
 
 
 def _subjects(repo: Path, ref: str | None = None, path: str | None = None) -> list[str]:
@@ -267,8 +267,7 @@ def test_a_commits_changes_against_its_first_parent(repo: Path) -> None:
 
 
 def test_bodies_of_commits_git_still_has(repo: Path) -> None:
-    git(repo, "commit", "--quiet", "--allow-empty", "--message", "four", "--message", "Body.")
-    head = git(repo, "rev-parse", "HEAD")
+    head = support.commit(repo, "four", "--message", "Body.")
     parent = git(repo, "rev-parse", "HEAD~1")
     assert git_facts.bodies(repo, [head, parent, "1" * 40]) == {head: "Body.", parent: ""}
     assert git_facts.bodies(repo, []) == {}
