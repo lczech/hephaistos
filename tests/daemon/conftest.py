@@ -1,6 +1,7 @@
 import functools
 import json
 import os
+import shlex
 import shutil
 import sys
 from collections.abc import Iterator
@@ -20,26 +21,41 @@ SLOW_VARIABLE = "PYTEST_SLOW_GIT"
 @pytest.fixture
 def slow_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[SlowGit]:
     """A SlowGit, also for the Daemons that tests start; killed at the end if it still sleeps,
-    held by a pidfd once found to be that one, by its variable (`SLOW_VARIABLE`)."""
+    with its child, each held by a pidfd once found to be that one, by its variable
+    (`SLOW_VARIABLE`)."""
     bin_dir = tmp_path / "slow"
     bin_dir.mkdir()
-    slow = SlowGit(tmp_path / "hang", tmp_path / "git.pid")
+    slow = SlowGit(
+        *(tmp_path / name for name in ("hang", "git.pid", "stubborn", "child", "termed"))
+    )
+
+    def written(path: Path, value: str) -> str:
+        """Writes `value` to `path` at once, for a test to read it whole."""
+        return f"echo {value} > {path}.new && mv {path}.new {path}"
+
+    stubborn = (
+        f"(trap '' TERM; exec sleep 60) & {written(slow.child, '$!')}\n"
+        f"trap 'touch {slow.termed}' TERM\n"
+        f"{written(slow.started, '$$')}\n"
+        "while :; do sleep 1; done"
+    )
+    keeps = f"exec env {SLOW_VARIABLE}={slow.started}"  # the variable, to find it by
     executable(
         bin_dir / "git",
         f'#!/bin/sh\n[ -e {slow.hang} ] || exec {shutil.which("git")} "$@"\n'
-        f"echo $$ > {slow.started}.new && mv {slow.started}.new {slow.started}\n"
-        # Holding no pipe of the Daemon open.
-        f"exec env {SLOW_VARIABLE}={slow.started} sleep 60 >/dev/null 2>&1\n",
+        "exec >/dev/null 2>&1\n"  # holding no pipe of the Daemon open
+        f"[ -e {slow.stubborn} ] && {keeps} sh -c {shlex.quote(stubborn)}\n"
+        f"{written(slow.started, '$$')}\n"
+        f"{keeps} sleep 60\n",
     )
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     yield slow
-    if slow.started.exists():
-        pid = int(slow.started.read_text())
-        ours = functools.partial(
-            processes.has_variable, variable=SLOW_VARIABLE, value=str(slow.started)
-        )
-        with processes.Held([pid], ours) as held:
-            held.kill()
+    pids = [int(found.read_text()) for found in (slow.started, slow.child) if found.exists()]
+    ours = functools.partial(
+        processes.has_variable, variable=SLOW_VARIABLE, value=str(slow.started)
+    )
+    with processes.Held(pids, ours) as held:
+        held.kill()
 
 
 FAKE = Path(__file__).with_name("fake_systemd.py")

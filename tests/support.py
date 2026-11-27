@@ -222,10 +222,18 @@ def logged(paths: Paths) -> list[dict[str, object]]:
 @dataclass(frozen=True)
 class SlowGit:
     """A git on the PATH that is the real one until `hang` exists, then writes its pid to
-    `started` and sleeps."""
+    `started` and sleeps.
+
+    While `stubborn` exists too, it does not end on SIGTERM, as git waiting for what it started
+    does, but creates `termed`; it starts a `sleep` that ignores SIGTERM, whose pid it writes
+    to `child` first.
+    """
 
     hang: Path
     started: Path
+    stubborn: Path
+    child: Path
+    termed: Path
 
 
 def desktop_checkout(tmp_path: Path, electron: str | None, *, built: bool = True) -> Path:

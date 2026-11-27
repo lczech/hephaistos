@@ -19,7 +19,7 @@ from hephaistos.core import config, serialize
 from hephaistos.core.db.sessions import read_session
 from hephaistos.core.registry import machines
 from hephaistos.core.terminals import actions as terminals
-from hephaistos.core.utils import git
+from hephaistos.core.utils import git, processes
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.text import number_text
@@ -176,8 +176,8 @@ class Daemon:
         """Stops at the first signal; exits at once at the second."""
         if self._stopping.is_set():
             log.warning("%s while stopping: exiting immediately", number.name)
-            self._watcher.kill()
-            for part in self._parts:
+            processes.kill_all()  # the gits of the Server and of commit-graph files
+            for part in dict.fromkeys([self._watcher, *self._parts]):  # each once
                 part.kill()
             os._exit(128 + number)
         self._reason = number.name
@@ -196,7 +196,9 @@ class Daemon:
         finally:
             for task in tasks:
                 task.cancel()
-            await self._watcher.stop()  # first, so that no request waits for a pass
+            # The Watcher, so that no request waits for a pass; with it, the gits of the Server
+            # and of commit-graph files, which would outlive it, so that none waits for them.
+            await asyncio.gather(self._watcher.stop(), asyncio.to_thread(processes.stop_all))
             await asyncio.gather(*tasks, return_exceptions=True)
             for number in STOP_SIGNALS:
                 loop.remove_signal_handler(number)

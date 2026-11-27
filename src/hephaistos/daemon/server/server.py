@@ -206,4 +206,4 @@ class Server:
             await app.state.streams.stop()
 
     def kill(self) -> None:
-        """Nothing to kill: the Server runs no processes of its own."""
+        """Nothing to kill here: the Daemon kills the gits of requests (`processes.kill_all`)."""

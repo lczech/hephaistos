@@ -104,7 +104,7 @@ class Watcher:
             return await self._worker.run_pass()
         except WorkerDiedError as error:
             if self._worker is not None:
-                self._worker.stop()
+                await asyncio.to_thread(self._worker.stop)  # up to `STOP_WAIT`
                 self._worker = None
             return PassFailed(f"the worker died: {error}")
 
@@ -133,10 +133,10 @@ class Watcher:
             task.cancel()
         await asyncio.gather(*self._passes, return_exceptions=True)
         if self._worker is not None:
-            self._worker.stop()
+            await asyncio.to_thread(self._worker.stop)  # up to `STOP_WAIT`, as it stops its gits
             self._worker = None
 
     def kill(self) -> None:
-        """Kills the worker at once, with any git it runs."""
+        """Has the worker kill any git it runs and end at once, without waiting for it."""
         if self._worker is not None:
-            self._worker.kill()
+            self._worker.interrupt()

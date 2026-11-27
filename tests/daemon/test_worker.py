@@ -1,9 +1,11 @@
 import asyncio
+import itertools
 import logging
 import os
 import shutil
 import signal
 import subprocess
+import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,14 +21,23 @@ from hephaistos.core.state.terminals import Changes
 from hephaistos.core.terminals import actions
 from hephaistos.core.terminals.keeper import TERMINAL_VARIABLE
 from hephaistos.core.terminals.tmux import TmuxKeeper
-from hephaistos.core.utils import logs
+from hephaistos.core.utils import logs, processes
 from hephaistos.core.utils.errors import DatabaseBusyError, HephaistosError
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon import status
 from hephaistos.daemon.status import Status
 from hephaistos.daemon.watcher import worker
 from hephaistos.daemon.watcher.worker import Done, PassFailed, Worker, WorkerDiedError
-from support import SlowGit, Spawn, git, process_state, signal_own
+from support import (
+    Reaped,
+    SlowGit,
+    Spawn,
+    eventually,
+    git,
+    process_state,
+    shell_script,
+    signal_own,
+)
 
 
 def _alive(pid: int) -> bool:
@@ -90,6 +101,122 @@ def test_stopping_ends_the_git_a_pass_runs(paths: Paths, slow_git: SlowGit) -> N
             await asyncio.gather(task, return_exceptions=True)
 
     assert _gone(asyncio.run(stopped_in_a_pass()))
+
+
+async def _in_a_pass(
+    paths: Paths, slow_git: SlowGit
+) -> tuple[Worker, asyncio.Future[Done | PassFailed]]:
+    """A worker, and a pass of it that waits for a SlowGit, once that sleeps."""
+    running = await Worker.started(paths)
+    slow_git.hang.touch()
+    task = asyncio.ensure_future(running.run_pass())
+    while not slow_git.started.exists():
+        assert not task.done(), task.result()
+        await asyncio.sleep(0.01)
+    return running, task
+
+
+async def _ended(task: asyncio.Future[Done | PassFailed]) -> None:
+    task.cancel()  # as the Watcher does when stopping
+    await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.usefixtures("repo")
+def test_stopping_ends_a_git_that_ignores_sigterm_with_what_it_started(
+    paths: Paths, slow_git: SlowGit
+) -> None:
+    """Killed by the worker once the grace ended, in a pass. That the worker then ends by
+    itself, rather than killed by the Daemon, `test_a_worker_between_passes_ends_by_itself...`
+    checks with a short grace, which a worker started so cannot be given."""
+    slow_git.stubborn.touch()
+
+    async def stopped_in_a_pass() -> float:
+        running, task = await _in_a_pass(paths, slow_git)
+        started = time.monotonic()
+        try:
+            running.stop()
+        finally:
+            await _ended(task)
+        return time.monotonic() - started
+
+    assert asyncio.run(stopped_in_a_pass()) >= processes.STOP_GRACE
+    assert _gone(int(slow_git.started.read_text()))
+    assert _gone(int(slow_git.child.read_text()))
+
+
+@pytest.mark.usefixtures("repo")
+def test_a_worker_sent_sigterm_ends_its_gits_then_itself(paths: Paths, slow_git: SlowGit) -> None:
+    """As the Daemon, systemd or a user may send it."""
+
+    async def stopped_in_a_pass() -> int | None:
+        running, task = await _in_a_pass(paths, slow_git)
+        try:
+            assert running.pid is not None
+            signal_own(running.pid, signal.SIGTERM)
+            with pytest.raises(WorkerDiedError, match=r"killed by signal 15 \(SIGTERM\)"):
+                await task
+        finally:
+            running.stop()
+            await _ended(task)
+        return running._process.exitcode  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    assert asyncio.run(stopped_in_a_pass()) == -signal.SIGTERM
+    assert _gone(int(slow_git.started.read_text()))
+
+
+@pytest.mark.usefixtures("repo")
+def test_sigint_ends_a_stopping_worker_in_a_pass_at_once(paths: Paths, slow_git: SlowGit) -> None:
+    """Killing its gits without waiting out their grace, as the Daemon at a second signal; a
+    second SIGTERM before it, as from systemd, changes nothing."""
+    slow_git.stubborn.touch()
+
+    async def stopped_in_a_pass() -> float:
+        running, task = await _in_a_pass(paths, slow_git)
+        try:
+            assert running.pid is not None
+            signal_own(running.pid, signal.SIGTERM)
+            while not slow_git.termed.exists():  # the first handled: the gits asked to stop
+                assert not task.done(), task.result()
+                await asyncio.sleep(0.01)
+            signal_own(running.pid, signal.SIGTERM)
+            started = time.monotonic()
+            signal_own(running.pid, signal.SIGINT)
+            with pytest.raises(WorkerDiedError, match=r"killed by signal 2 \(SIGINT\)"):
+                await task
+            return time.monotonic() - started
+        finally:
+            running.stop()
+            await _ended(task)
+
+    assert asyncio.run(stopped_in_a_pass()) < processes.STOP_GRACE
+    assert _gone(int(slow_git.started.read_text()))  # killed by the worker, not left
+    assert _gone(int(slow_git.child.read_text()))
+
+
+@pytest.mark.usefixtures("repo")
+def test_a_worker_killed_in_a_pass_is_reported_and_leaves_its_gits(
+    paths: Paths, slow_git: SlowGit, reaped: Reaped
+) -> None:
+    """SIGKILL leaves it no time to stop its gits, each in a group of its own: under systemd
+    the cgroup ends them as the Daemon stops; here, the test does."""
+    slow_git.stubborn.touch()
+
+    async def killed_in_a_pass() -> list[int]:
+        running, task = await _in_a_pass(paths, slow_git)
+        gits = [int(slow_git.started.read_text()), int(slow_git.child.read_text())]
+        reaped.extend(gits)
+        try:
+            assert running.pid is not None
+            signal_own(running.pid, signal.SIGKILL)
+            with pytest.raises(WorkerDiedError, match=r"killed by signal 9 \(SIGKILL\)"):
+                await task
+        finally:
+            running.stop()
+            await _ended(task)
+        return gits
+
+    gits = asyncio.run(killed_in_a_pass())
+    assert all(process_state(pid) not in {"", "Z"} for pid in gits)  # left running
 
 
 @pytest.mark.usefixtures("paths")
@@ -341,3 +468,101 @@ def test_a_daemon_started_in_a_terminal_is_left_of_none(
     assert isinstance(asyncio.run(one_pass()), Done)
     with read_session(paths) as session:
         assert [found.name for found in state.on_this_machine(session)] == ["web"]
+
+
+#: A process as the worker is between two passes: its signal handlers, a group of a git that
+#: ignores SIGTERM, its pid in the file `argv[1]`, and the main thread waiting on a pipe.
+BETWEEN_PASSES = """
+import os, signal, sys
+from hephaistos.core.utils import processes
+from hephaistos.daemon.watcher import worker
+processes.STOP_GRACE = float(sys.argv[2])
+signal.signal(signal.SIGTERM, worker._on_sigterm)
+signal.signal(signal.SIGINT, worker._on_sigint)
+stays = "trap '' TERM; echo $$ > " + sys.argv[1] + "; exec sleep 30"
+kept = processes.started(["sh", "-c", stays])  # kept: once collected, its group is stopped
+kept.__enter__()
+waiting, _ = os.pipe()
+print("ready", flush=True)
+os.read(waiting, 1)
+"""
+
+
+def _between_passes(
+    spawned: Spawn, tmp_path: Path, reaped: Reaped, grace: float
+) -> tuple[subprocess.Popen[str], int]:
+    """A process as the worker between two passes (BETWEEN_PASSES), and the pid of its git."""
+    pid_file = tmp_path / "git.pid"
+    process = spawned(
+        [sys.executable, "-c", BETWEEN_PASSES, str(pid_file), str(grace)],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert process.stdout is not None
+    assert process.stdout.readline() == "ready\n"
+    git = int(eventually(lambda: pid_file.exists() and pid_file.read_text()))
+    reaped.append(git)
+    return process, git
+
+
+def test_a_worker_between_passes_ends_by_itself_once_its_gits_stopped(
+    spawned: Spawn, tmp_path: Path, reaped: Reaped
+) -> None:
+    """The thread that stopped them wakes the main thread, waiting on a pipe, to end it."""
+    process, git_pid = _between_passes(spawned, tmp_path, reaped, grace=0.3)
+    signal_own(process.pid, signal.SIGTERM)
+    signal_own(process.pid, signal.SIGTERM)  # as systemd and the Daemon both send one
+    assert process.wait(10) == -signal.SIGTERM
+    assert _gone(git_pid)
+
+
+def test_sigint_kills_the_gits_of_a_stopping_worker_at_once(
+    spawned: Spawn, tmp_path: Path, reaped: Reaped
+) -> None:
+    """As the Daemon at its second signal, whether or not the worker was asked to stop."""
+    for asked in (False, True):
+        (tmp_path / str(asked)).mkdir()
+        process, git_pid = _between_passes(spawned, tmp_path / str(asked), reaped, grace=30)
+        if asked:
+            signal_own(process.pid, signal.SIGTERM)
+        started = time.monotonic()
+        signal_own(process.pid, signal.SIGINT)
+        assert process.wait(10) == -signal.SIGINT
+        assert _gone(git_pid)
+        assert time.monotonic() - started < 10  # not the grace of 30 s
+
+
+def test_cancelling_a_starting_worker_keeps_the_event_loop_going(
+    paths: Paths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: Reaped
+) -> None:
+    """Its stop, which waits for what it runs, here an ionice that ignores SIGTERM, runs in a
+    thread: the Daemon goes on, e.g. stopping its own gits at the same time."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    pid_file = tmp_path / "ionice.pid"
+    shell_script(bin_dir / "ionice", f"trap '' TERM; echo $$ > {pid_file}; exec sleep 30")
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+    async def cancelled() -> list[float]:
+        task = asyncio.ensure_future(Worker.started(paths))
+        while not pid_file.exists():
+            assert not task.done()
+            await asyncio.sleep(0.01)
+        reaped.append(int(eventually(pid_file.read_text)))
+        beats: list[float] = []
+
+        async def beat() -> None:
+            while True:
+                beats.append(time.monotonic())
+                await asyncio.sleep(0.05)
+
+        beating = asyncio.ensure_future(beat())
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        beating.cancel()
+        return beats
+
+    beats = asyncio.run(cancelled())
+    assert len(beats) > 2
+    assert max(later - earlier for earlier, later in itertools.pairwise(beats)) < 1

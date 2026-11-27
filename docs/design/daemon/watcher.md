@@ -18,8 +18,11 @@ Each pass observes the Clones, then the Terminals; one logs how many of each.
 Passes run in a worker process, so that git never competes with interactive work and the Daemon's other parts keep their priority.
 The worker lowers its own CPU and I/O priority once, before starting threads, so its threads and git inherit it: nice 19, and `ionice -c2 -n7`.
 It does not use the idle I/O class, which could starve a pass that a GUI waits for.
-The worker leads its own process group.
-So Ctrl+C in a Terminal emulator does not reach it, and the Daemon stops it with its git in one signal.
+The worker leads its own process group, so Ctrl+C in a Terminal emulator does not reach it.
+Each git it runs is in a process group of its own ([observation](../core/observation.md#clones)), which a signal to the group of the worker misses.
+So the worker, sent SIGTERM, stops its gits as a timeout stops one, asked first, killed 5 s later if still running, and then ends; the Daemon kills it if it still runs 7 s after the signal, which leaves it 1 s to see its gits end once killed, and 1 s more.
+More SIGTERMs change nothing, as systemd sends one to every process of the unit, the worker too; at SIGINT, which the Daemon sends at its second signal, the worker kills its gits and ends at once.
+A worker killed outright (SIGKILL) stops nothing: on Linux, systemd ends its gits with the cgroup of the Daemon as the Daemon stops; on macOS, launchd does not, as each git leads a group of its own, and they run until they end by themselves.
 A dead worker is replaced.
 
 ## Failures

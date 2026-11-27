@@ -29,6 +29,7 @@ from hephaistos.core.registry import machines
 from hephaistos.core.state import terminals as terminal_state
 from hephaistos.core.terminals import actions as terminal_actions
 from hephaistos.core.terminals.tmux import TmuxKeeper
+from hephaistos.core.utils import processes
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon import main, status
 from hephaistos.daemon.checks import check_json
@@ -37,7 +38,7 @@ from hephaistos.daemon.server import token
 from hephaistos.daemon.status import Checked, PassStatus, ServerStatus, Status
 from hephaistos.daemon.watcher.watcher import STOPPING, Watcher
 from hephaistos.daemon.watcher.worker import Done, PassFailed, Worker, WorkerDiedError
-from support import SlowGit, Spawn, eventually, git, kill_server, logged
+from support import SlowGit, Spawn, eventually, git, kill_server, logged, process_state
 
 WAIT = 20.0  # seconds a test waits for the Daemon at most
 
@@ -143,7 +144,7 @@ def test_watcher_replaces_a_dead_worker(paths: Paths) -> None:
     asyncio.run(asyncio.wait_for(watched(), WAIT))
     assert [done.error for done in reported[:3]] == [
         None,
-        "the worker died: killed by signal 9 (SIGKILL)",
+        "the worker died: killed by signal 2 (SIGINT)",
         None,
     ]
 
@@ -595,7 +596,7 @@ def _in_thread(port: int, path: str, headers: dict[str, str], method: str = "GET
     def send() -> None:
         try:
             answered.append(_get(port, path, headers, method))
-        except OSError as error:
+        except (OSError, ValueError) as error:  # ValueError: not JSON, e.g. a request cut off
             answered.append(error)
 
     threading.Thread(target=send, daemon=True).start()
@@ -603,20 +604,92 @@ def _in_thread(port: int, path: str, headers: dict[str, str], method: str = "GET
 
 
 @pytest.mark.usefixtures("repo")
-def test_a_second_signal_exits_at_once(paths: Paths, slow_git: SlowGit, daemons: Daemons) -> None:
-    daemon = daemons(port=0, interval=0)
+def _git_in_the_server(paths: Paths, slow_git: SlowGit, daemon: subprocess.Popen[str]) -> int:
+    """Has the Server of `daemon` run a SlowGit for a request, once it sleeps; the port."""
     port = eventually(lambda: _server(paths, daemon)).port
     headers = {"Authorization": f"Bearer {token.token(paths)}"}
     _, (clone,) = _get(port, "/api/clones", headers)
     slow_git.hang.touch()
     _in_thread(port, f"/api/changes?clone={clone['id']}", headers)  # git runs in the Server
     eventually(lambda: slow_git.started.exists() or None)
+    return port
+
+
+def _ended(pid_file: Path) -> bool:
+    """Whether the process named in `pid_file` ended, within a few seconds."""
+    pid = int(pid_file.read_text())
+    return eventually(lambda: process_state(pid) in {"", "Z"})
+
+
+@pytest.mark.usefixtures("repo")
+def test_a_second_signal_exits_at_once(paths: Paths, slow_git: SlowGit, daemons: Daemons) -> None:
+    """Killing the gits of the Server, which the first gave time to stop."""
+    slow_git.stubborn.touch()
+    daemon = daemons(port=0, interval=0)
+    port = _git_in_the_server(paths, slow_git, daemon)
     daemon.send_signal(signal.SIGTERM)
     eventually(lambda: None if _listening(port) else True)  # it waits for the request
     daemon.send_signal(signal.SIGTERM)
     daemon.communicate(timeout=WAIT)
     assert daemon.returncode == 128 + signal.SIGTERM
     assert "SIGTERM while stopping: exiting immediately" in _messages(paths)
+    assert _ended(slow_git.started)
+    assert _ended(slow_git.child)
+
+
+@pytest.mark.usefixtures("repo")
+def test_a_second_signal_kills_the_gits_of_the_worker_at_once(
+    paths: Paths, slow_git: SlowGit, daemons: Daemons
+) -> None:
+    """Also where it comes before the Daemon asked its worker to stop, or after systemd sent the
+    worker its own SIGTERM: the worker is told by SIGINT, not by how many SIGTERMs it got."""
+    slow_git.stubborn.touch()
+    daemon = daemons(port=0, interval=0)
+    port = eventually(lambda: _server(paths, daemon)).port
+    headers = {"Authorization": f"Bearer {token.token(paths)}"}
+    slow_git.hang.touch()
+    _in_thread(port, "/api/observe", headers, method="POST")  # git runs in the worker
+    eventually(lambda: slow_git.started.exists() or None)
+    daemon.send_signal(signal.SIGTERM)
+    eventually(lambda: None if _listening(port) else True)  # the first handled, not merged
+    started = time.monotonic()
+    daemon.send_signal(signal.SIGTERM)
+    daemon.communicate(timeout=WAIT)
+    assert daemon.returncode == 128 + signal.SIGTERM
+    assert _ended(slow_git.started)
+    assert _ended(slow_git.child)
+    assert time.monotonic() - started < processes.STOP_GRACE  # without the grace
+
+
+@pytest.mark.usefixtures("repo")
+def test_stopping_ends_the_gits_of_the_server(
+    paths: Paths, slow_git: SlowGit, daemons: Daemons
+) -> None:
+    """Rather than leave them running, in groups of their own, once it exited."""
+    daemon = daemons(port=0, interval=0)
+    _git_in_the_server(paths, slow_git, daemon)
+    started = time.monotonic()
+    daemon.send_signal(signal.SIGTERM)
+    _, err = daemon.communicate(timeout=WAIT)
+    assert daemon.returncode == 0, err
+    assert time.monotonic() - started < processes.STOP_GRACE  # it stopped once asked
+    assert _ended(slow_git.started)
+
+
+@pytest.mark.usefixtures("repo")
+def test_stopping_kills_the_gits_of_the_server_that_ignore_sigterm(
+    paths: Paths, slow_git: SlowGit, daemons: Daemons
+) -> None:
+    slow_git.stubborn.touch()
+    daemon = daemons(port=0, interval=0)
+    _git_in_the_server(paths, slow_git, daemon)
+    started = time.monotonic()
+    daemon.send_signal(signal.SIGTERM)
+    _, err = daemon.communicate(timeout=WAIT)
+    assert daemon.returncode == 0, err
+    assert time.monotonic() - started >= processes.STOP_GRACE
+    assert _ended(slow_git.started)
+    assert _ended(slow_git.child)
 
 
 @pytest.mark.usefixtures("repo")

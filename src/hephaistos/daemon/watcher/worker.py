@@ -2,7 +2,9 @@
 
 It lowers its own CPU and I/O priority once, before starting any thread, so that its threads and
 every git they run inherit it at no further cost. It leads its own process group: Ctrl+C in a
-terminal does not reach it, and the Daemon stops it together with any git it runs.
+terminal does not reach it. Each git runs in a group of its own (`processes.started`), which
+the signal of the Daemon to the group of the worker misses: so the worker stops them itself on
+SIGTERM, before it ends, and kills them at once on SIGINT.
 """
 
 import asyncio
@@ -11,7 +13,7 @@ import logging
 import multiprocessing
 import os
 import signal
-import subprocess
+import threading
 import time
 import traceback
 from collections.abc import Callable
@@ -22,12 +24,14 @@ from multiprocessing.process import BaseProcess
 from hephaistos.core import config
 from hephaistos.core.observers import clones as observer
 from hephaistos.core.observers import terminals
-from hephaistos.core.utils import logs
+from hephaistos.core.utils import logs, processes
 from hephaistos.core.utils.errors import DatabaseBusyError, HephaistosError
 from hephaistos.core.utils.paths import Paths
 
 NICENESS = 19  # the lowest CPU priority
-STOP_WAIT = 1.0  # seconds a worker gets to end before it is killed
+# Seconds a worker gets to end before it is killed: time for it to kill the gits that did not
+# stop once asked, and to see them end (`processes.stop_all`), and one more.
+STOP_WAIT = processes.STOP_GRACE + processes.KILL_WAIT + 1.0
 BUSY_RETRY_DELAYS = (1.0, 2.0, 4.0)  # seconds before each retry of a pass on a busy database
 _READY = "ready"  # the worker to the Daemon, once
 _OBSERVE = "observe"  # the Daemon to the worker, for each pass
@@ -64,15 +68,15 @@ def _lower_priority() -> None:
     """Lowers this process's CPU and I/O priority, for the threads and processes it starts."""
     os.setpriority(os.PRIO_PROCESS, 0, NICENESS)
     # The lowest best-effort I/O priority: the idle class could starve a pass a GUI waits for.
+    command = ["ionice", "-c2", "-n7", "-p", str(os.getpid())]  # from the PATH, like git
     try:
-        subprocess.run(  # noqa: S603 - arguments are a list, never passed through a shell
-            ["ionice", "-c2", "-n7", "-p", str(os.getpid())],  # noqa: S607 - from the PATH, like git
-            check=True,
-            capture_output=True,
-            timeout=config.settings().git.timeout,
-        )
-    except (OSError, subprocess.SubprocessError) as error:
+        result = processes.run(command, timeout=config.settings().git.timeout)
+    except processes.CommandError as error:
         log.warning("git runs at normal I/O priority: ionice failed: %s", error)
+        return
+    if result.returncode != 0:
+        why = processes.failure_text(result)
+        log.warning("git runs at normal I/O priority: ionice failed: %s", why)
 
 
 def _retried[T](observe: Callable[[], T]) -> T | PassFailed:
@@ -141,11 +145,50 @@ def observed(paths: Paths) -> Done | PassFailed:
     )
 
 
+_STOPPING = threading.Event()  # set at the first SIGTERM
+_STOPPED = threading.Event()  # set once the gits of the worker ended
+
+
+def _on_sigterm(number: int, _: object) -> None:
+    """Stops the gits of the worker, then ends it, as SIGTERM would have ended it.
+
+    In a thread: a handler runs in the main thread between two of its steps, which may be in
+    the middle of waiting for one of those gits. A SIGTERM while they stop changes nothing:
+    one may come from the Daemon and one from systemd, which signals every process of the unit.
+    """
+    if _STOPPED.is_set():  # from the thread, once it stopped them
+        signal.signal(number, signal.SIG_DFL)
+        signal.raise_signal(number)
+    elif not _STOPPING.is_set():
+        _STOPPING.set()
+        threading.Thread(target=_stopped, args=(number,), name="stopping", daemon=True).start()
+
+
+def _stopped(number: int) -> None:
+    processes.stop_all()
+    _STOPPED.set()
+    # To the main thread, which runs the handler: one sent to this process could reach this
+    # thread, and leave the main thread waiting, e.g. for the next pass.
+    signal.pthread_kill(threading.main_thread().ident or 0, number)
+
+
+def _on_sigint(number: int, _: object) -> None:
+    """Kills the gits of the worker, and ends it at once, as SIGINT would have ended it.
+
+    What the Daemon asks at its second signal, whatever the worker got before.
+    """
+    processes.kill_all()
+    signal.signal(number, signal.SIG_DFL)
+    signal.raise_signal(number)
+
+
 def _serve(
     connection: Connection, paths: Paths, settings: config.Settings, logged: logs.Setup | None
 ) -> None:
     """The worker process: runs a pass for each request, until the Daemon closes the pipe."""
     os.setpgid(0, 0)
+    signal.signal(signal.SIGTERM, _on_sigterm)
+    signal.signal(signal.SIGINT, _on_sigint)
     config.activate(settings)
     if logged is not None:
         logs.start(logged)
@@ -184,7 +227,7 @@ class Worker:
         try:
             await worker._received()  # _READY
         except BaseException:
-            worker.stop()
+            await asyncio.to_thread(worker.stop)  # up to `STOP_WAIT`, the event loop going on
             raise
         return worker
 
@@ -240,14 +283,26 @@ class Worker:
                 os.kill(self._process.pid, number)
 
     def stop(self) -> None:
-        """Ends the worker and any git it runs, killing them if they do not end in time."""
+        """Ends the worker and any git it runs, killing the worker if it does not end in time."""
         self._signal_group(signal.SIGTERM)
         self._process.join(STOP_WAIT)
         if self._process.exitcode is None:
             self.kill()
         self._connection.close()
 
+    def interrupt(self) -> None:
+        """Sends SIGINT to the worker, without waiting for it.
+
+        The worker then kills its gits and ends at once (`_on_sigint`).
+        """
+        if self._process.exitcode is None and self._process.pid is not None:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(self._process.pid, signal.SIGINT)
+
     def kill(self) -> None:
-        """Kills the worker and any git it runs, at once."""
+        """Kills the worker, and what runs in its group, at once.
+
+        Not its gits, each in a group of its own, which then run on until they end.
+        """
         self._signal_group(signal.SIGKILL)
-        self._process.join(STOP_WAIT)
+        self._process.join(processes.KILL_WAIT)
