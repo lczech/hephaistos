@@ -5,6 +5,7 @@ What a pass does: [observation](../core/observation.md).
 
 ## Passes
 
+A **pass** is one run of the observation of this Machine ([observation](../core/observation.md)): the Clones, then the Terminals, recorded as one, with how it went and its problems (`daemon.json`); the Daemon in one-shot mode runs a single pass.
 The Watcher passes at start, then `watcher.interval` seconds (60) after each pass ends, and when the Server asks (`POST /api/observe`).
 With interval 0, it passes only when asked.
 Passes never overlap.

@@ -16,7 +16,7 @@ Docs have one sentence per line.
 - Avoid possessives. For a fixed thing, use a compound noun: "the desktop entry", "the database schema". Otherwise, use "of" or "for": "the name of the Machine", "the systemd unit for the daemon".
 - Always rewrite a possessive that stands in for a noun: not "this shell's", but "the directories of this shell".
 - Prefer the precise word to the general one: "sets", not "has"; "other directories", not "elsewhere".
-- Use the name commonly known for a thing: the words of the operating system, the tool or the library, as "Permission denied" or the control mode of tmux, or the common term of the field. Invent a name only for what has none, and define it then, in the glossary if it is a term of the domain. This holds for names in code too, as identifiers and the names of tests.
+- Use the name commonly known for a thing: the words of the operating system, the tool or the library, as "Permission denied" or the control mode of tmux, or the common term of the field. Invent a name only for what has none, and define it then, in the glossary if it is a term of the domain. This holds for names in code too, as identifiers and the names of tests. Keep an established name whole: `history_limit`, not `history`. Never use a word that the same tool or our glossary uses for something else, e.g. backlog, which is the queue of `listen`.
 
 ## Messages
 

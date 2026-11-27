@@ -159,6 +159,8 @@ Closing an ended Terminal closes its pane; killing it also ends what its command
 
 A stream shows a session in a terminal emulator, e.g. a Terminal View, until it closes, which detaches and leaves the session running.
 It gives events, as the reader takes them: first a Screen, all the session shows, then the output of its program, its new size, output discarded (`Dropped`), its end; it takes keys, sizes and colours.
+A **Screen** (`keeper.Screen`) is the bytes that bring a fresh terminal emulator of its size to show all the session shows, with that size and the history limit of the pane.
+It holds more than the screen of tmux and xterm.js, which is the visible rows alone: the title, the history above them, the normal screen under the alternate one, the cursor, the scroll region, the modes and an incomplete escape sequence, as below.
 It knows nothing of tmux, so that another Keeper gives the same.
 With tmux, each stream is a client in control mode (`tmux -C attach`), a child of the process that opens it (`core/terminals/tmux_stream.py`).
 Control mode passes the bytes a program writes as they are, before tmux parses them, so the terminal emulator keeps its own scrollback.
@@ -238,6 +240,11 @@ A Terminal is **open** while its program runs, **ended** once its pane stays end
 - its session gone, the server running in the same boot: it closed, e.g. its shell exited or someone killed it, and its row goes, unless processes of it are left, as below;
 - the server gone in the same boot: it crashed or was killed, so its Terminals are lost;
 - another boot (by the Linux boot ID): they are lost too.
+
+These statuses are ours, of a Terminal, in its row, the API and the GUI; tmux has its own words, for a pane and a session.
+A pane is dead (`pane_dead`) once its program exited and its pty closed; a Terminal is ended only once our hook kept that pane ([ends](#ends)), so a dead pane may not be ended yet; an ended Terminal keeps its status once its session is gone too, as below.
+A session closes, destroyed as tmux also says (`session-closed`), once its last pane closes or it is killed; its Terminal is then closed, its row gone, or closing, where processes of it are left after hephaistos closed it, or ended, where they are left after it closed by itself (below).
+Lost is no state of tmux: its server, and so the session, is gone, and the Terminal can only be restored or removed.
 
 An open one is **at its prompt** while its shell waits for a command: it is no command Terminal, and the process group in the foreground of its terminal is that of the process it started (`program_pid` is `pid`), as a shell with job control puts each command it runs in a group of its own, and itself back in the foreground after.
 A Terminal split by hand into several panes is at its prompt only while each pane alive is, as closing it ends them all: vim in a pane split off makes it running; `program` and `program_pid` stay those of the first pane, and `in_foreground` is stored for all of them.
