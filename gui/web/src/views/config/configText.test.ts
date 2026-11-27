@@ -58,7 +58,7 @@ describe("the sources", () => {
       { source: "HEPHAISTOS_GIT_TIMEOUT", state: "read", tone: undefined, error: undefined },
       {
         source: "~/.config/hephaistos/config.cluster.toml",
-        state: "other host (unused here)",
+        state: "another hostname (not used here)",
         tone: "muted",
       },
       {

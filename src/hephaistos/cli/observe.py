@@ -22,7 +22,8 @@ def observe(
     clone: Annotated[
         list[Path] | None,
         typer.Option(
-            help="Only the clone that this path lies in, or whose worktree. Repeat for several."
+            help="Only the clone that contains this path, also through one of its worktrees."
+            " Repeat for several."
         ),
     ] = None,
     time_format: TimeFormatOption = None,

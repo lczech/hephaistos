@@ -65,7 +65,7 @@ CloneFilterOption = Annotated[
     Path | None,
     typer.Option(
         "--clone",
-        help="Only events about the clone that this path lies in, also through one of its"
+        help="Only events about the clone that contains this path, also through one of its"
         " worktrees, and about its worktrees.",
     ),
 ]

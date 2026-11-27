@@ -125,7 +125,7 @@ def dump(  # noqa: PLR0913 - one option per choice
         ),
     ] = None,
     short_ids: Annotated[
-        bool, typer.Option("--short-ids", help="Show IDs by their end, as lists do.")
+        bool, typer.Option("--short-ids", help="Show the last characters of IDs, as lists do.")
     ] = False,
     limit: LimitOption = 20,
     offset: Annotated[

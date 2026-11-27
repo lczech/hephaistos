@@ -23,7 +23,7 @@ from hephaistos.core.utils.paths import absolute
 from hephaistos.core.utils.text import number_text, size_text
 
 app = typer.Typer(
-    no_args_is_help=True, help="What a directory holds, and finding files below it by name."
+    no_args_is_help=True, help="Files: list a directory, and search for files below it by name."
 )
 
 
@@ -173,7 +173,7 @@ def _print_paths(found: file_search.Paths, shown: list[str], *, as_json: bool) -
 
 @app.command()
 def search(  # noqa: PLR0913 - one option per way of matching
-    text: Annotated[str, typer.Argument(help="What names have; with a `/`, what paths have.")],
+    text: Annotated[str, typer.Argument(help="Text to search for in names; with a `/`, in paths.")],
     path: DirectoryArgument = None,
     *,
     case: Annotated[bool, typer.Option("--case", help="Match case.")] = False,

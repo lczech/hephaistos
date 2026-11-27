@@ -40,7 +40,7 @@ def _sources_rows(directory: Path, hostname: str, found: Sequence[Layer]) -> lis
         for layer in found
     ]
     rows += [
-        (short_path(path), "other host (unused here)")
+        (short_path(path), "another hostname (not used here)")
         for path in config.other_hosts_files(directory, hostname)
     ]
     rows += [
@@ -85,7 +85,7 @@ def show(
                 for k in keys
             ]
         )
-        typer.echo(f"\nHost: {hostname}")
+        typer.echo(f"\nHostname: {hostname}")
         print_rows(_sources_rows(directory, hostname, found))
     errors = [layer.error for layer in found if layer.error is not None]
     for error in errors:

@@ -107,7 +107,7 @@ def test_new_worktrees_are_observed_first(repo: Path, tmp_path: Path) -> None:
     result = runner.invoke(app, ["worktree", "show", str(repo / ".worktrees" / "inside")])
     assert result.exit_code == 0, result.output
     # Three branches created, three Worktrees added.
-    assert result.stderr == "Observed first, because git knows more than the record (6 events)\n"
+    assert result.stderr == "Observed first, because the stored state is out of date (6 events)\n"
     assert _branch(result.stdout) == "inside"
     result = runner.invoke(app, ["worktree", "show", str(tmp_path / "outside")])
     assert (result.stderr, _branch(result.stdout)) == ("", "outside")

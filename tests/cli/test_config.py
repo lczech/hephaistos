@@ -29,6 +29,9 @@ GNOME_PALETTE = (
 )
 
 
+OTHER_HOSTNAME = "another hostname (not used here)"
+
+
 def test_show(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (directory / "config.toml").write_text('time_format = "short"\n[git]\ntimeout = 60\n')
     (directory / f"config.{HOST}.toml").write_text("[scan]\ndepth = 5\n")
@@ -97,7 +100,7 @@ def test_show(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.stdout.splitlines()[: len(rows) + 2] == [
         *(f"{key:<{keys}}  {source:<{width}}  {value}" for key, value, source in rows),
         "",
-        f"Host: {HOST}",
+        f"Hostname: {HOST}",
     ]
     width = len(short_path(directory / f"config.{HOST}.toml"))
     assert result.stdout.splitlines()[len(rows) + 2 :] == [
@@ -109,7 +112,7 @@ def test_show(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ]
     ] + [
         f"{'HEPHAISTOS_OBSERVE_WORKERS':<{width}}  read",
-        f"{short_path(directory / 'config.login2.toml'):<{width}}  other host (unused here)",
+        f"{short_path(directory / 'config.login2.toml'):<{width}}  {OTHER_HOSTNAME}",
         f"{'HEPHAISTOS_GIT_TIMOUT':<{width}}  unknown (did you mean HEPHAISTOS_GIT_TIMEOUT?)",
     ]
     assert result.stderr == ""
@@ -122,7 +125,7 @@ def test_show_a_section_or_one_setting() -> None:
         "git.timeout             default  30.0",
         "git.write_commit_graph  default  true",
         "",
-        f"Host: {HOST}",
+        f"Hostname: {HOST}",
     ]
     assert runner.invoke(app, ["config", "show", "git.timeout"]).stdout == "30.0\n"
     assert runner.invoke(app, ["config", "show", "time_format"]).stdout == "auto\n"

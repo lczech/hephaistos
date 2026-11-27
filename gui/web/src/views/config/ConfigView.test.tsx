@@ -44,7 +44,7 @@ describe("the Config View", () => {
     ).toHaveAttribute("data-tone", "warning");
     expect(screen.getByText("3")).toHaveAttribute("data-preset");
     expect(screen.getByText("scan", { selector: "code" })).toBeInTheDocument();
-    expect(screen.getByText("Host: laptop")).toBeInTheDocument();
+    expect(screen.getByText("Hostname: laptop")).toBeInTheDocument();
     expect(await screen.findByText("~/.config/hephaistos/config.toml")).toBeInTheDocument();
   });
 

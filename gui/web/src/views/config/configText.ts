@@ -43,7 +43,11 @@ export function sourceRows(config: Config, home: string | undefined): SourceRow[
     error: error ?? undefined,
   }));
   for (const path of config.other_hosts) {
-    rows.push({ source: shortPath(path, home), state: "other host (unused here)", tone: "muted" });
+    rows.push({
+      source: shortPath(path, home),
+      state: "another hostname (not used here)",
+      tone: "muted",
+    });
   }
   for (const { name, closest } of config.unknown_variables) {
     const state = closest === null ? "unknown" : `unknown (did you mean ${closest}?)`;

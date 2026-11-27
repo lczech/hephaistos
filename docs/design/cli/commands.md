@@ -190,7 +190,7 @@ An unexpected error's message names `log show --pid`.
 
 `config show` shows each setting, where its value comes from, `default`, a file, or a variable, and the value, last, so that only a long one, e.g. a palette, runs long.
 Then it shows each source in the order it applies: files by full path, as read, broken or not found.
-It also shows files for other hosts, as unused here, and unknown `HEPHAISTOS_*` variables, each with the variable of the closest setting.
+It also shows files for other hostnames, as not used here, and unknown `HEPHAISTOS_*` variables, each with the variable of the closest setting.
 Ours that are not settings are known: `HEPHAISTOS_HOME`; `HEPHAISTOS_TERMINAL`, which a Terminal sets for its programs; and what `desktop open` tells the Desktop, which what it starts inherits, e.g. `hephaistos` for a link: `HEPHAISTOS_EXECUTABLE`, `HEPHAISTOS_DESKTOP_USER_DATA_DIR`, `HEPHAISTOS_TOKEN_FILE`, and `HEPHAISTOS_DESKTOP_LABEL`, which `scripts/worktree_gui.sh` sets.
 Given a section, it shows that section's settings; given one setting, just its value.
 A broken file or variable is left out and its error shown, and the command fails.

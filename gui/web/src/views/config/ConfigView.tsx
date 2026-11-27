@@ -45,7 +45,7 @@ export function ConfigView() {
           );
         })}
       </div>
-      <p className={styles.host}>Host: {config.data.host}</p>
+      <p className={styles.host}>Hostname: {config.data.host}</p>
       <div className={styles.sources}>
         {sourceRows(config.data, home).map(({ source, state, tone, error }) => (
           <div key={source} className={styles.source} data-tone={tone}>

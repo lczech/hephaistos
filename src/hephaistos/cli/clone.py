@@ -57,10 +57,10 @@ def note_observed(result: observer.Result, reason: str) -> None:
 
 
 def observe_checkout(paths: Paths, path: Path, *, refresh: bool) -> None:
-    """Observes the Clone of `path` if asked, or if git knows more than the record."""
+    """Observes the Clone of `path` if asked, or if the stored state is out of date."""
     result = observer.observe_checkout(paths, path, refresh=refresh)
     if result is not None and not refresh:
-        note_observed(result, "git knows more than the record")
+        note_observed(result, "the stored state is out of date")
 
 
 def imported_text(result: observer.Result, of: str) -> str:

@@ -23,7 +23,9 @@ from hephaistos.core.utils.ids import id_datetime
 from hephaistos.core.utils.paths import Paths, absolute, shell_path, short_path
 from hephaistos.core.utils.text import number_text
 
-app = typer.Typer(no_args_is_help=True, help="Repositories: projects under git, with their clones.")
+app = typer.Typer(
+    no_args_is_help=True, help="Repositories: git repositories you register, with their clones."
+)
 
 NameArgument = Annotated[str, typer.Argument(help="Name of the repository.")]
 
