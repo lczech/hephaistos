@@ -21,7 +21,7 @@ How things work on them is described in [docs/design/core/](../design/core/): [s
 - **Registry edits:** last write wins, for edits and deletions alike; a deletion is an edit (`deleted`). Every change records an Event with the record's values or the changed fields.
 - **Table categories:** each table belongs to a category (`registry_`, `state_`, plus `events` and `meta`), which Sync and raw listings use.
 - **Read and write sessions:** the Core opens the database either read-only or as one write transaction. Viewing only gets read sessions, so an accidental write fails.
-- **No migrations until releases:** the schema version is `PRAGMA user_version`, with a hash of the schema in `meta`. Schema changes edit the schema itself; one-off scripts carry data worth keeping, or `setup --reset` replaces the database.
+- **No migrations until releases:** the schema version is `PRAGMA user_version`, with a hash of the schema in `meta`. Schema changes edit the schema itself; `scripts/migrate_db.py` carries data worth keeping, or `setup --reset` replaces the database.
 - **Names and paths:** a Repository's name is as GitHub's, compared ignoring case, so a name is never a path. A Clone is identified by its path with all symlinks resolved, and shown by its path as typed.
 - **Worktrees:** observed, not registered; identified by their Clone and git's admin name, which survives `git worktree move`.
 - **Events:** facts, never rewritten, named in the past tense by dotted kinds whose prefix gives the subject's type. The subject is always an ID. Facts about a repository that several Machines may read carry a key, so that Sync can find duplicates.
