@@ -126,7 +126,6 @@ Reports for upstream are in [ideas](ideas/gui.md#upstream).
   Only `components/diff/` imports it, as lint makes sure (`gui/biome.json`), so that what an upgrade may change is there.
   Rather than Dependabot: whenever a step touches the Diff View or `components/diff/`, read its changelog since the pin, tell the user what is new and worth having, and upgrade only once they agree.
   On upgrading, check again what `Diff.tsx` relies on: the variables and attributes of `unsafeCSS`, and `metrics.lineHeight` measured in `DiffScroll`, read only when an instance is made, hence the `key`; with wrapping off, Pierre never measures rows, and a wrong height made rows flicker near chunk boundaries with `gui.code.size = 10`.
-  `.agents/scratch/gui-verification/steps-flicker.mjs` checks it: one `scrollHeight` across positions.
 - The browser tests in WebKit run without Web Workers (`gui/web/src/test/browser.ts`, `provide: { workers }` in `gui/vitest.config.ts`), since 2026-10-22: the WebKit of Playwright (webkit-2370, WPE) crashes when several module workers load a large module (Shiki) at once, round after round, under the Vite dev server.
   Reported as microsoft/playwright#43582 (maybe the same as #42330); a reproduction is in `.agents/scratch/webkit-crash/report/`.
   When Playwright updates WebKit, run it again, and once it no longer crashes, drop the workaround.
@@ -186,5 +185,4 @@ The Vite dev server proxies `/api` to the Server, but not for Vitest: to the one
 While working, run the tests of the files changed and the linters; run the whole `npm run check` once, right before a commit, since it starts many workers and real browsers.
 Vitest runs one at a time in a checkout (`gui/vitest.config.ts`): two would clash on the cache of the browser tests, so a second waits, saying so, until the first ends.
 A Vitest that keeps running, in watch mode or from an editor, holds the checkout until it ends: the others wait for it all along.
-A change to the GUI is checked where it shows: browser tests for what only a browser lays out, headless Chrome against a scratch Daemon for how a View looks and behaves, the Desktop for its window and keys, and a tour before and after for changes to styles.
-The scripts for this, and how to run them, are in `.agents/scratch/gui-verification/README.md`.
+A change to the GUI is checked where it shows, by the [GUI checks](../scripts/gui_check/README.md): browser tests for what only a browser lays out, headless Chrome against a scratch Daemon for how a View looks and behaves, the Desktop for its window and keys, and a tour before and after for changes to styles.
