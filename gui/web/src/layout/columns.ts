@@ -4,7 +4,7 @@
 
 import type { DockviewApi, DockviewGroupPanel } from "dockview-react";
 import { keep } from "./dock";
-import { evenOut, type Grid, type GridNode } from "./splits";
+import { distribute, type Grid, type GridNode } from "./splits";
 
 /** The counts of columns the title bar offers. */
 export const COUNTS = [1, 2, 3, 4] as const;
@@ -74,12 +74,12 @@ export function arrange(groups: readonly GroupTabs[], count: number): Column[] {
 /**
  * Makes `count` columns of Groups side by side, of equal widths, with all tabs dealt among them
  * (`arrange`), each tab kept, none a preview. Where the grid has as many already, it only
- * evens out their widths, keeping any rows within them.
+ * distributes their widths, keeping any rows within them.
  */
 export function arrangeColumns(api: DockviewApi, count: number): void {
   const grid = api.toJSON().grid;
   if (columnCount(grid) === count) {
-    evenOut(api, []);
+    distribute(api, []);
     return;
   }
   const focused = api.activePanel?.id;

@@ -1,4 +1,4 @@
-// Evening out a split of the grid: Groups side by side, or one above another, as dockview's
+// Distributing the sizes of a split of the grid: Groups side by side, or one above another, as dockview's
 // grid nests them. Its splits have no API of their own; their Groups do.
 
 import type { DockviewApi } from "dockview-react";
@@ -46,19 +46,19 @@ export function partHandles(split: GridNode): (string | undefined)[] {
 }
 
 /**
- * Evens out the parts of the split at a location, each as wide (side by side) or as high as the
- * others; the splits within them keep theirs. Dockview evens out a split's parts as a Group is
- * added to it and removed, so this does that, beside one of its own Groups, or at the edge of
- * the top; else it sizes each part through a Group of its own.
+ * Distributes the sizes of the parts of the split at a location, each as wide (side by side) or
+ * as high as the others; the splits within them keep theirs. Dockview distributes the sizes of
+ * a split's parts as a Group is added to it and removed, so this does that, beside one of its
+ * own Groups, or at the edge of the top; else it sizes each part through a Group of its own.
  */
-export function evenOut(api: DockviewApi, location: readonly number[]): void {
+export function distribute(api: DockviewApi, location: readonly number[]): void {
   const grid: Grid = api.toJSON().grid;
   const split = nodeAt(grid.root, location);
   if (split === undefined || !Array.isArray(split.data) || split.data.length < 2) return;
   const across = sideBySide(grid.orientation, location.length);
   const options = { direction: across ? "right" : "below", skipSetActive: true } as const;
   const own = api.getGroup(ownGroups(split)[0] ?? "");
-  // At the top, a Group added at its edge evens out its parts too: a part that is a split of
+  // At the top, a Group added at its edge distributes their sizes too: a part that is a split of
   // splits has no Group to size it by below.
   if (own !== undefined || location.length === 0) {
     const added = own

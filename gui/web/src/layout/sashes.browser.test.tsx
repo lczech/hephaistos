@@ -6,10 +6,10 @@ import { QUERY_DEFAULTS } from "../api/queries";
 import { even, saveGrid, sizes, widths } from "../test/layout";
 import { daemon, json, serve } from "../test/server";
 import { frames } from "../test/view";
-import { splitLocation } from "./dividers";
+import { splitLocation } from "./sashes";
 import { Workbench } from "./Workbench";
 
-// dividers.ts reads dockview's elements; these keep watch that they are still as it expects.
+// sashes.ts reads dockview's elements; these keep watch that they are still as it expects.
 
 const WIDTH = 1200;
 const HEIGHT = 800;
@@ -27,8 +27,8 @@ async function renderWorkbench(first: string) {
 
 const heights = () => sizes().map(([, height]) => height);
 
-/** The dividers of the split whose splitview's container this is, in order, shown or not. */
-const dividersOf = (container: Element) => [
+/** The sashes of the split whose splitview's container this is, in order, shown or not. */
+const sashesOf = (container: Element) => [
   ...(container.querySelector(":scope > .dv-sash-container")?.children ?? []),
 ];
 
@@ -45,23 +45,23 @@ beforeEach(() => {
   });
 });
 
-describe("dockview's dividers, as dividers.ts reads them", () => {
+describe("dockview's sashes, as sashes.ts reads them", () => {
   it("are elements of the class it names, in splits it can locate", async () => {
     saveGrid([{ tabs: ["a"] }, [{ tabs: ["b"] }, { tabs: ["c"] }]], "HORIZONTAL");
     await renderWorkbench("a");
-    const dividers = document.querySelectorAll(".dv-sash");
-    expect(dividers.length).toBeGreaterThanOrEqual(2);
-    const nodeOf = (divider: Element) =>
-      divider.closest(".dv-split-view-container")?.parentElement as Element;
-    const [outer] = dividersOf(top() as Element);
-    const [inner] = dividersOf(within("vertical") as Element);
+    const sashes = document.querySelectorAll(".dv-sash");
+    expect(sashes.length).toBeGreaterThanOrEqual(2);
+    const nodeOf = (sash: Element) =>
+      sash.closest(".dv-split-view-container")?.parentElement as Element;
+    const [outer] = sashesOf(top() as Element);
+    const [inner] = sashesOf(within("vertical") as Element);
     expect(splitLocation(nodeOf(outer as Element))).toEqual([]);
     expect(splitLocation(nodeOf(inner as Element))).toEqual([1]);
   });
 });
 
-describe("double-clicking a divider", () => {
-  it("evens out every part of its split, not only the two beside it", async () => {
+describe("double-clicking a sash", () => {
+  it("distributes the sizes of every part of its split, not only the two beside it", async () => {
     saveGrid(
       [
         { tabs: ["a"], size: 100 },
@@ -73,12 +73,12 @@ describe("double-clicking a divider", () => {
     );
     await renderWorkbench("a");
     await waitFor(() => expect(even(widths())).toBe(false));
-    await userEvent.dblClick(dividersOf(top() as Element)[1] as Element);
+    await userEvent.dblClick(sashesOf(top() as Element)[1] as Element);
     await waitFor(() => expect(even(widths())).toBe(true));
     expect(widths()).toHaveLength(4);
   });
 
-  it("evens out a split within another, leaving the other as it is", async () => {
+  it("distributes the sizes of a split within another, leaving the other as it is", async () => {
     // A wide Group on top of three side by side.
     saveGrid(
       [
@@ -94,16 +94,16 @@ describe("double-clicking a divider", () => {
     await renderWorkbench("a");
     await waitFor(() => expect(even(widths().slice(1))).toBe(false));
     const [aHeight, rowHeight] = [heights()[0], heights()[1]];
-    await userEvent.dblClick(dividersOf(within("horizontal") as Element)[0] as Element);
+    await userEvent.dblClick(sashesOf(within("horizontal") as Element)[0] as Element);
     await waitFor(() => expect(even(widths().slice(1))).toBe(true));
     expect([heights()[0], heights()[1]]).toEqual([aHeight, rowHeight]);
     expect(widths()[0]).toBeGreaterThan(WIDTH - 4); // the wide one, as wide still
-    await userEvent.dblClick(dividersOf(top() as Element)[0] as Element);
+    await userEvent.dblClick(sashesOf(top() as Element)[0] as Element);
     await waitFor(() => expect(even([heights()[0] ?? 0, heights()[1] ?? 0])).toBe(true));
     expect(even(widths().slice(1))).toBe(true);
   });
 
-  it("evens out a split of splits, through a Group of each", async () => {
+  it("distributes the sizes of a split of splits, through a Group of each", async () => {
     // Two rows, each of two Groups side by side, beside a Group: the rows' split has no Group of its own.
     saveGrid(
       [
@@ -117,19 +117,19 @@ describe("double-clicking a divider", () => {
     );
     await renderWorkbench("x");
     const rows = within("vertical") as Element;
-    // The rows uneven first, by their divider dragged down.
-    await drag(dividersOf(rows)[0] as Element, 0, 200);
+    // The rows uneven first, by their sash dragged down.
+    await drag(sashesOf(rows)[0] as Element, 0, 200);
     await waitFor(() => expect(even([heights()[1] ?? 0, heights()[3] ?? 0])).toBe(false));
     const xWidth = widths()[0];
-    await userEvent.dblClick(dividersOf(rows)[0] as Element);
+    await userEvent.dblClick(sashesOf(rows)[0] as Element);
     await waitFor(() => expect(even([heights()[1] ?? 0, heights()[3] ?? 0])).toBe(true));
     expect(widths()[0]).toBe(xWidth);
   });
 });
 
-/** Drags a divider by this much, as the pointer does. */
-async function drag(divider: Element, dx: number, dy: number) {
-  const { x, y, width, height } = divider.getBoundingClientRect();
+/** Drags a sash by this much, as the pointer does. */
+async function drag(sash: Element, dx: number, dy: number) {
+  const { x, y, width, height } = sash.getBoundingClientRect();
   const [startX, startY] = [x + width / 2, y + height / 2];
   const at = (clientX: number, clientY: number) => ({
     clientX,
@@ -139,7 +139,7 @@ async function drag(divider: Element, dx: number, dy: number) {
     isPrimary: true,
     button: 0,
   });
-  divider.dispatchEvent(new PointerEvent("pointerdown", at(startX, startY)));
+  sash.dispatchEvent(new PointerEvent("pointerdown", at(startX, startY)));
   for (const step of [0.5, 1]) {
     document.dispatchEvent(
       new PointerEvent("pointermove", at(startX + dx * step, startY + dy * step)),
@@ -149,15 +149,15 @@ async function drag(divider: Element, dx: number, dy: number) {
   await frames();
 }
 
-describe("a divider", () => {
+describe("a sash", () => {
   it("still drags, and a click alone changes nothing", async () => {
     saveGrid([{ tabs: ["a"] }, { tabs: ["b"] }], "HORIZONTAL");
     await renderWorkbench("a");
     await waitFor(() => expect(even(widths())).toBe(true));
-    const [divider] = dividersOf(top() as Element);
-    await userEvent.click(divider as Element);
+    const [sash] = sashesOf(top() as Element);
+    await userEvent.click(sash as Element);
     expect(even(widths())).toBe(true);
-    await drag(divider as Element, 200, 0);
+    await drag(sash as Element, 200, 0);
     await waitFor(() => expect((widths()[0] ?? 0) - (widths()[1] ?? 0)).toBeGreaterThan(300));
   });
 });

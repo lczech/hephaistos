@@ -26,10 +26,10 @@ export function socketUrl(path: string): URL {
 }
 
 export const FIRST_DELAY = 1_000; // before connecting again; doubles with each failure
-export const LAST_DELAY = 30_000;
+export const MAX_DELAY = 30_000;
 
 /**
- * When a WebSocket connects again: after FIRST_DELAY, doubling with each failure, to LAST_DELAY;
+ * When a WebSocket connects again: after FIRST_DELAY, doubling with each failure, to MAX_DELAY;
  * or at once while it waits to, e.g. as the page gains focus after a suspend, or the network
  * comes back. One connecting meanwhile is left to its deadline (`Silence`), so that a slow
  * connection is not cut and made again on each focus.
@@ -44,7 +44,7 @@ export class Retry {
   /** Connects after the next wait, or after FIRST_DELAY if `soon`; the wait. */
   later(soon = false): number {
     const wait = soon ? FIRST_DELAY : this.wait;
-    if (!soon) this.wait = Math.min(wait * 2, LAST_DELAY);
+    if (!soon) this.wait = Math.min(wait * 2, MAX_DELAY);
     this.stop();
     this.timer = setTimeout(() => {
       this.timer = undefined;

@@ -59,15 +59,15 @@ Each run reuses its first tab's Group, unless an earlier run did, so that the Gr
 Each Group shows the first of its tabs that was shown, else its first; the focus stays on its tab.
 No tab stays a preview.
 The buttons make no rows; rows made by hand within the columns stay while the button pressed is the one for the current count.
-That button is pressed while the top has that many columns, rows within them or not; pressing it again only evens out their widths.
+That button is pressed while the top has that many columns, rows within them or not; pressing it again only distributes their widths.
 
-## Dividers
+## Sashes
 
-Double-clicking a divider between Groups evens out the split it divides: all its parts, side by side or one above another, not only the two beside it (`layout/dividers.ts`).
+Double-clicking a sash, the line between Groups that drags to resize them, as dockview and VS Code name it, distributes the sizes of the split it divides: all its parts, side by side or one above another, not only the two beside it (`layout/sashes.ts`).
 Splits within those parts keep their sizes.
-Dockview evens out a split's parts as a Group is added to it and removed, so `layout/splits.ts` does that, beside one of the split's own Groups or at the top's edge; the column buttons even out the top so too.
+Dockview distributes the sizes of a split's parts as a Group is added to it and removed (`distributeViewSizes`), so `layout/splits.ts` does that, beside one of the split's own Groups or at the top's edge; the column buttons distribute the top so too.
 A split of splits only, e.g. two rows of two Groups each, is sized through a Group of each part instead.
-Dockview has no event for a divider's double-click, nor a way to name a divider's split, so `dividers.ts` alone reads its elements: its dividers (`dv-sash`) and how its grid nests them.
+Dockview has no event for the double-click of a sash, nor a way to name the split of a sash, so `sashes.ts` alone reads its elements: its sashes (`dv-sash`) and how its grid nests them.
 A browser test keeps watch on both, for when dockview changes.
 
 ## Previews
@@ -82,7 +82,7 @@ Whether a Panel is a preview is a Panel parameter beside the parameters of its V
 ## Going back and forward
 
 Each Group goes back and forward through the Views it showed, as a browser tab does (`layout/visits.ts`).
-The mouse's side buttons do so over a Group's tabs, its View or its placeholder.
+The mouse's side buttons do so over a Group's tabs, its View or its watermark.
 Alt+← and Alt+→ do so in the active Group; the page takes them from the browser.
 Each address a Group shows is a step: one in another Panel, or another in the same Panel (a link replacing a preview, a filter, another Revision compared).
 Keys typed in a row, e.g. a search, make one step, until typing is done: Enter, or leaving the field (a run's number in `layout/dock.ts`).
@@ -130,7 +130,7 @@ Shortcuts act on dockview's active Panel or Group, reaching into a View through 
 As a Panel opens, or becomes active or shown, e.g. as its tab is clicked, the focus goes into its View, where the View says (`focusWith` of its props), e.g. into xterm.js; a View that says nothing keeps the focus where it is.
 dockview moves no focus there: it still hides the View for a frame as it says the Panel became active, and a click on a tab focuses the tab after that, so `layout/focusing.ts` tries once a frame, a few frames at most, until the focus is in the View, and stops once the Panel is no longer active.
 It leaves the focus in a dialog or a menu, and on a tab that keys made active, where dockview keeps it, as tabs of WAI-ARIA do.
-The mouse's side buttons act on the Group our tab, View or placeholder belongs to.
+The mouse's side buttons act on the Group our tab, View or watermark belongs to.
 A lint rule (`gui/lint/dock-elements.grit`) rejects reading dockview's elements.
 
 ## Saving

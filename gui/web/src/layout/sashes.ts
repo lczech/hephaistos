@@ -1,14 +1,14 @@
-// Double-clicking a divider between Groups evens out the split it divides (`splits.ts`): all its
-// parts, not only the two beside it. Dockview has no event for it, nor a way to name a
-// divider's split. So, alone in the GUI (`gui/lint/dock-elements.grit` keeps the rest to
-// dockview's API), this reads dockview's elements: its dividers (`dv-sash`) and how its grid
-// nests them, as dockview's own `getGridLocation` does. A browser test keeps watch on both
-// (`dividers.browser.test.tsx`).
+// Double-clicking a sash between Groups distributes the sizes of the split it divides
+// (`splits.ts`): all its parts, not only the two beside it. Dockview has no event for it, nor a
+// way to name the split of a sash. So, alone in the GUI (`gui/lint/dock-elements.grit` keeps the
+// rest to dockview's API), this reads dockview's elements: its sashes (`dv-sash`) and how its
+// grid nests them, as dockview's own `getGridLocation` does. A browser test keeps watch on both
+// (`sashes.browser.test.tsx`).
 
 import type { DockviewApi } from "dockview-react";
-import { evenOut } from "./splits";
+import { distribute } from "./splits";
 
-const DIVIDER = "dv-sash";
+const SASH = "dv-sash";
 const GRID = "dv-grid-view"; // what holds the top split
 // A split's elements: its node, holding its own splitview's container (`dv-split-view-container`),
 // whose views' container (`dv-view-container`) holds a view (`dv-view`) for each part.
@@ -30,18 +30,18 @@ export function splitLocation(node: Element): number[] | undefined {
   return rest && [...rest, [...view.parentElement.children].indexOf(view)];
 }
 
-/** The split node a divider divides: its splitview's container's parent. */
-function dividedNode(divider: Element): Element | null {
-  return divider.closest(".dv-split-view-container")?.parentElement ?? null;
+/** The split node a sash divides: its splitview's container's parent. */
+function sashNode(sash: Element): Element | null {
+  return sash.closest(".dv-split-view-container")?.parentElement ?? null;
 }
 
-/** Evens out a split when one of its dividers is double-clicked, until disposed. */
-export function evenOutByDoubleClick(api: DockviewApi): { dispose: () => void } {
+/** Distributes the sizes of a split when one of its sashes is double-clicked, until disposed. */
+export function distributeByDoubleClick(api: DockviewApi): { dispose: () => void } {
   const onDoubleClick = (event: MouseEvent) => {
-    const divider = event.target instanceof Element ? event.target.closest(`.${DIVIDER}`) : null;
-    const node = divider && dividedNode(divider);
+    const sash = event.target instanceof Element ? event.target.closest(`.${SASH}`) : null;
+    const node = sash && sashNode(sash);
     const location = node && splitLocation(node);
-    if (location) evenOut(api, location);
+    if (location) distribute(api, location);
   };
   window.addEventListener("dblclick", onDoubleClick);
   return { dispose: () => window.removeEventListener("dblclick", onDoubleClick) };

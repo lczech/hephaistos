@@ -850,7 +850,7 @@ describe("the Workbench", () => {
       expect(groups()).toEqual([["linker", "probe"]]);
     });
 
-    it("goes back by the mouse's side button over an empty Group's placeholder", async () => {
+    it("goes back by the mouse's side button over an empty Group's watermark", async () => {
       await renderKeepingEmptyGroups();
       await userEvent.click(screen.getByRole("button", { name: "Probe 1" }));
       for (const name of ["probe", "linker"]) {

@@ -20,13 +20,16 @@ function useGroupCount(api: DockviewApi): number {
   return useSyncExternalStore(subscribe, () => api.groups.length);
 }
 
-/** What an empty Group shows: Views at hand to open in it, and, unless it is the last, closing it. */
-export function Placeholder({ containerApi, group }: IWatermarkPanelProps) {
+/**
+ * What an empty Group shows, its watermark as dockview names it: Views at hand to open in it, and,
+ * unless it is the last, closing it.
+ */
+export function Watermark({ containerApi, group }: IWatermarkPanelProps) {
   const groups = useGroupCount(containerApi);
   const sideButtons = useSideButtons(() => group);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the mouse's side buttons; Alt+←/→ by keyboard
-    <div className={styles.placeholder} onMouseUp={sideButtons}>
+    <div className={styles.watermark} onMouseUp={sideButtons}>
       <p>Open a view:</p>
       <ul className={styles.views}>
         {AT_HAND.map((kind) => {

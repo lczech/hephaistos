@@ -74,5 +74,5 @@ export const sizes = () =>
 /** The widths of the Groups on screen, in reading order, rounded. */
 export const widths = () => sizes().map(([width]) => width);
 
-/** Whether sizes are even, as near as whole pixels and dividers allow. */
+/** Whether sizes are even, as near as whole pixels and sashes allow. */
 export const even = (values: number[]) => Math.max(...values) - Math.min(...values) <= 2;

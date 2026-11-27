@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitLocation } from "./dividers";
+import { splitLocation } from "./sashes";
 
 /** An element of these classes, holding these. */
 function element(classes: string, ...children: Element[]): Element {

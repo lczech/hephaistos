@@ -8,16 +8,16 @@ import { useLayoutRestored } from "../views";
 import { type Address, asAddress, viewKey } from "../views/address";
 import { ShownContext } from "../views/opening";
 import { CloseDialog } from "./CloseDialog";
-import { evenOutByDoubleClick } from "./dividers";
 import { defaultLayout, keep, keyTarget, PANEL, THEME } from "./dock";
 import { GroupActions } from "./GroupActions";
 import { PanelView } from "./PanelView";
-import { Placeholder } from "./Placeholder";
+import { distributeByDoubleClick } from "./sashes";
 import { savedLayout, saveLayout } from "./saved";
 import { closeAsked } from "./tabs";
 import { useDockRegistry } from "./ViewOpener";
 import { ViewTab } from "./ViewTab";
 import { keepVisits, type Visits, VisitsContext } from "./visits";
+import { Watermark } from "./Watermark";
 
 const SAVE_DELAY = 300; // ms: a drag or resize saves once, when it ends
 
@@ -196,7 +196,7 @@ export function Workbench() {
       searchByKey(api),
       keepMoved(api),
       keepShown(api, setShown),
-      evenOutByDoubleClick(api),
+      distributeByDoubleClick(api),
     ];
     setRestored(restore(api));
     visits.current = keepVisits(api); // from the Views restored
@@ -211,7 +211,7 @@ export function Workbench() {
           components={{ [PANEL]: PanelView }}
           defaultTabComponent={ViewTab}
           rightHeaderActionsComponent={GroupActions}
-          watermarkComponent={Placeholder}
+          watermarkComponent={Watermark}
           noPanelsOverlay="emptyGroup"
           closeEmptyGroups={!keepEmpty}
           defaultRenderer="always" // Views shown once stay drawn while hidden (`PanelView`)

@@ -42,7 +42,7 @@ export interface Visits {
 export const VisitsContext = createContext<RefObject<Visits | null> | null>(null);
 
 /**
- * The mouse's side buttons over a part of a Group, its tabs, its View, or its placeholder: back
+ * The mouse's side buttons over a part of a Group, its tabs, its View, or its watermark: back
  * and forward there. The Group is the part's own, as dockview gives it, not found by where its
  * elements are: dockview draws Views over their Groups, not in them. Asked for as the button
  * is pressed: a Panel moved to another Group is not drawn anew.

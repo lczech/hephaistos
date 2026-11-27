@@ -56,7 +56,7 @@ A rebuilt GUI must replace the cached one.
 Reports the user may file, in public:
 
 - dockview: with `always`, a tab shows one frame late (one empty frame per switch, 8.6.1).
-- dockview: double-clicking a divider to even out Groups, or an event for dividers and a public "distribute"; meanwhile `layout/dividers.ts` reads `dv-sash` and its nesting (since 2026-11-07).
+- dockview: double-clicking a sash to distribute the sizes of Groups, or an event for sashes and a public "distribute"; meanwhile `layout/sashes.ts` reads `dv-sash` and its nesting (since 2026-11-07).
 - dockview: no public way to focus the content of a Panel once it opens or its tab is clicked (#479, #836 unanswered); meanwhile a helper in `layout/` tries each frame for a few frames (since 2026-11-24, not important).
 - React Aria: no guidance yet for a context menu on rows or other targets that are not buttons (adobe/react-spectrum#10444); `ContextMenu` composes `useContextMenu` and `getTargetRect`, with its own closing on a right-click elsewhere; take the way upstream gives once it answers.
 - Pierre: split or unified chosen by width.

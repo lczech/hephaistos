@@ -15,7 +15,7 @@ import {
   useLiveUpdates,
 } from "./live";
 import { KEYS, type KeyName, listingsAskedAgain } from "./queries";
-import { CONNECT, FIRST_DELAY, LAST_DELAY, SILENCE } from "./sockets";
+import { CONNECT, FIRST_DELAY, MAX_DELAY, SILENCE } from "./sockets";
 
 function Live() {
   useLiveUpdates();
@@ -221,7 +221,7 @@ describe("the live connection", () => {
       delays.push(retryAt - Date.now());
       wait(retryAt - Date.now());
     }
-    expect(delays).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, LAST_DELAY, LAST_DELAY]);
+    expect(delays).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, MAX_DELAY, MAX_DELAY]);
     act(() => lastSocket().open());
     act(() => lastSocket().drop());
     expect(connection().retryAt - Date.now()).toBe(FIRST_DELAY);
