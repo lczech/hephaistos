@@ -119,7 +119,7 @@ def test_systemd_stuck_when_creating(
     with caplog.at_level(logging.WARNING, logger="hephaistos.core.utils.scopes"):
         created = actions.create(set_up, tmp_path, name="api", keeper=keeper)
     assert created.status is TerminalStatus.OPEN  # without a scope of its own
-    assert keeper.scopes is None
+    assert keeper.user_manager is None
     assert [record.getMessage() for record in caplog.records] == [
         "no systemd scopes: systemctl did not answer within 0.3 s"
     ]

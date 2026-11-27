@@ -32,7 +32,7 @@ from hephaistos.daemon.status import Check, Checked, PassStatus, ServerStatus, S
 from hephaistos.daemon.watcher.watcher import Watcher
 
 FIRST_RESTART_DELAY = 1.0  # seconds before restarting a crashed part; doubles with each crash
-LAST_RESTART_DELAY = 60.0
+MAX_RESTART_DELAY = 60.0
 STEADY_TIME = 600.0  # seconds a part runs without crashing to count as recovered
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
 #: Seconds of wall-clock time between forgetting the Terminals gone long ago, after doing so as
@@ -103,7 +103,7 @@ async def keep_running(part: Part) -> None:
             delay = FIRST_RESTART_DELAY
         log.info("restarting %s in %g s", part.name, delay)
         await asyncio.sleep(delay)
-        delay = min(delay * 2, LAST_RESTART_DELAY)
+        delay = min(delay * 2, MAX_RESTART_DELAY)
 
 
 class Daemon:

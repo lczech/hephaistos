@@ -1,4 +1,4 @@
-// Where the window was, so that it opens there again; kept in the Desktop's profile.
+// Where the window was, so that it opens there again; kept in the user data directory of the Desktop.
 
 export interface Rectangle {
   x: number;

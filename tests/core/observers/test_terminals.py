@@ -15,7 +15,7 @@ from hephaistos.core.terminals.keeper import KeeperError, Session
 from hephaistos.core.terminals.tmux import ID_OPTION, TmuxKeeper
 from hephaistos.core.utils import scopes
 from hephaistos.core.utils.paths import Paths
-from hephaistos.core.utils.scopes import Scopes
+from hephaistos.core.utils.scopes import UserManager
 from hephaistos.daemon.watcher import worker
 from support import Reaped, Spawn, eventually, executable, keeper_like, stored, tmux
 
@@ -174,8 +174,11 @@ def test_an_open_one_in_a_scope_stays_open_until_systemd_answers(  # noqa: PLR09
     monkeypatch.setattr(scopes, "CGROUPS", cgroups)
     systemctl = tmp_path / "systemctl"
     executable(systemctl, "#!/bin/sh\necho /scope\n")  # the ControlGroup of any unit
-    manager = Scopes("systemd-run", {}, str(systemctl))
-    assert observe(machine, keeper_like(keeper, detect_scopes=lambda: manager), boot).problems == ()
+    manager = UserManager("systemd-run", {}, str(systemctl))
+    assert (
+        observe(machine, keeper_like(keeper, detect_user_manager=lambda: manager), boot).problems
+        == ()
+    )
     found = stored(machine)["api"]
     if how == "closed by hand":
         assert (found.status, found.lost_because) == (TerminalStatus.ENDED, LostBecause.CLOSED)

@@ -36,7 +36,7 @@ from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils import logs, processes
 from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.paths import Paths
-from hephaistos.core.utils.scopes import Scopes
+from hephaistos.core.utils.scopes import UserManager
 from hephaistos.daemon.server.app import create_app
 from hephaistos.daemon.server.guard import Counts
 from hephaistos.daemon.status import Trigger
@@ -259,14 +259,14 @@ def eventually[T](check: Callable[[], T | None], timeout: float = 20.0) -> T:
     return result
 
 
-def slow_scopes(directory: Path) -> Scopes:
-    """Scopes whose `systemd-run` is a stand-in, in `directory`, that starts what it runs only
-    after 0.3 s: as slow as systemd can be, which the observation after creating a Terminal comes
-    before. Never the systemd of the user."""
+def slow_user_manager(directory: Path) -> UserManager:
+    """A user manager whose `systemd-run` is a stand-in, in `directory`, that starts what it runs
+    only after 0.3 s: as slow as systemd can be, which the observation after creating a Terminal
+    comes before. Never the systemd of the user."""
     wrapper = directory / "slow-systemd-run"
     script = 'while [ "$1" != -- ]; do shift; done; shift; sleep 0.3; exec "$@"'
     shell_script(wrapper, script)
-    return Scopes(str(wrapper), dict(os.environ))
+    return UserManager(str(wrapper), dict(os.environ))
 
 
 #: A client of tmux that never answers, e.g. as its server is stopped, writing its process ID to
@@ -468,17 +468,17 @@ def keeper_like(
     *,
     binary: str | None = None,
     history: int | None = None,
-    detect_scopes: Callable[[], Scopes | None] = lambda: None,
+    detect_user_manager: Callable[[], UserManager | None] = lambda: None,
     timeout: float | None = None,
 ) -> TmuxKeeper:
     """Another Keeper on the socket and config file of `keeper`, without systemd unless
-    `detect_scopes` finds it; the rest as `keeper`, but for what is given."""
+    `detect_user_manager` finds it; the rest as `keeper`, but for what is given."""
     return TmuxKeeper(
         binary=binary or keeper.binary,
         socket=keeper.socket,
         config_file=keeper.config_file,
         history=keeper.history if history is None else history,
-        detect_scopes=detect_scopes,
+        detect_user_manager=detect_user_manager,
         timeout=keeper.timeout if timeout is None else timeout,
     )
 

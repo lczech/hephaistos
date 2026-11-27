@@ -9,8 +9,8 @@ from pathlib import Path
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import (
     EXECUTABLE_VARIABLE,
-    PROFILE_VARIABLE,
     TOKEN_VARIABLE,
+    USER_DATA_VARIABLE,
     Paths,
     private_directory,
     shell_path,
@@ -72,7 +72,7 @@ def environment(env: Mapping[str, str], paths: Paths, executable: Path) -> dict[
     kept = {name: value for name, value in env.items() if name != AS_NODE_VARIABLE}
     return kept | {
         EXECUTABLE_VARIABLE: str(executable),
-        PROFILE_VARIABLE: str(private_directory(paths.desktop_profile)),
+        USER_DATA_VARIABLE: str(private_directory(paths.desktop_user_data)),
         TOKEN_VARIABLE: str(paths.token),
     }
 

@@ -279,7 +279,7 @@ def ending_terminals(
     def kill_leftovers() -> None:
         with contextlib.ExitStack() as each:
             for terminal_id in sorted(created):
-                for scoped in (False, True) if keeper.scopes else (False,):
+                for scoped in (False, True) if keeper.user_manager else (False,):
                     each.callback(kill_quietly, terminal_id, scoped=scoped)
 
     def kill_quietly(terminal_id: uuid.UUID, *, scoped: bool) -> None:
@@ -345,7 +345,7 @@ def systemd_keeper(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> Iterator[Tm
         pytest.skip("needs the systemd user manager")
     manager = dataclasses.replace(manager, environment=guards.Tested(manager.environment))
     found = TmuxKeeper.from_settings(paths)
-    monkeypatch.setattr(found, "scopes", manager)
+    monkeypatch.setattr(found, "user_manager", manager)
 
     # A Terminal ended while systemd starts its scope can leave the scope behind, empty, until
     # logout: so the server ends once each has its scope, and empty scopes are stopped.

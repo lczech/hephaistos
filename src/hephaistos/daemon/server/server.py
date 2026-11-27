@@ -32,7 +32,8 @@ from hephaistos.daemon.status import ServerStatus
 
 HOST = "127.0.0.1"  # never other interfaces: SSH or Tailscale reach it from elsewhere
 REPORT_INTERVAL = 2.0  # seconds between writing the counts to the status file, if changed
-SHUTDOWN_TIME = 3  # seconds that requests may take to finish once stopping; then cut off
+#: Seconds that requests may take to finish once stopping; then cut off.
+GRACEFUL_SHUTDOWN_TIMEOUT = 3
 #: Seconds between the pings of WebSocket, which uvicorn sends to each client and browsers answer
 #: by themselves, and how long a client has to answer one before it is closed: so a View that
 #: stalls without closing, e.g. half open after a suspend, ends its stream within both, and its
@@ -77,7 +78,7 @@ def uvicorn_config(app: FastAPI) -> uvicorn.Config:
         access_log=False,
         lifespan="off",
         server_header=False,
-        timeout_graceful_shutdown=SHUTDOWN_TIME,
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_TIMEOUT,
     )
 
 

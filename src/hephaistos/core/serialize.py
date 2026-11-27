@@ -95,7 +95,7 @@ class HephaistosPathsJson(TypedDict):
     config: PathJson  # `config.toml`, and `config.<hostname>.toml` for single Machines
     data: PathJson  # the database and the token of the Server
     logs: PathJson  # the state directory: the logs, which alone its size counts, and more
-    desktop: PathJson  # the Chromium profile of the Desktop, mostly its caches
+    desktop: PathJson  # the user data directory of the Desktop, mostly its caches
 
 
 class SetupJson(TypedDict):
@@ -375,9 +375,10 @@ def _logs_size(directory: Path) -> int:
 
 
 def hephaistos_paths_json(paths: Paths, *, sized: bool = False) -> HephaistosPathsJson:
-    """Where hephaistos keeps its files; `sized` measures data, logs and the Desktop profile.
+    """Where hephaistos keeps its files; `sized` measures data, logs and the Desktop user data.
 
-    Measuring walks the Desktop profile, thousands of files, so only `status` does it.
+    Measuring walks the user data directory of the Desktop, thousands of files, so only `status`
+    does it.
     """
     code, checkout = code_directory()
     return HephaistosPathsJson(
@@ -385,7 +386,7 @@ def hephaistos_paths_json(paths: Paths, *, sized: bool = False) -> HephaistosPat
         config=_path_json(paths.config_dir),
         data=_path_json(paths.data_dir, tree_size if sized else None),
         logs=_path_json(paths.state_dir, _logs_size if sized else None),
-        desktop=_path_json(paths.desktop_profile, tree_size if sized else None),
+        desktop=_path_json(paths.desktop_user_data, tree_size if sized else None),
     )
 
 
@@ -1059,7 +1060,7 @@ class GraphHeadJson(TypedDict):
     """Where a Checkout of the Clone is: its main working tree or a Worktree."""
 
     path: str
-    commit: str | None  # None before the first commit
+    commit: str | None  # None on an unborn branch
     branch: str | None  # None when detached
     main: bool  # the main working tree
     clone: str | None  # the Clone it is, or whose Worktree it is; None if not registered

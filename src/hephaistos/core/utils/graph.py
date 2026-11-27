@@ -24,7 +24,7 @@ class Head:
     """Where a Checkout of a Clone is: its main working tree or a Worktree, as git lists them."""
 
     path: Path
-    commit: str | None  # None before the first commit
+    commit: str | None  # None on an unborn branch
     branch: str | None  # None when detached
     main: bool  # the main working tree, not a linked Worktree
 

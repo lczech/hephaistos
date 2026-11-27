@@ -25,7 +25,7 @@ from hephaistos.core.utils import processes, scopes
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import Timestamp, new_id
 from hephaistos.core.utils.paths import Paths
-from hephaistos.core.utils.scopes import Scopes
+from hephaistos.core.utils.scopes import UserManager
 from support import (
     Reaped,
     Spawn,
@@ -37,7 +37,7 @@ from support import (
     process_state,
     prompted,
     signal_own,
-    slow_scopes,
+    slow_user_manager,
     stored,
     tmux,
 )
@@ -203,8 +203,8 @@ def settled(keeper: TmuxKeeper, monkeypatch: pytest.MonkeyPatch) -> TmuxKeeper:
 
 @pytest.fixture
 def slow(keeper: TmuxKeeper, tmp_path: Path) -> TmuxKeeper:
-    """A Keeper on the same socket, with slow scopes; see `slow_scopes`."""
-    return keeper_like(keeper, detect_scopes=lambda: slow_scopes(tmp_path))
+    """A Keeper on the same socket, with slow scopes; see `slow_user_manager`."""
+    return keeper_like(keeper, detect_user_manager=lambda: slow_user_manager(tmp_path))
 
 
 @pytest.mark.parametrize(
@@ -383,11 +383,11 @@ def test_one_in_a_scope_is_not_closed_while_systemd_is_late(
     assert observed_running(set_up, systemd_keeper, "api", "sleep").scoped
     monkeypatch.setattr(scopes, "TIMEOUT", 0.3)
 
-    def late() -> Scopes:
+    def late() -> UserManager:
         raise scopes.UnansweredError("show-environment")
 
     with pytest.raises(actions.ScopeUnreachableError) as refused:
-        actions.close(set_up, "api", keeper=keeper_like(systemd_keeper, detect_scopes=late))
+        actions.close(set_up, "api", keeper=keeper_like(systemd_keeper, detect_user_manager=late))
     assert str(refused.value) == (
         "terminal api runs in a systemd scope, and the systemd user manager did not answer within"
         " 0.3 s; try again"
@@ -1144,7 +1144,7 @@ def test_closing_one_whose_program_ignores_sighup(
     keeper: TmuxKeeper = request.getfixturevalue("systemd_keeper" if scoped else "keeper")
     kill_after(1.0)
     found = stubborn(set_up, keeper, proj, reaped)
-    assert (keeper.scopes is not None) is scoped
+    assert (keeper.user_manager is not None) is scoped
     closed = actions.close(set_up, "stub", keeper=keeper)
     assert closed.was.status is TerminalStatus.OPEN
     assert closed.closing is not None
@@ -1596,7 +1596,7 @@ keeper = TmuxKeeper(
     socket="unused",
     config_file=Path("/nonexistent"),
     history=0,
-    detect_scopes=scopes.detect if scoped else lambda: None,
+    detect_user_manager=scopes.detect if scoped else lambda: None,
 )
 leftovers = keeper.leftovers(uuid.UUID(os.environ["HEPHAISTOS_TERMINAL"]), scoped=scoped)
 Path(sys.argv[1] + ".new").write_text(" ".join(leftovers) or "-")
@@ -1652,8 +1652,8 @@ def test_one_started_in_another_scope_from_inside_is_left_of_none(
     assert closed.closing is None
     assert stored(set_up) == {}
     assert alive(pid)
-    assert keeper.scopes is not None
-    manager = keeper.scopes
+    assert keeper.user_manager is not None
+    manager = keeper.user_manager
     unit = f"{terminal_unit(keeper.socket, observed.id)}.scope"
     assert eventually(lambda: manager.cgroup(unit) is None)  # collected
     assert keeper.leftovers(observed.id, scoped=True) == []
@@ -1733,7 +1733,7 @@ def test_a_scope_systemd_does_not_answer_about_keeps_its_terminal(
         raise scopes.UnansweredError(unit)
 
     with monkeypatch.context() as fault:
-        fault.setattr(scopes.Scopes, "cgroup", unanswered)
+        fault.setattr(scopes.UserManager, "cgroup", unanswered)
         before = stored(set_up)["stub"]
         assert before.status is TerminalStatus.CLOSING
         result = actions.observer.observe(set_up, keeper)

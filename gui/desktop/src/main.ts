@@ -36,11 +36,11 @@ function given(name: string): string {
 }
 
 const executable = given("HEPHAISTOS_EXECUTABLE");
-const profile = given("HEPHAISTOS_DESKTOP_PROFILE");
+const userData = given("HEPHAISTOS_DESKTOP_USER_DATA_DIR");
 const tokenFile = given("HEPHAISTOS_TOKEN_FILE");
 // Optional, e.g. a worktree's name from `scripts/worktree_gui.sh`: tells its window apart.
 const label = process.env.HEPHAISTOS_DESKTOP_LABEL;
-const boundsFile = join(profile, "window.json");
+const boundsFile = join(userData, "window.json");
 
 function read(path: string): string | null {
   try {
@@ -117,7 +117,7 @@ function openWindow(): BrowserWindow {
   return opened;
 }
 
-app.setPath("userData", profile); // before anything stores there, the single-instance lock first
+app.setPath("userData", userData); // before anything stores there, the single-instance lock first
 Menu.setApplicationMenu(null);
 if (!app.requestSingleInstanceLock()) {
   app.quit(); // the running Desktop comes to the front instead

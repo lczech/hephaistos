@@ -48,7 +48,7 @@ from hephaistos.core.terminals.tmux import (
 )
 from hephaistos.core.utils import processes
 from hephaistos.core.utils import scopes as scopes_module
-from hephaistos.core.utils.scopes import Scopes
+from hephaistos.core.utils.scopes import UserManager
 from support import (
     Reaped,
     eventually,
@@ -157,13 +157,13 @@ def test_only_empty_scopes_of_its_own_socket_are_stopped(
 ) -> None:
     asked: list[str] = []
 
-    class Recording(Scopes):
+    class Recording(UserManager):
         @override
         def stop_empty(self, pattern: str) -> list[str]:
             asked.append(pattern)
             return []
 
-    monkeypatch.setattr(keeper, "scopes", Recording("systemd-run", {}))
+    monkeypatch.setattr(keeper, "user_manager", Recording("systemd-run", {}))
     # As `create` and `kill` call it.
     keeper._stop_empty_scopes()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     assert asked == [terminal_scopes(keeper.socket)]
@@ -1166,8 +1166,8 @@ def test_a_terminal_has_the_session_bus_of_its_creator(
 def test_a_terminal_has_the_session_bus_of_the_manager_where_its_creator_has_none(
     systemd_keeper: TmuxKeeper, tmp_path: Path
 ) -> None:
-    assert systemd_keeper.scopes is not None
-    expected = systemd_keeper.scopes.environment.get(BUS_VARIABLE, "unset")
+    assert systemd_keeper.user_manager is not None
+    expected = systemd_keeper.user_manager.environment.get(BUS_VARIABLE, "unset")
     script = f'printf "%s\\n" "${{{BUS_VARIABLE}-unset}}" > out; exec sleep 60'
     new(systemd_keeper, "api", tmp_path, "sh", "-c", script)
     assert written(tmp_path / "out") == f"{expected}\n"
@@ -1176,7 +1176,9 @@ def test_a_terminal_has_the_session_bus_of_the_manager_where_its_creator_has_non
 def test_a_terminal_has_no_session_bus_where_none_is_known(
     keeper: TmuxKeeper, tmp_path: Path
 ) -> None:
-    assert keeper.scopes is None  # and the server has the bus of the tests, which leads nowhere
+    assert (
+        keeper.user_manager is None
+    )  # and the server has the bus of the tests, which leads nowhere
     script = f'printf "%s\\n" "${{{BUS_VARIABLE}-unset}}" > out; exec sleep 60'
     new(keeper, "api", tmp_path, "sh", "-c", script)
     assert written(tmp_path / "out") == "unset\n"
@@ -1213,9 +1215,9 @@ def test_what_is_left_in_a_scope_systemd_cannot_be_asked_about(tmp_path: Path) -
     Only one that never ran in a scope is found by that variable. The error states the fact, and
     whether it lasts: no user manager reached lasts; one that did not answer in time, or failed
     once it answered, may pass."""
-    failing = Scopes("systemd-run", {}, systemctl="false")
+    failing = UserManager("systemd-run", {}, systemctl="false")
 
-    def unanswered() -> Scopes:
+    def unanswered() -> UserManager:
         raise scopes_module.UnansweredError("show-environment")
 
     terminal = uuid.uuid4()
@@ -1230,7 +1232,7 @@ def test_what_is_left_in_a_scope_systemd_cannot_be_asked_about(tmp_path: Path) -
             socket="unused",
             config_file=tmp_path / "unused",
             history=0,
-            detect_scopes=detect,
+            detect_user_manager=detect,
         )
         message = f"cannot tell what is left of terminal {terminal}, as {why}"
         for asked in (keeper.leftovers, keeper.kill_leftovers):

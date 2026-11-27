@@ -20,16 +20,17 @@ HOME_VARIABLE = "HEPHAISTOS_HOME"  # puts all our files under one directory
 PATH_VARIABLES = (HOME_VARIABLE, "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME")
 TOKEN_NAME = "server.token"  # noqa: S105 - the file's name, not a token
 DAEMON_STATUS_NAME = "daemon.json"  # how the Daemon is doing, written by it (`daemon/status.py`)
-DESKTOP_PROFILE_NAME = "desktop"  # the Chromium profile of the Desktop: storage, Layout, caches
+#: The user data directory of the Desktop (`userData` of Electron): storage, Layout, caches.
+DESKTOP_USER_DATA_NAME = "desktop"
 DESKTOP_LOG_NAME = "desktop.log"  # the output of Electron, for when it fails
 # What the main process of the Desktop is told (`desktop/launch.py`, `gui/desktop/src/main.ts`).
 EXECUTABLE_VARIABLE = "HEPHAISTOS_EXECUTABLE"  # the hephaistos instance to ask for links and starts
-PROFILE_VARIABLE = "HEPHAISTOS_DESKTOP_PROFILE"  # its Chromium profile: storage, the saved Layout
+USER_DATA_VARIABLE = "HEPHAISTOS_DESKTOP_USER_DATA_DIR"  # its user data directory: see above
 TOKEN_VARIABLE = "HEPHAISTOS_TOKEN_FILE"  # noqa: S105 - a name; watched, to follow a renewed token
 # Optional, a label that tells its window apart, e.g. the name of a worktree, which
 # `scripts/worktree_gui.sh` gives `desktop open`, which passes it on.
 LABEL_VARIABLE = "HEPHAISTOS_DESKTOP_LABEL"
-DESKTOP_VARIABLES = (EXECUTABLE_VARIABLE, PROFILE_VARIABLE, TOKEN_VARIABLE, LABEL_VARIABLE)
+DESKTOP_VARIABLES = (EXECUTABLE_VARIABLE, USER_DATA_VARIABLE, TOKEN_VARIABLE, LABEL_VARIABLE)
 PRIVATE_MODE = 0o700  # our data and state directories: only their user may enter them
 SOURCE = Path(__file__).parents[4]  # the checkout, when running from one: `src/hephaistos/…`
 PACKAGE = Path(__file__).parents[2]  # the package `hephaistos`, wherever it is installed
@@ -229,9 +230,9 @@ class Paths:
         return self.state_dir / DAEMON_STATUS_NAME
 
     @property
-    def desktop_profile(self) -> Path:
-        """The Chromium profile of the Desktop, mostly its caches."""
-        return self.state_dir / DESKTOP_PROFILE_NAME
+    def desktop_user_data(self) -> Path:
+        """The user data directory of the Desktop, mostly its caches."""
+        return self.state_dir / DESKTOP_USER_DATA_NAME
 
     @property
     def desktop_log(self) -> Path:

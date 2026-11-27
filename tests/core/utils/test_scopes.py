@@ -9,7 +9,7 @@ import pytest
 from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils import scopes
 from hephaistos.core.utils.ids import new_id
-from hephaistos.core.utils.scopes import Scopes
+from hephaistos.core.utils.scopes import UserManager
 from support import Spawn, eventually, executable, shell_script
 
 
@@ -32,14 +32,14 @@ no equals sign
 
 
 def test_command_runs_in_a_scope() -> None:
-    found = Scopes("/usr/bin/systemd-run", {})
+    found = UserManager("/usr/bin/systemd-run", {})
     assert found.command(["sh", "-l"], unit="u", description="d") == [
         "/usr/bin/systemd-run",
         *("--user", "--scope", "--quiet", "--collect", "--unit=u", "--description=d"),
         *("--", "sh", "-l"),
     ]
     assert "--unit=u" not in found.command(["sh"], unit=None, description="d")
-    literal = Scopes("/usr/bin/systemd-run", {}, literal=True)
+    literal = UserManager("/usr/bin/systemd-run", {}, literal=True)
     assert "--expand-environment=no" in literal.command(["sh"], unit=None, description="d")
 
 
@@ -118,7 +118,7 @@ def test_the_managers_environment(
         (fake / name).chmod(0o755)
     monkeypatch.setenv("PATH", f"{fake}{os.pathsep}{os.environ['PATH']}")
     found = scopes.detect()
-    assert found == Scopes(
+    assert found == UserManager(
         str(fake / "systemd-run"), {"A": "1", "B": "x y"}, str(fake / "systemctl"), literal=literal
     )
 
@@ -170,7 +170,7 @@ def test_stop_empty_stops_only_empty_active_scopes(
         "ours-uncounted-busy.scope active - 1",
         "ours-nothing.scope active -",  # neither: never taken for empty
     )
-    found = Scopes("systemd-run", {}, str(systemctl))
+    found = UserManager("systemd-run", {}, str(systemctl))
     assert found.stop_empty("ours-*.scope") == ["ours-a.scope", "ours-uncounted.scope"]
     assert Path(f"{systemctl}.log").read_text().splitlines() == [
         "show --property=Id,ActiveState,TasksCurrent,ControlGroup -- ours-*.scope",
@@ -182,19 +182,19 @@ def test_stop_empty_asks_no_more_where_none_is_empty(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     systemctl = fake_manager(tmp_path, monkeypatch, "ours-b.scope active 1")
-    assert Scopes("systemd-run", {}, str(systemctl)).stop_empty("ours-*.scope") == []
+    assert UserManager("systemd-run", {}, str(systemctl)).stop_empty("ours-*.scope") == []
     assert len(Path(f"{systemctl}.log").read_text().splitlines()) == 1  # the show alone
 
 
 def test_stop_empty_where_none_matches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """systemctl prints nothing then, and succeeds."""
     systemctl = fake_manager(tmp_path, monkeypatch)
-    assert Scopes("systemd-run", {}, str(systemctl)).stop_empty("ours-*.scope") == []
+    assert UserManager("systemd-run", {}, str(systemctl)).stop_empty("ours-*.scope") == []
 
 
 def test_stop_empty_where_systemctl_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_manager(tmp_path, monkeypatch, "ours-a.scope active 0")
-    assert Scopes("systemd-run", {}, "/nonexistent/systemctl").stop_empty("ours-*.scope") == []
+    assert UserManager("systemd-run", {}, "/nonexistent/systemctl").stop_empty("ours-*.scope") == []
 
 
 @pytest.mark.tmux  # its fixture ends a tmux server
@@ -202,7 +202,7 @@ def test_stop_empty_spares_a_scope_in_use_with_systemd(
     systemd_keeper: TmuxKeeper, spawned: Spawn
 ) -> None:
     """As the real user manager shows it: its process counted, and the scope left running."""
-    found = systemd_keeper.scopes
+    found = systemd_keeper.user_manager
     assert found is not None
     unit = f"hephaistos-test-{new_id()}"
     command = found.command(["sleep", "600"], unit=unit, description="a test of stop_empty")
@@ -246,7 +246,7 @@ def test_the_cgroup_and_processes_of_a_unit(
     (unit / "inner" / "cgroup.procs").write_text("11\n10\n")
     systemctl = tmp_path / "systemctl"
     executable(systemctl, UNITS_SYSTEMCTL)
-    found = Scopes("systemd-run", {}, str(systemctl))
+    found = UserManager("systemd-run", {}, str(systemctl))
     assert found.cgroup("ours.scope") == unit
     assert scopes.processes(unit) == [10, 11, 12]
     assert found.cgroup("gone.scope") is None

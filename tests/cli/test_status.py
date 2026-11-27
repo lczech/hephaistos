@@ -101,15 +101,15 @@ def test_status_shows_the_paths_with_sizes(paths: Paths) -> None:
     assert found["data"]["path"] == str(paths.data_dir)
     assert found["data"]["size"] >= paths.database.stat().st_size
     assert found["logs"]["size"] == logged  # the logs only, not the status file and the like
-    assert found["desktop"] == {"path": str(paths.desktop_profile), "exists": False, "size": None}
+    assert found["desktop"] == {"path": str(paths.desktop_user_data), "exists": False, "size": None}
 
-    (paths.desktop_profile / "Cache").mkdir(parents=True)
-    (paths.desktop_profile / "Cache" / "data_0").write_bytes(b"x" * 2000)
+    (paths.desktop_user_data / "Cache").mkdir(parents=True)
+    (paths.desktop_user_data / "Cache" / "data_0").write_bytes(b"x" * 2000)
     lines = runner.invoke(app, ["status"]).output.splitlines()
     heading = lines.index("Paths:")
     assert lines.index("About:") < heading < lines.index("Running:")
     assert lines[heading + 4] == f"  Logs    {short_path(paths.state_dir)} ({logged} B of logs)"
-    assert lines[heading + 5] == f"  App     {short_path(paths.desktop_profile)} (2.0 kB)"
+    assert lines[heading + 5] == f"  App     {short_path(paths.desktop_user_data)} (2.0 kB)"
     assert lines[heading + 6] == "Running:"
 
 

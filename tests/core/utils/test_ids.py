@@ -1,9 +1,9 @@
 import pytest
 
 from hephaistos.core.utils.ids import (
-    MAX_DRIFT_MS,
+    MAX_OFFSET_MS,
     Clock,
-    ClockDriftError,
+    ClockOffsetError,
     Timestamp,
     new_id,
     short_id,
@@ -108,8 +108,8 @@ def test_receive_older_value_changes_nothing() -> None:
 
 def test_receive_rejects_value_far_in_the_future() -> None:
     clock = Clock(wall=FakeWall(1000))
-    with pytest.raises(ClockDriftError):
-        clock.receive(Timestamp.of(1000 + MAX_DRIFT_MS + 1))
+    with pytest.raises(ClockOffsetError):
+        clock.receive(Timestamp.of(1000 + MAX_OFFSET_MS + 1))
     assert clock.last == 0
 
 

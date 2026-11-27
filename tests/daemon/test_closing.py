@@ -18,7 +18,7 @@ from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.paths import Paths
-from hephaistos.core.utils.scopes import Scopes
+from hephaistos.core.utils.scopes import UserManager
 from hephaistos.daemon import closing
 from hephaistos.daemon.closing import Closing
 from support import eventually, executable
@@ -188,11 +188,11 @@ def test_a_keeper_whose_systemd_did_not_answer_is_made_anew(
     closing_in_a_scope(paths)
     systemctl = tmp_path / "systemctl"  # shows no cgroup: the scope is gone
     executable(systemctl, "#!/bin/sh\nexit 0\n")
-    answers: list[Scopes | None] = [None, Scopes("systemd-run", {}, str(systemctl))]
+    answers: list[UserManager | None] = [None, UserManager("systemd-run", {}, str(systemctl))]
     asked = 0
 
     def made(paths: Paths) -> TmuxKeeper:
-        def detect() -> Scopes | None:
+        def detect() -> UserManager | None:
             nonlocal asked
             asked += 1
             return answers[min(asked, len(answers)) - 1]
@@ -202,7 +202,7 @@ def test_a_keeper_whose_systemd_did_not_answer_is_made_anew(
             socket="unused",
             config_file=tmp_path / "unused",
             history=0,
-            detect_scopes=detect,
+            detect_user_manager=detect,
             daemon_status=paths.daemon_status,
         )
 

@@ -38,7 +38,7 @@ from support import (
     kill_nothing,
     kill_server,
     shell_script,
-    slow_scopes,
+    slow_user_manager,
 )
 
 pytestmark = pytest.mark.tmux
@@ -719,7 +719,7 @@ def test_a_command_still_starting(
     keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Said as found: created, with what it was given; it ends a moment later, staying."""
-    monkeypatch.setattr(TmuxKeeper, "scopes", slow_scopes(tmp_path))
+    monkeypatch.setattr(TmuxKeeper, "user_manager", slow_user_manager(tmp_path))
     lines = ok("create", "-n", "typo", "-d", str(tmp_path), "--", "no-such-program-hephaistos")
     assert lines == [
         f"Created terminal typo in {tmp_path}, with command: no-such-program-hephaistos",

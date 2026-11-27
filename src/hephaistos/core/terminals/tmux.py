@@ -47,7 +47,7 @@ from hephaistos.core.utils import logs, processes
 from hephaistos.core.utils import scopes as scopes_module
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import HOME_VARIABLE, Paths, stat_or_none, write_atomically
-from hephaistos.core.utils.scopes import Scopes
+from hephaistos.core.utils.scopes import UserManager
 
 log = logging.getLogger(__name__)
 
@@ -522,7 +522,7 @@ class TmuxKeeper:
         socket: str,
         config_file: Path,
         history: int,
-        detect_scopes: Callable[[], Scopes | None] = scopes_module.detect,
+        detect_user_manager: Callable[[], UserManager | None] = scopes_module.detect,
         timeout: float = TIMEOUT,
         daemon_status: Path | None = None,
     ) -> None:
@@ -536,8 +536,8 @@ class TmuxKeeper:
         self.history = history
         self.config = config_text(history)  # until `check` knows the version of tmux
         self.timeout = timeout
-        self._detect_scopes = detect_scopes
-        self._scopes_unanswered = False  # the user manager did not answer `scopes` in time
+        self._detect_user_manager = detect_user_manager
+        self._user_manager_unanswered = False  # the user manager did not answer in time
         self.daemon_status = daemon_status
         self._checked = False
         self.version: tuple[int, int] | None = None  # once `check` found it
@@ -555,16 +555,16 @@ class TmuxKeeper:
         )
 
     @cached_property
-    def scopes(self) -> Scopes | None:
+    def user_manager(self) -> UserManager | None:
         """The systemd user manager, asked once, when first needed; None where it does not answer.
 
-        Also where it did not answer in time, which may pass: then `_scopes_unanswered`, and a new
-        Keeper asks again.
+        Also where it did not answer in time, which may pass: then `_user_manager_unanswered`, and
+        a new Keeper asks again.
         """
         try:
-            return self._detect_scopes()
+            return self._detect_user_manager()
         except scopes_module.UnansweredError:
-            self._scopes_unanswered = True
+            self._user_manager_unanswered = True
             return None
 
     # Running tmux.
@@ -579,12 +579,14 @@ class TmuxKeeper:
     ) -> subprocess.CompletedProcess[str]:
         """Runs a tmux command on our socket; `scoped`, in a scope, with the systemd environment."""
         command = [self.binary, *self._options(), *args]
-        if scoped and self.scopes:
-            command = self.scopes.command(command, unit=None, description="hephaistos tmux server")
+        if scoped and self.user_manager:
+            command = self.user_manager.command(
+                command, unit=None, description="hephaistos tmux server"
+            )
             # The directory of the socket is that of the caller, whatever the environment of the
             # manager says.
             keep = {name: os.environ[name] for name in ("TMUX_TMPDIR",) if name in os.environ}
-            env = {**self.scopes.environment, **keep, BUS_VARIABLE: NO_BUS}
+            env = {**self.user_manager.environment, **keep, BUS_VARIABLE: NO_BUS}
         if scoped:
             # The server is of no Terminal, though started in one: else it, and the job that
             # reaps, would count as left running in that Terminal once closed (`leftovers`).
@@ -866,10 +868,10 @@ class TmuxKeeper:
         # The server may have none, see `NO_BUS`: the bus of the creator, else that of the manager.
         if (
             BUS_VARIABLE not in variables
-            and self.scopes
-            and BUS_VARIABLE in self.scopes.environment
+            and self.user_manager
+            and BUS_VARIABLE in self.user_manager.environment
         ):
-            variables[BUS_VARIABLE] = self.scopes.environment[BUS_VARIABLE]
+            variables[BUS_VARIABLE] = self.user_manager.environment[BUS_VARIABLE]
         pairs = [arg for item, value in variables.items() for arg in ("-e", f"{item}={value}")]
         program = list(command) if command else [login_shell(environment), "-l"]
         started = Path(program[0]).name
@@ -877,8 +879,8 @@ class TmuxKeeper:
         # `tmux` typed in the Terminal reaches the tmux of the user, as from any terminal emulator.
         hidden = [*HIDDEN, *([] if BUS_VARIABLE in variables else [BUS_VARIABLE])]
         program = ["env", *(arg for name in hidden for arg in ("-u", name)), *program]
-        if self.scopes:
-            program = self.scopes.command(
+        if self.user_manager:
+            program = self.user_manager.command(
                 program,
                 unit=terminal_unit(self.socket, terminal_id),
                 description=f"hephaistos terminal {name}",
@@ -1052,23 +1054,23 @@ class TmuxKeeper:
             return None
         unit = f"{terminal_unit(self.socket, terminal_id)}.scope"
         try:
-            cgroup = self._scopes_of(terminal_id).cgroup(unit)
+            cgroup = self._user_manager_of(terminal_id).cgroup(unit)
         except scopes_module.UnansweredError:
-            # It answered `scopes`, so this may pass.
+            # It answered `user_manager`, so this may pass.
             unknown = LeftoversUnknownError(str(terminal_id), "systemctl failed", lasting=False)
             raise unknown from None
         return unit, [] if cgroup is None else scopes_module.processes(cgroup)
 
-    def _scopes_of(self, terminal_id: uuid.UUID) -> Scopes:
+    def _user_manager_of(self, terminal_id: uuid.UUID) -> UserManager:
         """The user manager, to ask about the scope of a Terminal; see `Keeper.check_leftovers`.
 
         Raises LeftoversUnknownError where it does not answer: lasting where `systemctl --user`
         fails, as it cannot connect to a user manager; passing where it did not answer within
-        the timeout of `scopes`, e.g. under load.
+        the timeout of `user_manager`, e.g. under load.
         """
-        if self.scopes:
-            return self.scopes
-        if self._scopes_unanswered:
+        if self.user_manager:
+            return self.user_manager
+        if self._user_manager_unanswered:
             why = f"the systemd user manager did not answer within {scopes_module.TIMEOUT:g} s"
             raise LeftoversUnknownError(str(terminal_id), why, lasting=False)
         why = "the systemd user manager does not answer here"
@@ -1080,7 +1082,7 @@ class TmuxKeeper:
         See `Keeper.check_leftovers`.
         """
         if scoped:
-            self._scopes_of(terminal_id)
+            self._user_manager_of(terminal_id)
 
     def leftovers(self, terminal_id: uuid.UUID, *, scoped: bool) -> list[str]:
         """What still runs of a Terminal whose session is gone; see `Keeper.leftovers`.
@@ -1142,8 +1144,8 @@ class TmuxKeeper:
         HEPHAISTOS_HOME (`terminal_scopes`). Called where a Terminal starts or ends, rare enough
         for the call to systemctl it takes.
         """
-        if self.scopes:
-            self.scopes.stop_empty(terminal_scopes(self.socket))
+        if self.user_manager:
+            self.user_manager.stop_empty(terminal_scopes(self.socket))
 
     def _kill_hard(self, session: Session) -> None:
         """SIGKILL for the processes of a session: in its scope, and in the session of its pane.
@@ -1154,9 +1156,9 @@ class TmuxKeeper:
         """
         if session.pid is None:
             return
-        unit = scope_of(session.pid) if self.scopes else None
-        if unit is not None and self.scopes and unit != scope_of(self._server_pid()):
-            self.scopes.kill(unit)
+        unit = scope_of(session.pid) if self.user_manager else None
+        if unit is not None and self.user_manager and unit != scope_of(self._server_pid()):
+            self.user_manager.kill(unit)
         # The process of the pane leads its session (tmux calls setsid), whose members its
         # children are.
         pkill = shutil.which("pkill") or "pkill"

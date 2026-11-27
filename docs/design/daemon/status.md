@@ -42,11 +42,11 @@ It leaves out what identifies the user: paths, the name of the Machine, settings
 
 ## Paths
 
-Where hephaistos keeps its files ([setup](../core/setup.md#files)), as the process that answers sees them: the code, the config, data and log directories, and the Desktop profile.
+Where hephaistos keeps its files ([setup](../core/setup.md#files)), as the process that answers sees them: the code, the config, data and log directories, and the user data directory of the Desktop.
 Each says whether it exists.
 The code is the checkout hephaistos runs from, or else its installed package.
-Data, logs and the Desktop profile come with their sizes; that of the logs counts the log files alone, not the files of the Daemon beside them.
-Measuring walks the Desktop profile, thousands of files, in tens of ms; so only `/api/status` measures, and `/api/machines` gives the same paths without sizes.
+Data, logs and the user data directory of the Desktop come with their sizes; that of the logs counts the log files alone, not the files of the Daemon beside them.
+Measuring walks the user data directory of the Desktop, thousands of files, in tens of ms; so only `/api/status` measures, and `/api/machines` gives the same paths without sizes.
 The Daemon records its own as it starts, in `daemon.json`, and `/api/daemon` gives them, as it does its checks.
 Paths are not in About: they name the user.
 

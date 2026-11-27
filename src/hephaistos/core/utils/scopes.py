@@ -42,7 +42,7 @@ class UnansweredError(Exception):
 
 
 @dataclass(frozen=True)
-class Scopes:
+class UserManager:
     """The systemd user manager, reachable: its environment, and a way into scopes of it."""
 
     systemd_run: str  # its path
@@ -191,7 +191,7 @@ def parse_environment(text: str) -> dict[str, str]:
     return variables
 
 
-def detect() -> Scopes | None:
+def detect() -> UserManager | None:
     """The systemd user manager, if it answers here and systemd-run exists; else None.
 
     None where systemctl fails, e.g. on clusters, in containers or in an SSH session without a
@@ -224,7 +224,7 @@ def detect() -> Scopes | None:
         return None
     _answered()
     environment = parse_environment(result.stdout)
-    return Scopes(
+    return UserManager(
         systemd_run, environment, systemctl, literal=_version(systemd_run) >= LITERAL_SINCE
     )
 

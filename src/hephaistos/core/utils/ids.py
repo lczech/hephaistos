@@ -17,8 +17,9 @@ from hephaistos.core.utils.times import ms_datetime
 COUNTER_BITS = 16
 _COUNTER_MASK = (1 << COUNTER_BITS) - 1
 
-#: Received Timestamps further ahead of our wall clock than this are rejected.
-MAX_DRIFT_MS = 10 * 60 * 1000
+#: Received Timestamps further ahead of our wall clock than this are rejected: the clock offset
+#: allowed between Machines, as CockroachDB names its `--max-offset`.
+MAX_OFFSET_MS = 10 * 60 * 1000
 
 
 def wall_ms() -> int:
@@ -93,7 +94,7 @@ class Timestamp(int):
 ZERO = Timestamp(0)
 
 
-class ClockDriftError(Exception):
+class ClockOffsetError(Exception):
     """A received Timestamp is too far ahead of our wall clock."""
 
 
@@ -123,6 +124,6 @@ class Clock:
     def receive(self, value: Timestamp) -> None:
         """Advance past a Timestamp received from a Peer, so later ticks sort after it."""
         ahead = value.ms - self._wall()
-        if ahead > MAX_DRIFT_MS:
-            raise ClockDriftError(f"received Timestamp is {ahead / 1000:.0f} s ahead")
+        if ahead > MAX_OFFSET_MS:
+            raise ClockOffsetError(f"received Timestamp is {ahead / 1000:.0f} s ahead")
         self.last = max(self.last, value)

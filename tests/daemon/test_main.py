@@ -89,7 +89,7 @@ def test_restart_delays_stop_growing_and_start_again_once_steady(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     monkeypatch.setattr(main, "FIRST_RESTART_DELAY", 0.01)
-    monkeypatch.setattr(main, "LAST_RESTART_DELAY", 0.04)
+    monkeypatch.setattr(main, "MAX_RESTART_DELAY", 0.04)
     now = [0.0]  # what the Daemon takes for time.monotonic(); the event loop keeps the real one
     monkeypatch.setattr(main, "time", types.SimpleNamespace(monotonic=lambda: now[0]))
     runs = 0

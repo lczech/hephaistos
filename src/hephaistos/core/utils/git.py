@@ -395,7 +395,7 @@ class Entry:
 class Status:
     """A working tree's state relative to HEAD and to its upstream branch."""
 
-    head: str | None  # None before the first commit
+    head: str | None  # None on an unborn branch
     branch: str | None  # None when HEAD is detached
     upstream: str | None  # e.g. `origin/main`
     ahead: int | None  # None without upstream, or if it is gone
@@ -500,7 +500,7 @@ class LinkedWorktree:
 
     name: str  # its admin directory: <common dir>/worktrees/<name>; kept when moved
     path: Path
-    head: str | None  # None before the first commit
+    head: str | None  # None on an unborn branch
     branch: str | None  # None when HEAD is detached
     lock_reason: str | None  # None unless locked; empty if locked without a reason
 
@@ -679,7 +679,7 @@ class Snapshot:
     """What git says about a repository at one moment."""
 
     bare: bool
-    head: str | None  # None before the first commit
+    head: str | None  # None on an unborn branch
     branch: str | None  # None when HEAD is detached
     root_commits: tuple[str, ...]  # sorted
     remotes: Mapping[str, str]  # name → URL without credentials

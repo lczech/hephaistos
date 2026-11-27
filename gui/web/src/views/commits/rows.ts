@@ -199,7 +199,7 @@ export interface CheckedOut {
   path: string; // where it is, telling apart Checkouts in folders of the same name
   worktree: boolean; // a Worktree, else the main working tree of the Clone
   branch: string | null; // null when detached
-  commit: string | null; // null before the first commit
+  commit: string | null; // null on an unborn branch
 }
 
 /**

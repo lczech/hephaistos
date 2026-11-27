@@ -25,13 +25,13 @@ def test_found_in_a_checkout_or_says_how_to_make_it(tmp_path: Path) -> None:
     assert launch.find(desktop_checkout(tmp_path / "ready", "true")).checkout.name == "checkout"
 
 
-def test_its_environment_names_hephaistos_its_profile_and_the_token(paths: Paths) -> None:
+def test_its_environment_names_hephaistos_its_user_data_and_the_token(paths: Paths) -> None:
     env = {"HOME": "/home/me", "ELECTRON_RUN_AS_NODE": "1"}
     made = launch.environment(env, paths, Path("/bin/hephaistos"))
     assert made == {
         "HOME": "/home/me",
         "HEPHAISTOS_EXECUTABLE": "/bin/hephaistos",
-        "HEPHAISTOS_DESKTOP_PROFILE": str(paths.state_dir / "desktop"),
+        "HEPHAISTOS_DESKTOP_USER_DATA_DIR": str(paths.state_dir / "desktop"),
         "HEPHAISTOS_TOKEN_FILE": str(paths.data_dir / "server.token"),
     }
     assert (paths.state_dir / "desktop").stat().st_mode & 0o777 == 0o700
