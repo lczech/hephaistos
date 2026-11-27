@@ -32,6 +32,13 @@ They come from reading the source: each needs a test that shows it before its fi
 8. Reading the log: one day file deleted meanwhile, or unreadable, fails `/api/log`, `hephaistos log` and the counts in `/api/status`; bad lines are already skipped one by one.
 9. One check of the Daemon raising an unexpected error (e.g. `PermissionError` reading the installed unit) drops all checks.
 
+## Data, not messages
+
+The principle is in [development.md](../development.md#principles): decide from what a program gives as data (exit codes, formats we choose, state we check), never from its messages; the user asked for a sweep of it (2026-11-27).
+A sweep of every place that reads the output of a tool, git, tmux, systemctl, ps, loginctl, hostnamectl and the others: each must read a format documented for machines (`git --porcelain=v2 -z`, the `-F` formats of tmux, `systemctl show -p`, `ps -o`), or a library or file instead (`/proc`, the D-Bus API of systemd), never text meant for people, such as stderr or the line of `--version`.
+What reads text meant for people gets a note of why no format exists, or moves to one; a test for each pins the format it relies on.
+Our own messages may take the wording of a tool, as "timed out after N s", without any code reading it.
+
 ## Related
 
 A filesystem that hangs is the same problem in time rather than in errors: one stuck mount must not hold the listings and texts of the others.
