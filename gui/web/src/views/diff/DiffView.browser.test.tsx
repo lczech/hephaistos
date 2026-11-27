@@ -4,7 +4,9 @@ import { type CSSProperties, useState } from "react";
 import { describe, expect, it } from "vitest";
 import type { Schemas } from "../../api/client";
 import { diffRows, lineCount } from "../../components/diff/height";
-import { json, renderWithQueries, serve } from "../../test/server";
+import { marked } from "../../test/drawn";
+import { config, json, renderWithQueries, serve } from "../../test/server";
+import { frames, sleep } from "../../test/view";
 import type { Params } from "../address";
 import { DiffView } from "./DiffView";
 import styles from "./DiffView.module.css";
@@ -127,8 +129,7 @@ function serveFiles(files: Record<string, File>): string[] {
       const texts = Object.fromEntries(sorted.map((path) => [path, files[path]?.new ?? null]));
       return json({ diffs, new: texts, next: null });
     },
-    "GET /api/config": () =>
-      json({ host: "laptop", settings: [], sources: [], other_hosts: [], unknown_variables: [] }),
+    "GET /api/config": () => json(config()),
   });
   return asked;
 }
@@ -176,10 +177,6 @@ function scrollerOf(element: Element): HTMLElement {
   return element.parentElement?.closest("[class*=diff]") as HTMLElement;
 }
 
-/** Two animation frames: the browser laid out and painted what changed before. */
-const twoFrames = () =>
-  new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-
 /**
  * Once each of these files near the scrolled area (`AHEAD`) was asked for and, unless folded,
  * drawn, and which are near, and how high, stayed so over two frames: then their places are
@@ -203,16 +200,11 @@ async function nearAsked(asked: string[], paths: string[]): Promise<void> {
   await waitFor(
     async () => {
       const before = near();
-      await twoFrames();
+      await frames(2);
       expect(near()).toEqual(before);
     },
     { timeout: 10_000 },
   );
-}
-
-/** The text of what a highlight of the page marks: matches found, or the current one. */
-function marked(name: "hephaistos-found" | "hephaistos-found-current"): string[] {
-  return [...(CSS.highlights.get(name) ?? [])].map((range) => (range as Range).toString());
 }
 
 /**
@@ -320,7 +312,7 @@ describe("finding in a file's diff, its lines moved", () => {
     const panel = screen.getByTestId("panel");
     await act(async () => {
       panel.style.width = "500px"; // inline
-      await twoFrames();
+      await frames(2);
     });
     await waitFor(() => expect(marked("hephaistos-found-current")).toEqual(["line 12"]));
   });
@@ -511,7 +503,7 @@ describe("finding in an untracked file's diff, scrolled away and back", () => {
     const back = found - scroller.clientHeight * 0.8;
     scroller.scrollTop = back;
     await waitFor(() => expect(screen.queryByText("u29.txt")).not.toBeNull());
-    for (let frame = 0; frame < 20; frame++) await new Promise(requestAnimationFrame);
+    await frames(20);
     expect(Math.abs(scroller.scrollTop - back)).toBeLessThan(2);
   });
 });
@@ -529,7 +521,7 @@ describe("finding in all files' diffs, counted", () => {
     await userEvent.click(screen.getByRole("textbox", { name: "Find in the diff" }));
     await userEvent.keyboard("{Shift>}{Enter}{/Shift}"); // round, to the last, far below
     await drawn("f.txt");
-    await new Promise((done) => setTimeout(done, 1000)); // as the files it passed are drawn
+    await sleep(1000); // as the files it passed are drawn
     expect(count()).toHaveTextContent("588 of 588");
   });
 });
@@ -636,7 +628,7 @@ describe("the renderer draws a diff", () => {
     const resize = (change: Partial<CSSStyleDeclaration>) =>
       act(async () => {
         Object.assign(panel.style, change);
-        await twoFrames();
+        await frames(2);
       });
     await resize({ width: "500px" });
     await waitFor(() => expect(style()).not.toBe("split"));

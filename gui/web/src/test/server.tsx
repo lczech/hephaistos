@@ -8,6 +8,7 @@ import type { Schemas } from "../api/client";
 import { QUERY_DEFAULTS } from "../api/queries";
 import { builtFor } from "../version";
 import { delayed, refetching } from "./fuzz";
+import { sleep } from "./view";
 
 type Route = (request: Request) => Response | Promise<Response>;
 
@@ -56,6 +57,14 @@ export function renderWithQueries(ui: ReactNode) {
   return { ...render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>), client };
 }
 
+/** Asks again for every query, waiting a while for the View to show that it does. */
+export async function askAgain(client: QueryClient): Promise<void> {
+  await act(async () => {
+    void client.invalidateQueries();
+    await sleep(50);
+  });
+}
+
 /**
  * A route that fails, saying `message`, and what a View shows while it is asked again, e.g. each
  * time the window gains focus: `askAgain` refetches every query with the answers held back, until
@@ -73,10 +82,7 @@ export function failing(message: string, status = 500) {
     },
     async askAgain(client: QueryClient): Promise<void> {
       held = [];
-      await act(async () => {
-        void client.invalidateQueries();
-        await new Promise((resolve) => setTimeout(resolve, 50)); // the View updated meanwhile
-      });
+      await askAgain(client);
     },
     async answer(): Promise<void> {
       const waiting = held ?? [];
@@ -98,6 +104,11 @@ export function secondsAgo(value: number): string {
 export function setting(key: string, value: string | number | boolean): Schemas["SettingJson"] {
   const type = typeof value === "number" ? "int" : typeof value === "boolean" ? "bool" : "text";
   return { key, description: "", type, value, source: "default", applied: value };
+}
+
+/** The config as `/api/config` gives it, of these settings, read from no file. */
+export function config(settings: Schemas["SettingJson"][] = []): Schemas["ConfigJson"] {
+  return { host: "laptop", settings, sources: [], other_hosts: [], unknown_variables: [] };
 }
 
 export function info(api = builtFor()): Schemas["InfoJson"] {
@@ -302,6 +313,47 @@ export function repository(
         .at(-1) ?? null,
     remotes: [`host/me/${name}`],
     clones,
+    ...fields,
+  };
+}
+
+/** A commit as the API gives it, authored and committed by one person `at` that time, its hash
+ * its subject; with no parents, refs or body unless `fields` give them. */
+export function commit(
+  hash: string,
+  at: string,
+  fields: Partial<Schemas["CommitJson"]> = {},
+): Schemas["CommitJson"] {
+  const person = { name: "Lucas", email: "lucas@example.org", at };
+  return {
+    hash,
+    parents: [],
+    subject: hash,
+    body: "",
+    author: person,
+    committer: person,
+    refs: [],
+    renamed_from: null,
+    ...fields,
+  };
+}
+
+/** A change of a file as the API gives it: modified, by one line added. */
+export function change(
+  path: string,
+  fields: Partial<Schemas["ChangeJson"]> = {},
+): Schemas["ChangeJson"] {
+  return {
+    path,
+    status: "M",
+    original: null,
+    added: 1,
+    removed: 0,
+    binary: false,
+    size: null,
+    old_size: null,
+    files: null,
+    more_files: false,
     ...fields,
   };
 }

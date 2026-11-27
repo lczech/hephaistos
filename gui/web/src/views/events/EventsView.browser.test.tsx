@@ -1,5 +1,6 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { box } from "../../test/drawn";
 import { linesOf, listRows } from "../../test/list";
 import { event, info, json, renderWithQueries, serve } from "../../test/server";
 import { expectSettled, InPanel } from "../../test/view";
@@ -30,10 +31,6 @@ async function events() {
   await expectSettled();
 }
 
-const box = (element: Element | null) => {
-  if (element === null) throw new Error("not shown");
-  return element.getBoundingClientRect();
-};
 const middle = (element: Element | null) => box(element).left + box(element).width / 2;
 
 describe("the Events View, drawn", () => {

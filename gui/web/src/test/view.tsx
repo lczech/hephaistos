@@ -1,5 +1,6 @@
-// A View as a Panel holds it, for tests of Views.
+// A View as a Panel holds it, and waits for what it draws, for tests of Views.
 
+import { act } from "@testing-library/react";
 import { type ComponentType, Profiler, useState } from "react";
 import { type Address, addressText, type Params } from "../views/address";
 import type { Loss, ViewProps } from "../views/index";
@@ -20,6 +21,19 @@ function drew(): void {
   commits++;
 }
 
+/** Waits `ms` milliseconds. */
+export function sleep(ms: number): Promise<void> {
+  return new Promise((done) => setTimeout(done, ms));
+}
+
+/** Waits `count` animation frames: two, for the browser to lay out and paint what changed. */
+export async function frames(count = 1): Promise<void> {
+  for (let frame = 0; frame < count; frame++) await new Promise(requestAnimationFrame);
+}
+
+/** Waits the next animation frame, in `act`, for what React does then. */
+export const nextFrame = () => act(() => frames());
+
 /**
  * That the Views shown stop drawing anew once what they show came: none draws again within
  * `quiet` ms, at most `within` ms from now. A View whose values are new on each draw, and fed
@@ -30,7 +44,7 @@ export async function expectSettled(quiet = 300, within = 3000): Promise<void> {
   let seen = commits;
   let since = start;
   while (performance.now() - since < quiet) {
-    await new Promise((done) => setTimeout(done, 25));
+    await sleep(25);
     if (commits !== seen) [seen, since] = [commits, performance.now()];
     if (performance.now() - start > within) {
       throw new Error(`still drawing anew after ${within} ms, ${commits} times in all`);

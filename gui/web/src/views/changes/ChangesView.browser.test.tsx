@@ -2,29 +2,12 @@ import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Schemas } from "../../api/client";
 import { linesOf, listRows } from "../../test/list";
-import { clone, info, json, renderWithQueries, repository, serve } from "../../test/server";
+import { change, clone, info, json, renderWithQueries, repository, serve } from "../../test/server";
 import { expectSettled, InPanel } from "../../test/view";
-import type { Change } from "../comparison/rows";
 import { ChangesView } from "./ChangesView";
 
 // How the Changes View lays out its rows, as a browser draws it: the styles of lists of changes
 // select the List's rows, which only a browser applies.
-
-function change(path: string, fields: Partial<Change> = {}): Change {
-  return {
-    path,
-    status: "M",
-    original: null,
-    added: 1,
-    removed: 0,
-    binary: false,
-    size: null,
-    old_size: null,
-    files: null,
-    more_files: false,
-    ...fields,
-  };
-}
 
 /** A Clone with files changed, one of them binary, in two lines, in a Panel this wide. */
 async function changes(width: number) {

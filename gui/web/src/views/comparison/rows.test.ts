@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { change } from "../../test/server";
 import { linesWidth } from "./columns";
 import {
   type Change,
@@ -10,22 +11,6 @@ import {
   kindCounts,
   otherText,
 } from "./rows";
-
-function change(path: string, fields: Partial<Change> = {}): Change {
-  return {
-    path,
-    status: "M",
-    original: null,
-    added: 1,
-    removed: 0,
-    binary: false,
-    size: null,
-    old_size: null,
-    files: null,
-    more_files: false,
-    ...fields,
-  };
-}
 
 function group(name: Group["name"], changes: Change[], count = changes.length): Group {
   return { name, from: "index", to: "working-tree", changes, count };

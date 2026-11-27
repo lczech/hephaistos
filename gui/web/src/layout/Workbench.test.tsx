@@ -7,6 +7,7 @@ import { SearchField } from "../components/SearchField";
 import { noticeAtom } from "../notice";
 import { saveViews as save, saveGrid } from "../test/layout";
 import { daemon, info, json, renderWithQueries, serve, setting, status } from "../test/server";
+import { nextFrame } from "../test/view";
 import { type CloseQuestion, VIEWS, type ViewProps } from "../views";
 import { addressText } from "../views/address";
 import { useKeyTarget } from "../views/keys";
@@ -141,7 +142,6 @@ function DockOf({ found }: { found: (api: ReturnType<typeof useDock>) => void })
 }
 
 /** A frame passing: dockview shows Views over their Groups at the next. */
-const nextFrame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
 
 async function renderWorkbench() {
   const rendered = renderWithQueries(<Workbench />);

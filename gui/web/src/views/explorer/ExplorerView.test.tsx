@@ -5,7 +5,7 @@ import type { Schemas } from "../../api/client";
 import { forgetKept } from "../../kept";
 import { noticeAtom } from "../../notice";
 import { exactRequests } from "../../test/fuzz";
-import { listRows, ownRow } from "../../test/list";
+import { rowTexts } from "../../test/list";
 import {
   clone,
   failing,
@@ -57,15 +57,13 @@ const sizeCell = (text: string) =>
   [...document.querySelectorAll("[data-column=size]")].find((cell) => cell.textContent === text) ??
   null;
 
-const names = () => listRows().map((row) => ownRow(row).textContent?.replace(/\s+/g, " ").trim());
-
 describe("the Explorer View", () => {
   it("shows the home directory, folders first, hidden entries in italics", async () => {
     serveDisk();
     renderWithQueries(<Explorer />);
     await screen.findByText("notes.md");
     await expectSettled();
-    expect(names()).toEqual(["proj", ".bashrc", "notes.md"]);
+    expect(rowTexts()).toEqual(["proj", ".bashrc", "notes.md"]);
     expect(screen.getByRole("heading")).toHaveTextContent("Explorer: me");
     expect(screen.getByText(".bashrc").closest("[data-hidden]")).not.toBeNull();
     expect(screen.getByText(".bashrc").closest("[data-ignored]")).toBeNull(); // not quieter
@@ -122,7 +120,7 @@ describe("the Explorer View", () => {
         .queryAllByRole("button", { name: /void/ })
         .map((button) => button.getAttribute("aria-label")),
     ).toEqual(["New terminal in void"]);
-    expect(names()).toEqual(["void"]);
+    expect(rowTexts()).toEqual(["void"]);
   });
 
   it("tells a folder pointed at shows nothing, until a hint says it may have changed", async () => {
@@ -172,20 +170,20 @@ describe("the Explorer View", () => {
     const proj = await screen.findByText("proj");
     await userEvent.click(proj);
     await screen.findByText("main.py");
-    expect(names()).toEqual(["proj", "main.py", "old", ".bashrc", "notes.md"]);
+    expect(rowTexts()).toEqual(["proj", "main.py", "old", ".bashrc", "notes.md"]);
     expect(screen.getByText("old").closest("span[title]")).toHaveAttribute(
       "title",
       "/home/me/proj/old\nbroken: points to gone",
     );
     await userEvent.click(screen.getByRole("button", { name: "Hidden files" }));
-    expect(names()).toEqual(["proj", "main.py", "old", "notes.md"]);
+    expect(rowTexts()).toEqual(["proj", "main.py", "old", "notes.md"]);
     unmount();
 
     serveDisk();
     renderWithQueries(<Explorer initial={{ path: "/home/me" }} />);
     await screen.findByText("main.py"); // still open
     await userEvent.click(screen.getByRole("button", { name: "Close all folders" }));
-    expect(names()).toEqual(["proj", "notes.md"]);
+    expect(rowTexts()).toEqual(["proj", "notes.md"]);
     await userEvent.click(screen.getByRole("button", { name: "Hidden files" })); // as it was
   });
 
@@ -216,9 +214,9 @@ describe("the Explorer View", () => {
     });
     renderWithQueries(<Explorer initial={{ path: "/home/me" }} />);
     await userEvent.click(await screen.findByText("work"));
-    await waitFor(() => expect(names()).toEqual(["work", "proj"]));
+    await waitFor(() => expect(rowTexts()).toEqual(["work", "proj"]));
     await userEvent.click(screen.getByText("proj"));
-    await waitFor(() => expect(names()).toEqual(["work", "proj", "main.py"]));
+    await waitFor(() => expect(rowTexts()).toEqual(["work", "proj", "main.py"]));
     await expectSettled();
   });
 
@@ -545,7 +543,7 @@ describe("the Explorer View", () => {
     expect(await screen.findByText(more)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Find files and folders by name" }));
     await userEvent.type(screen.getByRole("textbox", { name: /^Find files/ }), "a");
-    await waitFor(() => expect(names()).toEqual(["a.txt", more]));
+    await waitFor(() => expect(rowTexts()).toEqual(["a.txt", more]));
   });
 
   it("offers a changed file's Diff and History, and copies its path from its menu", async () => {

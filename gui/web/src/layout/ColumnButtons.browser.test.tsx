@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { QUERY_DEFAULTS } from "../api/queries";
 import { TitleBar } from "../components/TitleBar";
-import { saveGrid } from "../test/layout";
+import { even, saveGrid, widths } from "../test/layout";
 import { daemon, json, serve } from "../test/server";
 import { ViewOpener } from "./ViewOpener";
 import { Workbench } from "./Workbench";
@@ -24,15 +24,6 @@ function renderShell() {
     </QueryClientProvider>,
   );
 }
-
-/** The Groups' widths on screen, in reading order. */
-const widths = () =>
-  [...document.querySelectorAll(".dv-groupview")].map((group) =>
-    Math.round(group.getBoundingClientRect().width),
-  );
-
-/** Whether the widths are even, as near as whole pixels and dividers allow. */
-const even = (sizes: number[]) => Math.max(...sizes) - Math.min(...sizes) <= 2;
 
 beforeEach(() => {
   serve({

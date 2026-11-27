@@ -38,6 +38,12 @@ export function linesOf(row: HTMLElement): string[][] {
   );
 }
 
+/** The IDs of the columns of the header of the lists shown, in order. */
+export const headers = () =>
+  [...document.querySelectorAll("[data-column]")]
+    .filter((cell) => cell.closest("[role=rowgroup]") === null)
+    .map((cell) => cell.getAttribute("data-column"));
+
 /** Of a list's rows as screen readers find them, those of what it lists: not its header's. */
 const listed = (rows: HTMLElement[]) =>
   rows.filter((row) => row.getAttribute("aria-rowindex") !== "1");
@@ -55,6 +61,10 @@ export const findListRows = () =>
     if (rows.length === 0) throw new Error("no rows listed yet");
     return rows;
   });
+
+/** The text of each row listed, its own, its spaces collapsed. */
+export const rowTexts = () =>
+  listRows().map((row) => ownRow(row).textContent?.replace(/\s+/g, " ").trim());
 
 /**
  * Stands in for IntersectionObserver in a list whose end comes into view by hand, and stays

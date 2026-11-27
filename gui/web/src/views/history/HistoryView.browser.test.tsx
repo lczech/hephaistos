@@ -1,7 +1,15 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { linesOf, listRows } from "../../test/list";
-import { clone, info, json, renderWithQueries, repository, serve } from "../../test/server";
+import {
+  clone,
+  commit as commitJson,
+  info,
+  json,
+  renderWithQueries,
+  repository,
+  serve,
+} from "../../test/server";
 import { expectSettled, InPanel } from "../../test/view";
 import type { Commit } from "../commits/rows";
 import { HistoryView } from "./HistoryView";
@@ -9,20 +17,11 @@ import { HistoryView } from "./HistoryView";
 // How the History View lays out its rows, as a browser draws it: its styles select the List's
 // rows, which only a browser applies.
 
-function commit(n: number, renamed_from: string | null = null): Commit {
-  const person = { name: "Lucas", email: "lucas@example.org", at: new Date().toISOString() };
-  const hash = `${n}`.padStart(40, "c");
-  return {
-    hash,
-    parents: [],
+const commit = (n: number, renamed_from: string | null = null): Commit =>
+  commitJson(`${n}`.padStart(40, "c"), new Date().toISOString(), {
     subject: `Commit ${n}`,
-    body: "",
-    author: person,
-    committer: person,
-    refs: [],
     renamed_from,
-  };
-}
+  });
 
 /** A file's History: two commits, the older one renaming it. */
 async function history() {

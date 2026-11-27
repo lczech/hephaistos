@@ -10,7 +10,9 @@ import type { DiffLook, Versions } from "../../components/diff/Diff";
 import { exactRequests } from "../../test/fuzz";
 import { lastSocket } from "../../test/live";
 import {
+  change as changeJson,
   clone,
+  config,
   failing,
   info,
   json,
@@ -46,21 +48,8 @@ vi.mock("../../components/diff/LazyDiff", () => ({
 
 type Change = Schemas["ChangeJson"];
 
-function change(fields: Partial<Change> = {}): Change {
-  return {
-    path: "src/main.py",
-    status: "M",
-    original: null,
-    added: 1,
-    removed: 1,
-    binary: false,
-    size: null,
-    old_size: null,
-    files: null,
-    more_files: false,
-    ...fields,
-  };
-}
+const change = (fields: Partial<Change> = {}): Change =>
+  changeJson("src/main.py", { removed: 1, ...fields });
 
 const PATCH = "diff --git a/src/main.py b/src/main.py\n@@ -1 +1 @@\n-a\n+b\n";
 
@@ -89,18 +78,14 @@ function serveDiff(
     "GET /api/diff/files": () => json({ old: "a\n", new: "b\n" }),
     "GET /api/changes": () => json({ branch: null, groups: changes, commit }),
     "GET /api/config": () =>
-      json({
-        host: "laptop",
-        settings: [
+      json(
+        config([
           setting("gui.code.theme_light", "github-light"),
           setting("gui.code.theme_dark", theme),
           setting("gui.diff.large_lines", 10),
           setting("gui.diff.context", 5),
-        ],
-        sources: [],
-        other_hosts: [],
-        unknown_variables: [],
-      }),
+        ]),
+      ),
   });
 }
 
@@ -269,8 +254,7 @@ describe("the Diff View", () => {
       "GET /api/diff": () => json({ change: change(), patch: PATCH }),
       "GET /api/diff/files": () =>
         answering ? versions() : new Promise((resolve) => answers.push(resolve)),
-      "GET /api/config": () =>
-        json({ host: "laptop", settings: [], sources: [], other_hosts: [], unknown_variables: [] }),
+      "GET /api/config": () => json(config()),
     });
     renderWithQueries(<Diff initial={STAGED} />);
     expect(await screen.findByText("src/main.py", { exact: false })).toBeInTheDocument();
@@ -549,14 +533,7 @@ describe("the Diff View", () => {
         "GET /api/diff": () => json({ change: change(), patch: FOUND }),
         "GET /api/diff/files": () =>
           json({ old: OLD, new: OLD.replace("alpha beta", "alpha Beta") }),
-        "GET /api/config": () =>
-          json({
-            host: "laptop",
-            settings: [],
-            sources: [],
-            other_hosts: [],
-            unknown_variables: [],
-          }),
+        "GET /api/config": () => json(config()),
       });
     }
 
@@ -638,14 +615,7 @@ describe("the Diff View", () => {
         ...ASIDE,
         "GET /api/diff": () => json({ change: change(), patch }),
         "GET /api/diff/files": () => json({ old: "a\nx\nbeta\nx\nc\n", new: "b\nx\nbeta\nx\nd\n" }),
-        "GET /api/config": () =>
-          json({
-            host: "laptop",
-            settings: [],
-            sources: [],
-            other_hosts: [],
-            unknown_variables: [],
-          }),
+        "GET /api/config": () => json(config()),
       });
       renderWithQueries(<Diff initial={STAGED} fragment={{ find: "beta" }} />);
       await waitFor(() => expect(status()).toHaveTextContent("1 of 1"));
@@ -716,14 +686,7 @@ describe("the Diff View", () => {
           asked.versions.push(new URL(request.url).searchParams.get("path") ?? "");
           return json({ old: "a\n", new: "b\n" });
         },
-        "GET /api/config": () =>
-          json({
-            host: "laptop",
-            settings: [],
-            sources: [],
-            other_hosts: [],
-            unknown_variables: [],
-          }),
+        "GET /api/config": () => json(config()),
       });
       return asked;
     }
@@ -766,14 +729,7 @@ describe("the Diff View", () => {
         "GET /api/changes": () =>
           json({ branch: null, groups: [{ ...group, changes: [change()] }], commit: shown }),
         "GET /api/diff": () => json({ change: change(), patch: PATCH }),
-        "GET /api/config": () =>
-          json({
-            host: "laptop",
-            settings: [],
-            sources: [],
-            other_hosts: [],
-            unknown_variables: [],
-          }),
+        "GET /api/config": () => json(config()),
       });
       const opened: Address[] = [];
       renderWithQueries(
@@ -1131,13 +1087,7 @@ describe("the Diff View", () => {
             return json({ diffs: [diffOf(path)], new: { [path]: null }, next });
           },
           "GET /api/config": () =>
-            json({
-              host: "laptop",
-              settings: large === undefined ? [] : [setting("gui.diff.large_lines", large)],
-              sources: [],
-              other_hosts: [],
-              unknown_variables: [],
-            }),
+            json(config(large === undefined ? [] : [setting("gui.diff.large_lines", large)])),
         });
         return pages;
       }

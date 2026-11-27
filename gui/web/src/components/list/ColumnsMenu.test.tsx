@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { headers } from "../../test/list";
 import type { ListLayout } from "./kept";
 import { Chevron, List } from "./List";
 import { listColumnHelper, useList } from "./table";
@@ -40,11 +41,6 @@ function Fruits({ layout = "columns", taste }: { layout?: ListLayout; taste?: st
     />
   );
 }
-
-const headers = () =>
-  [...document.querySelectorAll("[data-column]")]
-    .filter((cell) => cell.closest("[role=rowgroup]") === null)
-    .map((cell) => cell.getAttribute("data-column"));
 
 const openMenu = (label: string) =>
   fireEvent.contextMenu(screen.getByText(new RegExp(`^${label}`)));

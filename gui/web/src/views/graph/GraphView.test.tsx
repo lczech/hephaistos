@@ -6,6 +6,7 @@ import { exactRequests } from "../../test/fuzz";
 import { listRows } from "../../test/list";
 import {
   clone,
+  commit as commitJson,
   info,
   json,
   renderWithQueries,
@@ -13,7 +14,7 @@ import {
   serve,
   worktree,
 } from "../../test/server";
-import { expectSettled, InPanel } from "../../test/view";
+import { expectSettled, InPanel, sleep } from "../../test/view";
 import type { Params } from "../address";
 import type { Commit } from "../commits/rows";
 import { HistoryView } from "../history/HistoryView";
@@ -25,20 +26,8 @@ type Head = Schemas["GraphHeadJson"];
 const AT = new Date(Date.now() - 2 * 3600_000).toISOString();
 const hash = (name: string) => name.padEnd(40, "0");
 
-function commit(name: string, parents: string[], fields: Partial<Commit> = {}): Commit {
-  const person = { name: "Lucas", email: "lucas@example.org", at: AT };
-  return {
-    hash: hash(name),
-    parents: parents.map(hash),
-    subject: `Commit ${name}`,
-    body: "",
-    author: person,
-    committer: person,
-    refs: [],
-    renamed_from: null,
-    ...fields,
-  };
-}
+const commit = (name: string, parents: string[], fields: Partial<Commit> = {}): Commit =>
+  commitJson(hash(name), AT, { parents: parents.map(hash), subject: `Commit ${name}`, ...fields });
 
 const branch = (name: string, at: string) => ({
   name,
@@ -595,7 +584,7 @@ describe("the Checkouts in the Graph View", () => {
           .slice(before)
           .some((request) => new URL(request.url).searchParams.get("skip") === null);
       await waitFor(() => expect(refetching()).toBe(true));
-      await new Promise((done) => setTimeout(done, 100)); // a while, for what git takes
+      await sleep(100); // a while, for what git takes
       first.resolve();
       older.resolve();
       // The pages asked for after: from the walk as it is now, none from where it was.

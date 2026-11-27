@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished } from "vitest";
 import type { Schemas } from "../../api/client";
 import { exactRequests } from "../../test/fuzz";
-import { listRows, ownRow, queryListRows } from "../../test/list";
+import { listRows, ownRow, queryListRows, rowTexts } from "../../test/list";
 import { fileEntry, info, json, renderWithQueries, serve } from "../../test/server";
 import { expectSettled, InPanel } from "../../test/view";
 import type { Params } from "../address";
@@ -93,8 +93,6 @@ function addToHome(added: FileEntry, entries?: FileEntry[]) {
   }); // also once timed out, before the next test
 }
 
-const names = () => listRows().map((row) => ownRow(row).textContent?.replace(/\s+/g, " ").trim());
-
 const field = () => screen.getByRole("textbox", { name: "Find files and folders by name" });
 
 /** Shows the Explorer at `path`, its find row opened, `text` typed, if any. */
@@ -123,13 +121,13 @@ describe("finding in the Explorer", () => {
   it("shows matches in the folders holding them, marked, revealing the one found once closed", async () => {
     serveDisk();
     await finding("ma");
-    await waitFor(() => expect(names()).toEqual(["proj", "main.py"]));
+    await waitFor(() => expect(rowTexts()).toEqual(["proj", "main.py"]));
     expect(screen.getByText("ma").tagName).toBe("MARK");
     expect(status()).toHaveTextContent("1 of 1");
     await expectSettled();
     await userEvent.keyboard("{Escape}");
     await waitFor(() =>
-      expect(names()).toEqual(["deep", "proj", "main.py", "old", ".bashrc", "notes.md"]),
+      expect(rowTexts()).toEqual(["deep", "proj", "main.py", "old", ".bashrc", "notes.md"]),
     );
     expect(screen.getByText("main.py").closest("[data-current]")).not.toBeNull();
   });
@@ -140,48 +138,48 @@ describe("finding in the Explorer", () => {
     await waitFor(() => expect(status()).toHaveTextContent("1 of 2"));
     expect(document.querySelector("[data-current]")).toHaveTextContent("main.py");
     await userEvent.click(screen.getByRole("button", { name: "Close all folders" }));
-    expect(names()).toEqual(["proj", "notes.md"]); // the search's folders folded
+    expect(rowTexts()).toEqual(["proj", "notes.md"]); // the search's folders folded
     const next = screen.getByRole("button", { name: "Next match" });
     await userEvent.click(next);
     await waitFor(() => expect(status()).toHaveTextContent("2 of 2"));
     expect(document.querySelector("[data-current]")).toHaveTextContent("notes.md");
     await userEvent.click(next); // round to the first, its folder opened again
-    await waitFor(() => expect(names()).toEqual(["proj", "main.py", "notes.md"]));
+    await waitFor(() => expect(rowTexts()).toEqual(["proj", "main.py", "notes.md"]));
   });
 
   it("starts a search typed anew with its folders open, as folded for the one before", async () => {
     serveDisk();
     await finding("m");
-    await waitFor(() => expect(names()).toEqual(["proj", "main.py", "notes.md"]));
+    await waitFor(() => expect(rowTexts()).toEqual(["proj", "main.py", "notes.md"]));
     await userEvent.click(screen.getByRole("button", { name: "Close all folders" }));
-    expect(names()).toEqual(["proj", "notes.md"]);
+    expect(rowTexts()).toEqual(["proj", "notes.md"]);
     await userEvent.type(field(), "a");
-    await waitFor(() => expect(names()).toEqual(["proj", "main.py"]));
+    await waitFor(() => expect(rowTexts()).toEqual(["proj", "main.py"]));
   });
 
   it("matches paths where what is typed has a `/`, and folders, opening to all they hold", async () => {
     serveDisk();
     await finding("proj/ma");
-    await waitFor(() => expect(names()).toEqual(["proj", "main.py"]));
+    await waitFor(() => expect(rowTexts()).toEqual(["proj", "main.py"]));
     await userEvent.clear(field());
     await userEvent.type(field(), "proj");
-    await waitFor(() => expect(names()).toEqual(["proj"]));
+    await waitFor(() => expect(rowTexts()).toEqual(["proj"]));
     await expectSettled(); // the search typed done, which would fold what it opens
     await userEvent.click(screen.getByText("proj"));
-    await waitFor(() => expect(names()).toEqual(["proj", "main.py", "old"]));
+    await waitFor(() => expect(rowTexts()).toEqual(["proj", "main.py", "old"]));
   });
 
   it("leaves hidden files out while they are, and folders unjoined", async () => {
     exactRequests(); // counts what it asks
     const requests = serveDisk();
     await finding("bash");
-    await waitFor(() => expect(names()).toEqual([".bashrc"]));
+    await waitFor(() => expect(rowTexts()).toEqual([".bashrc"]));
     await userEvent.click(screen.getByRole("button", { name: "Hidden files" }));
     await waitFor(() => expect(screen.getByText("No files or folders found.")).toBeInTheDocument());
     await userEvent.click(screen.getByRole("button", { name: "Hidden files" })); // as it was
     await userEvent.clear(field());
     await userEvent.type(field(), "x");
-    await waitFor(() => expect(names()).toEqual(["deep", "inner", "x.txt"])); // not joined
+    await waitFor(() => expect(rowTexts()).toEqual(["deep", "inner", "x.txt"])); // not joined
     const listed = requests
       .filter((request) => request.url.includes("/api/files/paths"))
       .map((request) => new URL(request.url).searchParams.get("hidden"));
@@ -193,7 +191,7 @@ describe("finding in the Explorer", () => {
     await finding("x", { path: "/home/me/proj" });
     await waitFor(() => expect(screen.getByText("No files or folders found.")).toBeInTheDocument());
     await userEvent.click(screen.getByRole("button", { name: "~" }));
-    await waitFor(() => expect(names()).toEqual(["deep", "inner", "x.txt"]));
+    await waitFor(() => expect(rowTexts()).toEqual(["deep", "inner", "x.txt"]));
     expect(field()).toHaveValue("x");
   });
 
@@ -201,7 +199,7 @@ describe("finding in the Explorer", () => {
     addToHome(folder("inner"), [entry("x.txt")]); // as in deep/: the same path below another
     serveDisk();
     await finding("x", { path: "/home/me/deep" });
-    await waitFor(() => expect(names()).toEqual(["inner", "x.txt"]));
+    await waitFor(() => expect(rowTexts()).toEqual(["inner", "x.txt"]));
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(document.querySelector("[data-current]")).not.toBeNull());
     await userEvent.click(screen.getByRole("button", { name: "~" }));
@@ -213,9 +211,9 @@ describe("finding in the Explorer", () => {
   it("reveals a folder found among those joined, once closed", async () => {
     serveDisk();
     await finding("inner");
-    await waitFor(() => expect(names()).toEqual(["deep", "inner"]));
+    await waitFor(() => expect(rowTexts()).toEqual(["deep", "inner"]));
     await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(names()[0]).toBe("deep/inner"));
+    await waitFor(() => expect(rowTexts()[0]).toBe("deep/inner"));
     expect(screen.getByText("deep/inner").closest("[data-current]")).not.toBeNull();
   });
 
@@ -258,7 +256,7 @@ describe("finding in the Explorer", () => {
     await userEvent.click(screen.getByRole("button", { name: "Use a regular expression" }));
     await userEvent.type(field(), "(");
     await waitFor(() => expect(status()).toHaveTextContent("Invalid regular expression"));
-    expect(names()).toEqual(["deep", "proj", ".bashrc", "notes.md"]); // all, unfound
+    expect(rowTexts()).toEqual(["deep", "proj", ".bashrc", "notes.md"]); // all, unfound
   });
 
   it("says when it may not list the Directory, as a problem", async () => {
@@ -271,7 +269,7 @@ describe("finding in the Explorer", () => {
   it("shows no rows of what it found before in the paths listed again", async () => {
     serveDisk();
     await finding("ma");
-    await waitFor(() => expect(names()).toEqual(["proj", "main.py"]));
+    await waitFor(() => expect(rowTexts()).toEqual(["proj", "main.py"]));
     await expectSettled();
     addToHome(entry("a.txt")); // listed before them all: the lines' numbers move
     const { seen, stop } = watchNames();
@@ -289,7 +287,7 @@ describe("finding in the Explorer", () => {
     expect(await screen.findByText("Finding…")).toBeInTheDocument();
     expect(screen.queryByText("notes.md")).toBeNull();
     answer.resolve();
-    await waitFor(() => expect(names()).toEqual(["proj", "main.py"]));
+    await waitFor(() => expect(rowTexts()).toEqual(["proj", "main.py"]));
   });
 
   it("keeps what it found while it lists the paths again, hidden ones or not", async () => {
@@ -298,16 +296,16 @@ describe("finding in the Explorer", () => {
       wait: (query) => (query.get("hidden") === "false" ? answer.promise : undefined),
     });
     await finding("ma");
-    await waitFor(() => expect(names()).toEqual(["proj", "main.py"]));
+    await waitFor(() => expect(rowTexts()).toEqual(["proj", "main.py"]));
     await userEvent.click(screen.getByRole("button", { name: "Hidden files" }));
     await waitFor(() =>
       expect(requests.some((request) => request.url.includes("hidden=false"))).toBe(true),
     );
-    expect(names()).toEqual(["proj", "main.py"]); // not the whole tree, while it is asked for
+    expect(rowTexts()).toEqual(["proj", "main.py"]); // not the whole tree, while it is asked for
     expect(status()).toHaveTextContent("1 of 1");
     answer.resolve();
     await expectSettled();
-    expect(names()).toEqual(["proj", "main.py"]);
+    expect(rowTexts()).toEqual(["proj", "main.py"]);
   });
 
   // 1,000 rows drawn: seconds in jsdom, more under the load of all tests.
@@ -341,7 +339,7 @@ describe("finding in the Explorer", () => {
   it("opens as its address says, and closing leaves what git ignores out again", async () => {
     const requests = serveDisk();
     await opened({ path: "/home/me" }, undefined, { find: ["ma"], regex: ["1"], ignored: ["1"] });
-    await waitFor(() => expect(names()).toEqual(["proj", "main.py"]));
+    await waitFor(() => expect(rowTexts()).toEqual(["proj", "main.py"]));
     expect(field()).toHaveValue("ma");
     expect(screen.getByRole("button", { name: "Use a regular expression" })).toHaveAttribute(
       "aria-pressed",

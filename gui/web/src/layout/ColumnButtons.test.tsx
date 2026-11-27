@@ -1,15 +1,15 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TitleBar } from "../components/TitleBar";
 import { saveGrid } from "../test/layout";
 import { daemon, json, renderWithQueries, serve } from "../test/server";
+import { nextFrame } from "../test/view";
 import { savedLayout } from "./saved";
 import { ViewOpener } from "./ViewOpener";
 import { Workbench } from "./Workbench";
 
 /** A frame passing: dockview shows Views over their Groups at the next. */
-const nextFrame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
 
 async function renderShell() {
   const rendered = renderWithQueries(

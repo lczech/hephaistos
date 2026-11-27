@@ -63,3 +63,16 @@ export function saveGrid(spec: GridSpec[], orientation: "HORIZONTAL" | "VERTICAL
   };
   localStorage.setItem("hephaistos.layout", JSON.stringify({ format: 2, dock: { grid, panels } }));
 }
+
+/** The sizes of the Groups on screen, in reading order, rounded: [width, height]. */
+export const sizes = () =>
+  [...document.querySelectorAll(".dv-groupview")].map((group) => {
+    const { width, height } = group.getBoundingClientRect();
+    return [Math.round(width), Math.round(height)] as const;
+  });
+
+/** The widths of the Groups on screen, in reading order, rounded. */
+export const widths = () => sizes().map(([width]) => width);
+
+/** Whether sizes are even, as near as whole pixels and dividers allow. */
+export const even = (values: number[]) => Math.max(...values) - Math.min(...values) <= 2;

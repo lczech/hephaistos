@@ -4,6 +4,8 @@ import { cleanup, render } from "@testing-library/react";
 import type { CSSProperties } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cdp, server } from "vitest/browser";
+import { box } from "../../test/drawn";
+import { frames, sleep } from "../../test/view";
 import { GraphCell, GraphTips } from "./Graph";
 import styles from "./Graph.module.css";
 import { Layout, type NodeKind } from "./lanes";
@@ -40,11 +42,6 @@ function band(tip: { by: number; leaving?: boolean }, at: number | null) {
   const rail = container.querySelector('[data-graph="tips"]') as HTMLElement;
   return { rail, caps: [...rail.querySelectorAll(`.${styles.cap}`)] };
 }
-
-const box = (element: Element | null | undefined) => {
-  if (!element) throw new Error("missing element");
-  return element.getBoundingClientRect();
-};
 
 describe("a graph's band", () => {
   it("covers a tip's lane above its node while a row comes in, over that row's line", async () => {
@@ -184,7 +181,8 @@ describe("a lane dashed at any ratio of device pixels", () => {
           });
           // Drawn anew at the ratio: for a ratio set so, Chromium tells no media query of the change.
           const row = belowNode(61);
-          await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50)));
+          await frames();
+          await sleep(50);
           const runs = await inkDown(session, row.querySelector("svg[data-dashes]"), 6);
           const dashes = runs.slice(1, -1).filter((run) => run.ink);
           expect(dashes.length).toBeGreaterThan(5);

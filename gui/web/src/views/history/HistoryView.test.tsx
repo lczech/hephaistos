@@ -4,8 +4,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Schemas } from "../../api/client";
 import { exactRequests } from "../../test/fuzz";
 import { cells, endOfList, listRows } from "../../test/list";
-import { clone, info, json, renderWithQueries, repository, serve } from "../../test/server";
-import { expectSettled, InPanel } from "../../test/view";
+import {
+  askAgain,
+  clone,
+  commit as commitJson,
+  info,
+  json,
+  renderWithQueries,
+  repository,
+  serve,
+} from "../../test/server";
+import { expectSettled, InPanel, sleep } from "../../test/view";
 import { type Address, addressText, type Params } from "../address";
 import type { Commit } from "../commits/rows";
 import { type Opening, OpenViewContext, ShownContext } from "../opening";
@@ -13,20 +22,12 @@ import { HistoryView } from "./HistoryView";
 
 const AT = new Date(Date.now() - 2 * 3600_000).toISOString();
 
-function commit(n: number, fields: Partial<Commit> = {}): Commit {
-  const person = { name: "Lucas", email: "lucas@example.org", at: AT };
-  return {
-    hash: `${n}`.padStart(40, "c"),
+const commit = (n: number, fields: Partial<Commit> = {}): Commit =>
+  commitJson(`${n}`.padStart(40, "c"), AT, {
     parents: [`${n - 1}`.padStart(40, "c")],
     subject: `Commit ${n}`,
-    body: "",
-    author: person,
-    committer: person,
-    refs: [],
-    renamed_from: null,
     ...fields,
-  };
-}
+  });
 
 const HEAD = commit(3, {
   refs: [
@@ -327,7 +328,7 @@ describe("the History View", () => {
     expect(await screen.findByText("Uncommitted: 1 changed")).toBeInTheDocument();
     const field = screen.getByRole("searchbox", { name: "Search hashes or messages" });
     await userEvent.type(field, "row");
-    await act(() => new Promise((resolve) => setTimeout(resolve, 350))); // a pause: asked
+    await act(() => sleep(350)); // a pause: asked
     await userEvent.type(field, "  view");
     expect(field).toHaveValue("row  view"); // no key lost
     expect(await screen.findByText("Mark rows whose view is shown")).toBeInTheDocument();
@@ -581,10 +582,7 @@ describe("the History View of a Checkout gone", () => {
     expect(screen.queryByRole("treegrid")).toBeNull();
     let reply = (_: Response) => {};
     answer = () => new Promise((resolve) => (reply = resolve));
-    await act(async () => {
-      void client.invalidateQueries(); // answered below
-      await new Promise((resolve) => setTimeout(resolve, 50)); // the View updated meanwhile
-    });
+    await askAgain(client); // answered below
     expect(screen.getByText(/was removed/)).toBeInTheDocument();
     expect(screen.queryByRole("treegrid")).toBeNull();
     await act(async () => reply(gone()));

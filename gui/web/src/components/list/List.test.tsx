@@ -4,6 +4,7 @@ import { Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { listRows } from "../../test/list";
+import { frames } from "../../test/view";
 import { Chevron, List } from "./List";
 import { listColumnHelper, useList } from "./table";
 
@@ -492,7 +493,7 @@ describe("a list, by the keys", () => {
     await userEvent.click(screen.getByText("pear")); // its details open, and the row focused
     await userEvent.keyboard("{ArrowUp}");
     await screen.findByRole("button", { name: "Show the pear" }); // come in later
-    await new Promise((done) => requestAnimationFrame(() => done(null)));
+    await frames();
     await userEvent.tab();
     expect(document.body).toHaveFocus(); // apple holds nothing, pear's left out
   });

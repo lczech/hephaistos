@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { marked } from "../../test/drawn";
 import { markMatches, rangeIn } from "./marks";
-
-/** The text each highlight marks. */
-function marked(name: string): string[] {
-  return [...(CSS.highlights.get(name) ?? [])].map((range) => (range as Range).toString());
-}
 
 afterEach(() => document.body.replaceChildren());
 

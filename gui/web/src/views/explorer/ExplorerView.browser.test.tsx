@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import type { Schemas } from "../../api/client";
+import { box } from "../../test/drawn";
 import {
   clone,
   fileEntry,
@@ -11,7 +12,7 @@ import {
   repository,
   serve,
 } from "../../test/server";
-import { InPanel } from "../../test/view";
+import { InPanel, sleep } from "../../test/view";
 import { ExplorerView } from "./ExplorerView";
 import type { FileEntry } from "./rows";
 
@@ -97,11 +98,6 @@ const rowOf = (name: string) =>
   [...document.querySelectorAll("[role=row]")].find(
     (item) => item.querySelector(":scope > div bdi")?.textContent === name,
   )?.firstElementChild as HTMLElement;
-
-const box = (element: Element | null | undefined) => {
-  if (!element) throw new Error("not shown");
-  return element.getBoundingClientRect();
-};
 
 /** Where an element's first text ends, as drawn. */
 function textEnd(element: Element): number {
@@ -323,7 +319,7 @@ describe("the Explorer's find, as drawn", () => {
     await userEvent.click(screen.getByRole("button", { name: "Find files and folders by name" }));
     await userEvent.keyboard("x");
     await waitFor(() => expect(rowOf("xd00.txt")).toBeDefined()); // its "x" marked
-    await new Promise((done) => setTimeout(done, 500)); // what the rows in view ask for, answered
+    await sleep(500); // what the rows in view ask for, answered
     const inside = () => new Set(asked.filter((path) => path !== "/s"));
     expect(inside().size).toBeGreaterThan(0);
     expect(inside().size).toBeLessThan(30); // of 60: those in view, or near it

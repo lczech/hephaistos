@@ -5,28 +5,20 @@ import type { Schemas } from "../../api/client";
 import { KEYS } from "../../api/queries";
 import { exactRequests } from "../../test/fuzz";
 import { cells, listRows, ownRow } from "../../test/list";
-import { clone, info, json, renderWithQueries, repository, serve } from "../../test/server";
+import {
+  askAgain,
+  change,
+  clone,
+  info,
+  json,
+  renderWithQueries,
+  repository,
+  serve,
+} from "../../test/server";
 import { expectSettled, InPanel } from "../../test/view";
 import { type Address, addressText, type Params } from "../address";
-import type { Change } from "../comparison/rows";
 import { type Opening, OpenViewContext, ShownContext } from "../opening";
 import { ChangesView } from "./ChangesView";
-
-function change(path: string, fields: Partial<Change> = {}): Change {
-  return {
-    path,
-    status: "M",
-    original: null,
-    added: 1,
-    removed: 0,
-    binary: false,
-    size: null,
-    old_size: null,
-    files: null,
-    more_files: false,
-    ...fields,
-  };
-}
 
 const BRANCH = { head: "abc", branch: "main", upstream: "origin/main", ahead: 2, behind: 0 };
 
@@ -715,10 +707,7 @@ describe("the Changes View", () => {
     await screen.findByText(/was removed/);
     let reply = (_: Response) => {};
     answer = () => new Promise((resolve) => (reply = resolve));
-    await act(async () => {
-      void client.invalidateQueries(); // answered below
-      await new Promise((resolve) => setTimeout(resolve, 50)); // the View updated meanwhile
-    });
+    await askAgain(client); // answered below
     expect(screen.getByText(/was removed/)).toBeInTheDocument();
     expect(screen.queryByText("Loading changes…")).toBeNull();
     expect(screen.queryByRole("list")).toBeNull();

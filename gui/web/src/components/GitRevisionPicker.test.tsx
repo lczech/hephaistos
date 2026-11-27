@@ -4,7 +4,8 @@ import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import type { Schemas } from "../api/client";
 import { endOfList } from "../test/list";
-import { json, renderWithQueries, serve } from "../test/server";
+import { commit as commitJson, json, renderWithQueries, serve } from "../test/server";
+import { sleep } from "../test/view";
 import {
   type FixedRow,
   GitRevisionPicker,
@@ -18,19 +19,8 @@ type Commit = Schemas["CommitJson"];
 
 const AT = new Date().toISOString();
 
-function commit(n: number, subject = `Commit ${n}`): Commit {
-  const person = { name: "Lucas", email: "lucas@example.org", at: AT };
-  return {
-    hash: `${n}`.padStart(40, "c"),
-    parents: [],
-    subject,
-    body: "",
-    author: person,
-    committer: person,
-    refs: [],
-    renamed_from: null,
-  };
-}
+const commit = (n: number, subject = `Commit ${n}`): Commit =>
+  commitJson(`${n}`.padStart(40, "c"), AT, { subject });
 
 const HEAD_HASH = commit(3).hash;
 const REFS: Schemas["RefJson"][] = [
@@ -279,7 +269,7 @@ describe("GitRevisionPicker", () => {
     await userEvent.keyboard("{Escape}{Escape}"); // the field cleared, then the list closed
     await waitFor(() => expect(screen.queryByRole("searchbox")).toBeNull());
     resolve();
-    await new Promise((done) => setTimeout(done, 50));
+    await sleep(50);
     expect(document.querySelector("output")).toHaveTextContent(/^HEAD$/);
   });
 

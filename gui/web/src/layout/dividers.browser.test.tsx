@@ -3,8 +3,9 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { QUERY_DEFAULTS } from "../api/queries";
-import { saveGrid } from "../test/layout";
+import { even, saveGrid, sizes, widths } from "../test/layout";
 import { daemon, json, serve } from "../test/server";
+import { frames } from "../test/view";
 import { splitLocation } from "./dividers";
 import { Workbench } from "./Workbench";
 
@@ -24,17 +25,7 @@ async function renderWorkbench(first: string) {
   await screen.findByRole("tab", { name: first });
 }
 
-/** The Groups' sizes on screen, in reading order, rounded: [width, height]. */
-const sizes = () =>
-  [...document.querySelectorAll(".dv-groupview")].map((group) => {
-    const { width, height } = group.getBoundingClientRect();
-    return [Math.round(width), Math.round(height)] as const;
-  });
-const widths = () => sizes().map(([width]) => width);
 const heights = () => sizes().map(([, height]) => height);
-
-/** Whether the sizes are even, as near as whole pixels and dividers allow. */
-const even = (values: number[]) => Math.max(...values) - Math.min(...values) <= 2;
 
 /** The dividers of the split whose splitview's container this is, in order, shown or not. */
 const dividersOf = (container: Element) => [
@@ -155,7 +146,7 @@ async function drag(divider: Element, dx: number, dy: number) {
     );
   }
   document.dispatchEvent(new PointerEvent("pointerup", at(startX + dx, startY + dy)));
-  await new Promise((done) => requestAnimationFrame(done));
+  await frames();
 }
 
 describe("a divider", () => {

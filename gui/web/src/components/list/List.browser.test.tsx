@@ -7,6 +7,8 @@ import { Copy } from "lucide-react";
 import { type RefObject, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { cdp, userEvent as pointer, server } from "vitest/browser"; // real input, as a person's
+import { headers } from "../../test/list";
+import { frames, sleep } from "../../test/view";
 import { followDevicePixels } from "../../useDevicePixelRatio";
 import type { ListLayout } from "./kept";
 import { Chevron, List, type ListHandle, type Tone } from "./List";
@@ -54,7 +56,7 @@ describe("a list with more to load", () => {
     const fetchNextPage = vi.fn();
     render(<Fruits fetchNextPage={fetchNextPage} />);
     const end = screen.getByText("Older fruits load as you scroll.");
-    await new Promise((done) => setTimeout(done, 200)); // the observer's first report
+    await sleep(200); // the observer's first report
     expect(fetchNextPage).not.toHaveBeenCalled();
     end.scrollIntoView();
     await waitFor(() => expect(fetchNextPage).toHaveBeenCalledOnce());
@@ -64,7 +66,7 @@ describe("a list with more to load", () => {
     const fetchNextPage = vi.fn();
     const { rerender } = render(<Fruits fetchNextPage={fetchNextPage} isFetching />);
     screen.getByText("Older fruits load as you scroll.").scrollIntoView();
-    await new Promise((done) => setTimeout(done, 200)); // the first report of the observer
+    await sleep(200); // the first report of the observer
     expect(fetchNextPage).not.toHaveBeenCalled();
     rerender(<Fruits fetchNextPage={fetchNextPage} />);
     await waitFor(() => expect(fetchNextPage).toHaveBeenCalledOnce());
@@ -286,10 +288,6 @@ function Tasted() {
 }
 
 describe("a header dragged", () => {
-  const headers = () =>
-    [...document.querySelectorAll("[data-column]")]
-      .filter((cell) => cell.closest("[role=rowgroup]") === null)
-      .map((cell) => cell.getAttribute("data-column"));
   const header = (id: string) => document.querySelector(`[data-column="${id}"]`) as Element;
 
   it("moves its column to the gap it is dropped nearest, keeping it so", async () => {
@@ -328,7 +326,7 @@ describe("a header dragged", () => {
     // Another kind of list: its header changes nothing, of those hidden either.
     const order = localStorage.getItem("hephaistos.lists.tasted.order");
     drag(headerOf(coloured, "colour"), headerOf(tasted, "graph"), 4);
-    await new Promise((done) => setTimeout(done, 100));
+    await sleep(100);
     expect(localStorage.getItem("hephaistos.lists.tasted.order")).toBe(order);
     expect(headersOf(tasted)).toEqual(["square", "graph", "name", "taste"]);
     expect(headersOf(coloured)).toEqual(["square", "name", "colour"]);
@@ -671,8 +669,7 @@ describe("a tree's rows stuck below its header", () => {
 });
 
 /** Two frames: drawn after a scroll, wherever the List places its rows. */
-const drawn = () =>
-  new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(null))));
+const drawn = () => frames(2);
 
 /** Scrolls an element, once the browser has said so, as the list keeps where it was by it. */
 async function scrolled(element: HTMLElement, top: number): Promise<void> {

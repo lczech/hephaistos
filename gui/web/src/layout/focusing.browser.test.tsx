@@ -8,6 +8,7 @@ import { QUERY_DEFAULTS } from "../api/queries";
 import { saveGrid } from "../test/layout";
 import { daemon, info, json, secondsAgo, serve } from "../test/server";
 import { FakeStreamSocket } from "../test/terminal";
+import { frames } from "../test/view";
 import { VIEWS } from "../views";
 import { openView } from "./dock";
 import { FOCUS_FRAMES } from "./focusing";
@@ -95,8 +96,7 @@ async function clickTab(name: string): Promise<void> {
 
 /** Waits past the frames in which the focus is tried. */
 async function framesPast(): Promise<void> {
-  for (let frame = 0; frame < FOCUS_FRAMES + 2; frame++)
-    await new Promise((done) => requestAnimationFrame(done));
+  await frames(FOCUS_FRAMES + 2);
 }
 
 describe("the focus, as a Panel becomes active", () => {

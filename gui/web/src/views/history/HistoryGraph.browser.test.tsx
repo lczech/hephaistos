@@ -2,7 +2,16 @@ import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import type { Schemas } from "../../api/client";
-import { clone, info, json, renderWithQueries, repository, serve } from "../../test/server";
+import { box } from "../../test/drawn";
+import {
+  clone,
+  commit as commitJson,
+  info,
+  json,
+  renderWithQueries,
+  repository,
+  serve,
+} from "../../test/server";
 import { InPanel } from "../../test/view";
 import { HistoryView } from "./HistoryView";
 
@@ -11,22 +20,10 @@ import { HistoryView } from "./HistoryView";
 
 type Commit = Schemas["CommitJson"];
 const AT = new Date(Date.now() - 2 * 3600_000).toISOString();
-const person = { name: "Lucas", email: "lucas@example.org", at: AT };
 const hash = (name: string) => name.padEnd(40, "0");
 
-function commit(name: string, parents: string[], fields: Partial<Commit> = {}): Commit {
-  return {
-    hash: hash(name),
-    parents: parents.map(hash),
-    subject: `Commit ${name}`,
-    body: "",
-    author: person,
-    committer: person,
-    refs: [],
-    renamed_from: null,
-    ...fields,
-  };
-}
+const commit = (name: string, parents: string[], fields: Partial<Commit> = {}): Commit =>
+  commitJson(hash(name), AT, { parents: parents.map(hash), subject: `Commit ${name}`, ...fields });
 
 /** HEAD merges a branch f; below, the line it left from; above, what is not committed. */
 const COMMITS = [
@@ -76,10 +73,6 @@ async function history(layout: "columns" | "lines") {
   await expect.poll(drawn).toBe(7);
 }
 
-const box = (element: Element | null | undefined) => {
-  if (!element) throw new Error("missing element");
-  return element.getBoundingClientRect();
-};
 // The rows listed, drawn: not that of the header, nor copies of rows stuck, which have no index.
 const items = () => [...document.querySelectorAll<HTMLElement>("[role=row][data-index]")];
 const rowOf = (item: Element) => item.querySelector(":scope > div");
