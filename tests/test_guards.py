@@ -73,7 +73,7 @@ def test_the_guards_are_set_up_first_and_torn_down_last(own_run: pytest.Pytester
     assert names.count("guarded") == 2
 
 
-def test_homes_outside_the_temporary_folder_fail(tmp_path: Path) -> None:
+def test_homes_outside_the_temporary_directory_fail(tmp_path: Path) -> None:
     base = tmp_path / "base"
     inside = {
         "HOME": str(base / "user"),
@@ -82,20 +82,20 @@ def test_homes_outside_the_temporary_folder_fail(tmp_path: Path) -> None:
         "XDG_CONFIG_HOME": "relative",  # which the Core ignores
     }
     assert guards.unguarded(base, inside) == []
-    outside = f"not in {base}, the temporary folder of pytest: a test could reach the real files"
+    outside = f"not in {base}, the temporary directory of pytest: a test could reach the real files"
     assert guards.unguarded(base, {**inside, "HOME": "/elsewhere"}) == [
         f"HOME is /elsewhere, {outside}"
     ]
     assert guards.unguarded(base, {**inside, "XDG_DATA_HOME": "/elsewhere"}) == [
         f"XDG_DATA_HOME is /elsewhere, {outside}",
-        f"the launcher entry is /elsewhere/applications/hephaistos.desktop, {outside}",
+        f"the desktop entry is /elsewhere/applications/hephaistos.desktop, {outside}",
     ]
     assert guards.unguarded(base, {k: v for k, v in inside.items() if k != HOME_VARIABLE}) == [
         "HEPHAISTOS_HOME is not set: a test could reach the real files"
     ]
 
 
-def test_the_real_homes_fail_even_inside_the_temporary_folder(tmp_path: Path) -> None:
+def test_the_real_homes_fail_even_inside_the_temporary_directory(tmp_path: Path) -> None:
     real = guards.REAL["HOME"]
     env = {"HOME": str(real), HOME_VARIABLE: str(tmp_path)}
     assert f"HOME is {real}, the real one" in guards.unguarded(real.parent, env)
@@ -140,14 +140,14 @@ def test_the_audit_hook_refuses_what_reaches_the_real_files(
 def test_the_real_places_are_those_of_the_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Under HEPHAISTOS_HOME and the XDG folders, as the Daemon of the user may use either."""
+    """Under HEPHAISTOS_HOME and the XDG directories, as the Daemon of the user may use either."""
     home = Path(os.path.realpath(tmp_path))
     monkeypatch.setenv("HOME", str(home / "user"))
     monkeypatch.setenv(HOME_VARIABLE, str(home / "ours"))
     monkeypatch.setenv("XDG_DATA_HOME", str(home / "data"))
     places = guards.real_places()
     user = home / "user"
-    assert places.folders == (
+    assert places.directories == (
         str(home / "data" / "hephaistos"),
         str(home / "ours"),
         str(user / ".config" / "hephaistos"),
@@ -173,14 +173,17 @@ def test_the_ports_of_the_real_daemon_are_those_its_config_may_set(
     home = Path(os.path.realpath(tmp_path))
     monkeypatch.setenv("HOME", str(home / "user"))
     monkeypatch.setenv(HOME_VARIABLE, str(home / "ours"))
-    for folder, port in [(home / "ours", 9001), (home / "user" / ".config" / "hephaistos", 9002)]:
-        folder.mkdir(parents=True)
-        (folder / "config.toml").write_text(f"[server]\nport = {port}\n")
+    for directory, port in [
+        (home / "ours", 9001),
+        (home / "user" / ".config" / "hephaistos", 9002),
+    ]:
+        directory.mkdir(parents=True)
+        (directory / "config.toml").write_text(f"[server]\nport = {port}\n")
     monkeypatch.setenv(config.variable("server.port"), "9003")
     assert guards.real_places().ports == {guards.DAEMON_PORT, 9001, 9002, 9003}
 
 
-#: Tests that reach a real folder, as the guards record it, in a run of their own.
+#: Tests that reach a real directory, as the guards record it, in a run of their own.
 REACHING = """
 import contextlib
 from pathlib import Path
@@ -190,22 +193,22 @@ import pytest
 import guards
 from support import Reaped, eventually
 
-FOLDER = Path(guards.PLACES.folders[0])
+DIRECTORY = Path(guards.PLACES.directories[0])
 
 
 def test_caught():
     with contextlib.suppress(Exception):
-        (FOLDER / "caught").mkdir(parents=True)
+        (DIRECTORY / "caught").mkdir(parents=True)
 
 
 @pytest.mark.xfail(strict=True)
 def test_xfailed():
-    (FOLDER / "xfailed").mkdir(parents=True)
+    (DIRECTORY / "xfailed").mkdir(parents=True)
 
 
 def test_skipped():
     with contextlib.suppress(Exception):
-        (FOLDER / "skipped").mkdir(parents=True)
+        (DIRECTORY / "skipped").mkdir(parents=True)
     pytest.skip("after reaching it")
 
 
@@ -244,7 +247,7 @@ def test_a_test_that_reaches_or_leaves_its_files_fails_whatever_its_outcome(
     pytester.makepyfile(test_reaching=REACHING)
     result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--import-mode=importlib")
     result.assert_outcomes(failed=6, errors=1)
-    result.stdout.fnmatch_lines(["*os.mkdir */caught: in a real folder of hephaistos*"])
+    result.stdout.fnmatch_lines(["*os.mkdir */caught: in a real directory of hephaistos*"])
     result.stdout.fnmatch_lines(["*HOME is /nonexistent/hephaistos-tests/user, not in *"])
     result.stdout.no_fnmatch_line("*never runs*")
     assert not list(pytester.path.rglob("caught"))
@@ -285,9 +288,9 @@ def test_a_run_that_leaves_a_process_running_fails(
 
 
 def _aliased(path: str) -> str:
-    """Another name of the socket at `path`, through its folder and `..`."""
-    folder = Path(path).parent
-    return str(folder / ".." / folder.name / Path(path).name)
+    """Another name of the socket at `path`, through its directory and `..`."""
+    directory = Path(path).parent
+    return str(directory / ".." / directory.name / Path(path).name)
 
 
 ANOTHER = "another machine"
@@ -335,13 +338,13 @@ def test_the_audit_hook_refuses_what_reaches_the_network_or_the_real_daemon(
 
 
 def test_the_real_tmux_sockets_are_those_of_the_daemon_and_of_tmux() -> None:
-    folder = Path(next(iter(guards.PLACES.sockets))).parent
-    assert folder.name == f"tmux-{os.getuid()}"
+    directory = Path(next(iter(guards.PLACES.sockets))).parent
+    assert directory.name == f"tmux-{os.getuid()}"
     assert {Path(each).name for each in guards.PLACES.sockets} >= {"default", "hephaistos"}
 
 
 def test_the_audit_hook_lets_this_machine_through(tmp_path: Path) -> None:
-    """A Server of a test on another port, and a Unix socket in a temporary folder."""
+    """A Server of a test on another port, and a Unix socket in a temporary directory."""
     with socket.create_server(("127.0.0.1", 0)) as server:
         port = server.getsockname()[1]
         with socket.create_connection(("127.0.0.1", port)):

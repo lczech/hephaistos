@@ -191,23 +191,23 @@ def test_lists_without_git_s_letters_where_git_fails(
     assert all(entry.status is None for entry in found.entries)
 
 
-def test_gives_a_folder_s_state_to_all_in_it(tmp_path: Path) -> None:
+def test_gives_a_directory_s_state_to_all_in_it(tmp_path: Path) -> None:
     repo = create(tmp_path / "repo")
     (repo / ".gitignore").write_text("build/\n")
     git(repo, "add", ".")
     git(repo, "commit", "--quiet", "-m", "ignore")
-    for folder in ("build/sub", "fresh/deep"):
-        (repo / folder).mkdir(parents=True)
-        (repo / folder / "a").write_text("")
+    for directory in ("build/sub", "fresh/deep"):
+        (repo / directory).mkdir(parents=True)
+        (repo / directory / "a").write_text("")
 
-    for folder in ("build", "build/sub"):  # git says only `build/`
-        found = files.listing(repo / folder, frozenset({"git"}), max_entries=100)
-        assert all(entry.ignored for entry in found.entries), folder
+    for directory in ("build", "build/sub"):  # git says only `build/`
+        found = files.listing(repo / directory, frozenset({"git"}), max_entries=100)
+        assert all(entry.ignored for entry in found.entries), directory
         assert all(entry.status is None for entry in found.entries)
-    for folder in ("fresh", "fresh/deep"):  # git says only `fresh/`, or `fresh/deep/`
-        found = files.listing(repo / folder, frozenset({"git"}), max_entries=100)
+    for directory in ("fresh", "fresh/deep"):  # git says only `fresh/`, or `fresh/deep/`
+        found = files.listing(repo / directory, frozenset({"git"}), max_entries=100)
         letters = {(entry.status, entry.index, entry.worktree) for entry in found.entries}
-        assert letters == {("?", "?", "?")}, folder
+        assert letters == {("?", "?", "?")}, directory
         assert not any(entry.ignored for entry in found.entries)
 
 

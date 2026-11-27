@@ -21,7 +21,7 @@ Git history, the ADRs and the design docs hold the details.
   `ExplorerView.browser.test.tsx` "starts a row's icon where its parent's name does" failed once in WebKit inside `userEvent.click` (`e.includes` of undefined); it passed alone three times, and timed out once in Firefox in a full run (2026-11-12).
   `DiffView.browser.test.tsx` "marks the matches drawn, the current one apart" timed out in two full runs, in Chromium and Firefox (2026-11-12); it passes alone, and passed in the next two full runs.
   In Firefox, in one full run (2026-11-13): `List.browser.test.tsx` "moves its rows stuck as the page scrolls, without drawing its rows anew" and `ExplorerView.browser.test.tsx` "shows the guides of rows within folders only while the pointer is over the list"; both files passed alone.
-- A match the Explorer's find found in a folder holding more entries than `files.max_entries` vanishes once that folder's listing comes, which stops at the limit, and stepping through the matches skips it (found by a review, 2026-11-11).
+- A match the Explorer's find found in a directory holding more entries than `files.max_entries` vanishes once that directory's listing comes, which stops at the limit, and stepping through the matches skips it (found by a review, 2026-11-11).
 - For the steps of xterm.js and Monaco: check their own controls against the rule that every button, field and text area takes the page's font (`theme.css`), which reaches theirs too.
 - A sweep of ordinary possessives, which [style](../style.md) discourages (the user asked, 2026-11-08): about 1800 in 307 files, most in `src/hephaistos` and `gui/web/src`.
   First the text that users read and the docs (about 400), then comments and docstrings per area; each part rewritten by hand and reviewed.

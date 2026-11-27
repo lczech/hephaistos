@@ -1,7 +1,7 @@
 # Views
 
 What each kind of View shows, and what they share.
-Each kind has a folder in `views/` ([layout](layout.md#views-and-dockview)).
+Each kind has a directory in `views/` ([layout](layout.md#views-and-dockview)).
 
 ## Shared
 
@@ -10,7 +10,7 @@ Each kind has a folder in `views/` ([layout](layout.md#views-and-dockview)).
 A View starts with its bar (`ViewBar`): what it shows or compares first, its toggles and links at its end, as icons alone.
 The buttons at its end come in groups, a line between two (`BarGroup`), always in this order, also in Views to come:
 1. Toggles: buttons that switch a state of the View and show it, find first (hidden files, side by side, all files or directories unfolded, layout).
-2. Actions: buttons that do something once (close all folders, Refresh).
+2. Actions: buttons that do something once ("Close all folders", Refresh).
 3. Other Views: the links to them.
 A group without buttons leaves no line.
 Below it, the View fills the rest of its Panel (`ViewPage`).
@@ -164,9 +164,9 @@ A table's rows come newest first, with their columns as the Server describes the
 The Changes View lists the files a comparison changes, grouped and nested as chosen ([comparisons](#comparisons)).
 A file's row opens its Diff; directories and groups fold.
 A toggle in the bar, before that of the tree, folds all directories at once, in every group, in a tree or flat, or unfolds them all; neither is on while mixed.
-Folding closes new folders too; unfolding leaves them closed, as opening one asks for its files.
-Untracked files and new folders, which may be anything left lying about, come last where they have a group of their own.
-In one list, they sort among the others, new folders first, as directories come before files.
+Folding closes new directories too; unfolding leaves them closed, as opening one asks for its files.
+Untracked files and new directories, which may be anything left lying about, come last where they have a group of their own.
+In one list, they sort among the others, new directories first, as directories come before files.
 
 ## Diff
 
@@ -209,7 +209,7 @@ The Changes View keeps its own folds so (`hephaistos.folds.changes`).
 Each part of a View folds apart from others showing the same directories: the stack and its untracked files, each group of Changes.
 A directory's fold holds for all below it, however its header reads; one by its path below a folded one says so, and shows with it.
 A toggle in the bar folds all files at once, leaving their headers as an index, or unfolds all; neither is on while mixed.
-Untracked files and new folders come last, listed as Changes lists them, each file's diff shown below its row once opened, or all at once.
+Untracked files and new directories come last, listed as Changes lists them, each file's diff shown below its row once opened, or all at once.
 
 ### Look
 
@@ -236,7 +236,7 @@ It lists by date, newest first, or topologically, each line of commits together,
 It shows all files or one path (`path`), a file's renames marked where they happened.
 A search (`search`) keeps only commits whose message has all words searched for, in any order and case.
 For a hash, its commit comes first; else it says where it is: on other branches, offered to show it there, or not changing the path, offered with all files.
-The refs of a commit show as small badges framed in orange before its subject, each with its icon: HEAD, branches, remote branches, tags; with the graph, that of a branch in the colour of its line ([the graph](#the-graph)).
+The refs of a commit show as small badges framed in orange before its subject, each with its icon: HEAD, branches, remote-tracking branches, tags; with the graph, that of a branch in the colour of its line ([the graph](#the-graph)).
 On a row, at most two show, HEAD and then main or master first, so the subject still shows; the rest are counted, named on hovering, and all show in the commit box, wrapping there, while a row keeps them in its one line, cut off where the cell ends.
 A row opens all about its commit: the commit box, also under a commit's Changes and in a commit Event's details.
 While HEAD's commits show, a row above them says what is not committed, with its Changes and Diff.
@@ -309,45 +309,45 @@ The Explorer View shows what a Directory holds, as a tree (`explorer?path=…`),
 With `root`, it never shows a Directory above that one, `root` itself without `path` or for a `path` outside it.
 `root` shapes the View only: the Server lists any Directory for the Token, as the command line would.
 The bar shows the path, from the name of `root`, else from `~` under the home directory, each part showing that Directory instead, in the same Panel; it shows once the home directory is known, so that it does not change from `/home/me` to `~`.
-"Go into folder", in the menu of the row of a folder, shows that folder instead, as the parts of the path go back up.
+"Go into folder", in the menu of the row of a directory, shows that directory instead, as the parts of the path go back up.
 The bar makes a new Terminal in the Directory shown; where it lies in a registered Checkout, it links after that to its History, Changes and Diff, as the row of the Checkout in Repositories does, after the reload button, as Changes and the Diff place theirs.
-Folders come first, then files, by name as people sort them: case ignored, numbers by their value, as VS Code does.
-A folder opens and closes; it is asked for once opened, or once pointed at or focused, so that opening shows it at once.
-A folder known to show nothing, once its listing came, opened or asked for ahead, or as the size column says `0 items`, has no chevron, keeps its closed icon and opens nothing, as VS Code has it; one holding only hidden entries is so while they are left out.
+Directories come first, then files, by name as people sort them: case ignored, numbers by their value, as VS Code does.
+A directory opens and closes; it is asked for once opened, or once pointed at or focused, so that opening shows it at once.
+A directory known to show nothing, once its listing came, opened or asked for ahead, or as the size column says `0 items`, has no chevron, keeps its closed icon and opens nothing, as VS Code has it; one holding only hidden entries is so while they are left out.
 What is opened is kept per browser for each Directory shown (`hephaistos.folds.explorer`); "Close all folders" closes them.
-A folder holding just one folder and nothing else opens through it, the two shown joined: `src/hephaistos`; not a symlink, which may lead back to a folder above it.
-A registered Checkout's top is never joined, as its own row says what it is: a folder holding only it keeps its row, the Checkout its row below.
+A directory holding just one directory and nothing else opens through it, the two shown joined: `src/hephaistos`; not a symlink, which may lead back to a directory above it.
+A registered Checkout's top is never joined, as its own row says what it is: a directory holding only it keeps its row, the Checkout its row below.
 Hidden entries, whose names start with `.`, show in italics, as the file system hides them; a toggle leaves them out, kept per browser for all Explorers (`hephaistos.explorer`).
-Names are coloured as git's letter for them says, as Changes colours its kinds of change: added and untracked green, modified, renamed and type changed amber, unmerged red; folders with changes below them amber.
-Ignored entries show quieter, as does `.git`, git's own, so that the colour says what git tracks: a hidden folder git tracks, as `.github`, shows in italics in the colour of the tracked.
-A column shows the letter, or a dot for changes below a folder; its tooltip spells out what is staged and what is not.
-A file's size shows its amount, then its unit; a folder's, its number of entries, as GNOME's Files shows it, then `items`; either in a box as wide as the widest, so that all numbers line up.
-The size and the time last modified are columns hidden until shown, as each costs a `stat` per entry: what a folder holds is asked for twice, its names and kinds to show at once, then git's letters and the shown columns' fields to fill in; showing another column keeps the fields shown until its answer comes.
+Names are coloured as git's letter for them says, as Changes colours its kinds of change: added and untracked green, modified, renamed and type changed amber, unmerged red; directories with changes below them amber.
+Ignored entries show quieter, as does `.git`, git's own, so that the colour says what git tracks: a hidden directory git tracks, as `.github`, shows in italics in the colour of the tracked.
+A column shows the letter, or a dot for changes below a directory; its tooltip spells out what is staged and what is not.
+A file's size shows its amount, then its unit; a directory's, its number of entries, as GNOME's Files shows it, then `items`; either in a box as wide as the widest, so that all numbers line up.
+The size and the time last modified are columns hidden until shown, as each costs a `stat` per entry: what a directory holds is asked for twice, its names and kinds to show at once, then git's letters and the shown columns' fields to fill in; showing another column keeps the fields shown until its answer comes.
 On a hint or focus, only the second is asked again, as it holds the names too.
-Icons say what an entry is: a folder, open or not; a Checkout's top, registered; a symlink, to a file or a folder, or pointing nowhere, in the problem colour; a folder this user may not list (403); else a file's kind.
+Icons say what an entry is: a directory, open or not; a Checkout's top, registered; a symlink, to a file or a directory, or pointing nowhere, in the problem colour; a directory this user may not list (403); else a file's kind.
 A file's kind comes from its name: exact names first, ours then GitHub's Linguist's (`CMakeLists.txt`), but for locks and configs, which our extensions say better than Linguist's formats (`uv.lock`); then extensions, our own table first, for binary files and some we show otherwise, then Linguist's, by the language's type or, for a few, the language (`components/files/kinds.ts`).
 Extensions Linguist leaves undecided, as languages of different types claim them, are listed in a test, so that an update leaving more fails there.
 Files open nothing yet.
-Pointing at a row shows its links after its name: a new Terminal in a folder; its History, inside a registered Checkout or for the top of one, all its files, not for what git ignores or does not track, as it has no commits of those, nor for `.git`, and before it its Diff since HEAD, for a file with changes.
-Its menu has them too, after going into a folder, then copying its absolute path, and its path in its Checkout.
+Pointing at a row shows its links after its name: a new Terminal in a directory; its History, inside a registered Checkout or for the top of one, all its files, not for what git ignores or does not track, as it has no commits of those, nor for `.git`, and before it its Diff since HEAD, for a file with changes.
+Its menu has them too, after going into a directory, then copying its absolute path, and its path in its Checkout.
 What was copied shows in the status bar for a while (`notice.ts`).
 A file's row is marked while a Diff of it comparing the working tree, either way, is shown in any Group, from wherever it was opened: it is about the file as the Explorer shows it, on disk; a commit's changes or the staged ones are not.
 It is asked again on a hint, on focus and by its reload button.
 The Explorer opens from the row of a Checkout in Repositories, limited to it (`root`), and from the View menu, at the home directory.
-Its menu has the new Terminal, "Terminal", after going into a folder.
+Its menu has the new Terminal, "Terminal", after going into a directory.
 
 ### Finding by name
 
-The Explorer finds files and folders below its Directory by name, in the find row ([interaction](interaction.md#find)), opened by its bar's button or Ctrl+F.
+The Explorer finds files and directories below its Directory by name, in the find row ([interaction](interaction.md#find)), opened by its bar's button or Ctrl+F.
 It matches names as typed, or, where what is typed has a `/`, paths below the Directory: `explorer/col`.
 The Server lists every path below once as the row opens (`/api/files/paths`), and the find row's worker matches them, so typing asks for nothing; the list is asked again on focus and by the reload button, not on hints, as listing all may take seconds.
-It finds what the tree would show: hidden entries only while they show; what git ignores only with the row's own toggle (`ignored` in the fragment), as ignored folders such as `node_modules` would drown the rest.
-The tree shows only the matches, in the folders holding them, each folder its own row, not joined, as each may be a match; a folder matched that holds no other match opens to all it holds.
+It finds what the tree would show: hidden entries only while they show; what git ignores only with the row's own toggle (`ignored` in the fragment), as ignored directories such as `node_modules` would drown the rest.
+The tree shows only the matches, in the directories holding them, each directory its own row, not joined, as each may be a match; a directory matched that holds no other match opens to all it holds.
 It shows the first 1,000 paths matched, in the order listed, and the row says so, as it says when listing stopped at `files.max_paths` or after `files.search_seconds`; its limit counts paths, not matches, as a name may match many times.
 While it finds again, or lists the paths again below the same Directory, it shows what it found before, in the paths it found it in.
-Their rows show at once from the list, their fields once their folders' listings come; a folder holding matches is asked for once its row comes into view, or near it, not all at once.
+Their rows show at once from the list, their fields once their directories' listings come; a directory holding matches is asked for once its row comes into view, or near it, not all at once.
 Until it has found something, it says it is finding, rather than show the whole tree.
-The folders holding matches open for the search only, apart from those kept; folding one, or "Close all folders", hides its matches until the search ends or looks for something else, which starts with all its folders open.
-Enter and Shift+Enter step through the matches in the tree's order, opening the folders holding the one stepped to and scrolling it into view below the rows stuck above it.
-Closing the row shows the tree as kept, with the folders holding the match stepped to opened, scrolled to it.
+The directories holding matches open for the search only, apart from those kept; folding one, or "Close all folders", hides its matches until the search ends or looks for something else, which starts with all its directories open.
+Enter and Shift+Enter step through the matches in the tree's order, opening the directories holding the one stepped to and scrolling it into view below the rows stuck above it.
+Closing the row shows the tree as kept, with the directories holding the match stepped to opened, scrolled to it.
 Showing another Directory searches that one.

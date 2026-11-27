@@ -135,7 +135,7 @@ def xdg_directory(env: Mapping[str, str], variable: str, default: str) -> Path:
 def absolute_home(env: MutableMapping[str, str] = os.environ) -> None:
     """Makes a relative HEPHAISTOS_HOME absolute against the current directory.
 
-    Done once at start, so that the systemd unit, the launcher entry and the processes started get
+    Done once at start, so that the systemd unit, the desktop entry and the processes started get
     a path that means the same directory from any other directory.
     """
     if (home := env.get(HOME_VARIABLE)) and not Path(home).is_absolute():

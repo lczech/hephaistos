@@ -1000,14 +1000,14 @@ describe("going to a branch, tag or commit in the Graph View", () => {
     await waitFor(() => expect(document.activeElement).toHaveTextContent("Commit o"));
     expect(goTo()).toHaveTextContent("Go to…"); // holding nothing
     expect(screen.getByRole("status")).toHaveTextContent(/^graph\?clone=clone-proj$/); // nor kept
-    // Its commits are searched for in the walk of the Graph; remote branches not offered.
+    // Its commits are searched for in the walk of the Graph; remote-tracking branches not offered.
     const searched = requests
       .map((request) => new URL(request.url))
       .filter((url) => url.pathname === "/api/history" && url.searchParams.has("everywhere"));
     expect(searched).toEqual([]);
   });
 
-  it("offers no remote branches, and searches commits in the walk of the Graph", async () => {
+  it("offers no remote-tracking branches, and searches commits in the walk of the Graph", async () => {
     // Searching by a message: its commits found and picked are tested by hash, below.
     const remote = { ...branch("origin/main", "m"), full: "refs/remotes/origin/main" };
     const pages = [

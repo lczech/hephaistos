@@ -142,7 +142,7 @@ Refs are named by their full names (`refs/heads/main`), never mistaken for anoth
 
 Find searches a View's content from a row below its bar (`components/find/`), opened by a button at the bar's end or Ctrl+F.
 Where the View is narrow, its field narrows, down to a few words, before what follows it wraps.
-The Diff finds in its diffs ([views](views.md#finding)), the Explorer files and folders by name ([views](views.md#finding-by-name)), with a toggle of its own; Terminals are to follow.
+The Diff finds in its diffs ([views](views.md#finding)), the Explorer files and directories by name ([views](views.md#finding-by-name)), with a toggle of its own; Terminals are to follow.
 It matches as typed, or matching case, whole words, or a regular expression.
 Regular expressions are those of JavaScript, with `\w`, `\b` and `\d` meaning words and digits in any script, as whole words do.
 What is typed is looked for once typing pauses for 150 ms, or at once on Enter, an option or leaving the field: each key draws the field alone, not all the View shows, which may be many rows.

@@ -1,9 +1,9 @@
-"""Every path below a Directory, to find files and folders by name; read now, nothing stored.
+"""Every path below a Directory, to find files and directories by name; read now, nothing stored.
 
 The GUI matches the paths itself, as typed, so that typing asks for nothing; the CLI matches them
 here (`matching`), with Python's regular expressions. Inside a working tree, git lists them
 (`git ls-files`), leaving out what it ignores; elsewhere, or with what git ignores, a walk does,
-breadth first. Neither goes into `.git` folders below the Directory, nor follows symlinks.
+breadth first. Neither goes into `.git` directories below the Directory, nor follows symlinks.
 Listing stops at a number of paths or after some seconds, saying which; only reads.
 """
 
@@ -27,7 +27,7 @@ _SUBMODULE = "160000"  # the mode git gives a submodule's commit in the index
 
 @dataclass(frozen=True)
 class Paths:
-    """The paths below a Directory, by name; a folder's ending in `/`.
+    """The paths below a Directory, by name; a directory's ending in `/`.
 
     `stopped` says why there may be more: `max_paths` listed, or `time` up; `limit`, the number
     of paths or seconds it stopped at.
@@ -46,7 +46,7 @@ class _Stopped(Exception):  # noqa: N818 - not an error: listing is done
 
 
 class _Listing:
-    """Paths found so far, their folders first; what is left to walk; when to stop."""
+    """Paths found so far, their directories first; what is left to walk; when to stop."""
 
     def __init__(self, *, hidden: bool, ignored: bool, max_paths: int, seconds: float) -> None:
         self.hidden = hidden
@@ -54,10 +54,10 @@ class _Listing:
         self.max_paths = max_paths
         self.deadline = time.monotonic() + seconds
         self.found: dict[str, None] = {}  # in order, once each
-        self.left: deque[tuple[Path, str]] = deque()  # folders to walk, with their paths
+        self.left: deque[tuple[Path, str]] = deque()  # directories to walk, with their paths
 
     def add(self, path: str) -> None:
-        """Adds a path, `src/` for a folder; stops at one more than the limit."""
+        """Adds a path, `src/` for a directory; stops at one more than the limit."""
         if path not in self.found:
             if len(self.found) >= self.max_paths:
                 raise _Stopped("max_paths")
@@ -69,27 +69,27 @@ class _Listing:
             raise _Stopped("time")
 
     def shown(self, relative: str) -> bool:
-        """Whether a path below a folder listed is listed: not hidden, unless hidden ones are."""
+        """Whether a path below a directory listed is listed: not hidden, unless hidden ones are."""
         return self.hidden or not any(part.startswith(".") for part in relative.split("/"))
 
 
-def _from_git(folder: Path, prefix: str, listing: _Listing) -> None:
-    """The paths git lists below a working tree's `folder`.
+def _from_git(directory: Path, prefix: str, listing: _Listing) -> None:
+    """The paths git lists below a working tree's `directory`.
 
     Not those tracked but deleted, nor untracked but ignored. Working trees in it, submodules or
     not, are walked in turn, which lists them alike. Its own `.git` by its name, as a walk would.
     """
     try:
-        mode = (folder / ".git").lstat().st_mode
+        mode = (directory / ".git").lstat().st_mode
     except OSError:
         mode = None  # inside a working tree, not at its top
     if mode is not None and listing.shown(".git"):
         listing.add(f"{prefix}.git/" if stat.S_ISDIR(mode) else f"{prefix}.git")
-    staged = git.read(folder, "ls-files", "-z", "--stage")
+    staged = git.read(directory, "ls-files", "-z", "--stage")
     listing.in_time()
-    others = git.read(folder, "ls-files", "-z", "--others", "--exclude-standard")
+    others = git.read(directory, "ls-files", "-z", "--others", "--exclude-standard")
     listing.in_time()
-    deleted = set(git.read(folder, "ls-files", "-z", "--deleted").split("\0"))
+    deleted = set(git.read(directory, "ls-files", "-z", "--deleted").split("\0"))
     listing.in_time()
     found: list[str] = []
     for record in filter(None, staged.split("\0")):
@@ -104,22 +104,22 @@ def _from_git(folder: Path, prefix: str, listing: _Listing) -> None:
             listing.add(f"{prefix}{'/'.join(parts[:depth])}/")
         listing.add(f"{prefix}{path}")
         if path.endswith("/"):
-            listing.left.append((folder / path.rstrip("/"), f"{prefix}{path}"))
+            listing.left.append((directory / path.rstrip("/"), f"{prefix}{path}"))
 
 
-def _walk(folder: Path, prefix: str, listing: _Listing) -> None:
-    """The paths in `folder`, its folders left to walk.
+def _walk(directory: Path, prefix: str, listing: _Listing) -> None:
+    """The paths in `directory`, its directories left to walk.
 
     Through git if it is a working tree's top, unless with what git ignores.
     """
     try:
-        with os.scandir(folder) as found:
+        with os.scandir(directory) as found:
             items = sorted(found, key=lambda item: item.name)
     except OSError:
         return  # unreadable, or gone meanwhile
     if prefix and not listing.ignored and any(item.name == ".git" for item in items):
         try:
-            _from_git(folder, prefix, listing)
+            _from_git(directory, prefix, listing)
         except git.GitError:
             pass  # not a working tree after all: walked
         else:
@@ -139,7 +139,7 @@ def _walk(folder: Path, prefix: str, listing: _Listing) -> None:
 def _through_git(directory: Path) -> bool:
     """Whether git lists what is below `directory`: in a working tree, and not ignored there."""
     try:
-        # 0: ignored; 1: not, in a working tree; 128: in none, or inside a `.git` folder.
+        # 0: ignored; 1: not, in a working tree; 128: in none, or inside a `.git` directory.
         return git.run(directory, "check-ignore", "-q", ".").returncode == 1
     except git.GitError:
         return False

@@ -45,7 +45,7 @@ Our own software parts; see [technology stack](decisions/002-technology-stack.md
 
 Vocabulary used consistently, but not stored as entities.
 
-- **Directory**: any directory on a Filesystem. A Checkout is a directory.
+- **Directory**: any directory on a Filesystem. A Checkout is a directory. The GUI calls it a folder, as file managers do.
 - **Working directory**: the directory a process (Terminal, Agent) runs in. It may lie inside a Checkout.
 - **Subject**: what an Event is about: a Machine, Filesystem, Mount, Repository, Clone or Worktree, named by its name or its path.
 - **View**: what a Panel shows: its kind (e.g. Daemon, Events, a Repository table, a Terminal) and parameters (e.g. which Terminal).

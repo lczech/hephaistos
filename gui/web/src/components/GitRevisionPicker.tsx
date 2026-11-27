@@ -419,7 +419,7 @@ function RevisionList({
         {shown(fixedRows(above ? "above" : null))}
         {tabs.includes("branches") && shown(few("branch", "Branches", branches, refRow, above))}
         {tabs.includes("branches") &&
-          shown(few("remote", "Remote branches", remotes, refRow, above))}
+          shown(few("remote", "Remote-tracking branches", remotes, refRow, above))}
         {tabs.includes("tags") && shown(few("tag", "Tags", tags, refRow, above))}
         {tabs.includes("commits") && shown(few("commits", "Commits", commits, commitRow, above))}
       </>

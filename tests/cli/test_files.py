@@ -73,10 +73,10 @@ def test_shows_the_fields_asked_for(tmp_path: Path) -> None:
     ]
     (repo / "docs").mkdir()
     (repo / "docs" / "a.md").write_text("")
-    folders = runner.invoke(app, ["files", "list", str(repo), "--fields", "size"]).output.split(
+    directories = runner.invoke(app, ["files", "list", str(repo), "--fields", "size"]).output.split(
         "\n"
     )
-    assert next(line for line in folders if line.startswith("docs/")).split() == [
+    assert next(line for line in directories if line.startswith("docs/")).split() == [
         "docs/",
         "1",
         "item",

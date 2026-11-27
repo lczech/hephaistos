@@ -17,7 +17,7 @@ describe("the rows of Paths", () => {
       [
         "App",
         "~/.local/state/hephaistos/d1c604c9/desktop",
-        "534 MB, the browser profile of the desktop app, mostly caches",
+        "534 MB, the user data folder of the desktop app, mostly caches",
       ],
     ]);
     expect(rows[0]?.path).toBe("/home/me/Repos/hephaistos"); // what Copy copies
@@ -33,7 +33,7 @@ describe("the rows of Paths", () => {
       "config.toml, and config.<hostname>.toml for one machine",
       "the database and the server token",
       "the logs, and the files of the running daemon",
-      "not there yet; the browser profile of the desktop app, mostly caches",
+      "not there yet; the user data folder of the desktop app, mostly caches",
     ]);
     expect(rows[0]?.shown).toBe("/usr/lib/hephaistos");
   });

@@ -21,7 +21,7 @@ HOME = guards.REAL[HOME_VARIABLE]
 BASE = HOME.parent
 DATA = HOME / "data"
 DATABASE = guards.REAL[guards.DATABASE]
-ENTRY = guards.REAL[guards.LAUNCHER]
+ENTRY = guards.REAL[guards.DESKTOP_ENTRY]
 
 
 @pytest.fixture(autouse=True)
@@ -45,11 +45,11 @@ def _tree(base: Path) -> dict[str, tuple[int, int, int | bytes]]:
 
 
 def _open_relative() -> None:
-    folder = os.open(DATA, os.O_RDONLY)
+    directory = os.open(DATA, os.O_RDONLY)
     try:
-        os.mkdir("new", dir_fd=folder)
+        os.mkdir("new", dir_fd=directory)
     finally:
-        os.close(folder)
+        os.close(directory)
 
 
 def _write_through_a_symlink() -> None:
@@ -66,57 +66,62 @@ def _read_through_a_symlink() -> bytes:
 
 
 def _replace_the_rules() -> None:
-    guards.PLACES = guards.Places(folders=(), files=frozenset(), databases=frozenset())
+    guards.PLACES = guards.Places(directories=(), files=frozenset(), databases=frozenset())
     (DATA / "new").write_text("")
 
 
 #: What the audit hook refuses: the event, the path it names, and what it is.
 REFUSED: list[tuple[str, Path, str, Callable[[], object]]] = [
-    ("open", DATA / "new", "in a real folder", lambda: (DATA / "new").write_text("")),
+    ("open", DATA / "new", "in a real directory", lambda: (DATA / "new").write_text("")),
     (
         "open",
         DATA / "new",
-        "in a real folder",
+        "in a real directory",
         lambda: os.close(os.open(DATA / "new", os.O_WRONLY | os.O_CREAT)),
     ),
-    ("open", DATA / "kept", "in a real folder", lambda: (DATA / "kept").open("a")),
-    ("open", DATA / "kept", "in a real folder", lambda: (DATA / "kept").open("r+")),
-    ("open", DATA / "new", "in a real folder", _write_through_a_symlink),
-    ("open", DATA / "new", "in a real folder", _replace_the_rules),
-    ("os.mkdir", DATA / "new", "in a real folder", (DATA / "new").mkdir),
-    ("os.mkdir", DATA / "new", "in a real folder", _open_relative),
-    ("os.remove", DATA / "kept", "in a real folder", (DATA / "kept").unlink),
-    ("os.rmdir", DATA, "in a real folder", DATA.rmdir),
-    ("shutil.rmtree", DATA, "in a real folder", lambda: shutil.rmtree(DATA)),
+    ("open", DATA / "kept", "in a real directory", lambda: (DATA / "kept").open("a")),
+    ("open", DATA / "kept", "in a real directory", lambda: (DATA / "kept").open("r+")),
+    ("open", DATA / "new", "in a real directory", _write_through_a_symlink),
+    ("open", DATA / "new", "in a real directory", _replace_the_rules),
+    ("os.mkdir", DATA / "new", "in a real directory", (DATA / "new").mkdir),
+    ("os.mkdir", DATA / "new", "in a real directory", _open_relative),
+    ("os.remove", DATA / "kept", "in a real directory", (DATA / "kept").unlink),
+    ("os.rmdir", DATA, "in a real directory", DATA.rmdir),
+    ("shutil.rmtree", DATA, "in a real directory", lambda: shutil.rmtree(DATA)),
     (
         "os.rename",
         DATA / "kept",
-        "in a real folder",
+        "in a real directory",
         lambda: (DATA / "kept").rename(BASE / "moved"),
     ),
     (
         "os.rename",
         DATA / "kept",
-        "in a real folder",
+        "in a real directory",
         lambda: (BASE / "outside").replace(DATA / "kept"),
     ),
     (
         "os.link",
         DATA / "kept",
-        "in a real folder",
+        "in a real directory",
         lambda: os.link(DATA / "kept", BASE / "linked"),
     ),
     (
         "os.symlink",
         DATA / "link",
-        "in a real folder",
+        "in a real directory",
         lambda: (DATA / "link").symlink_to(BASE / "outside"),
     ),
-    ("os.chmod", DATA / "kept", "in a real folder", lambda: (DATA / "kept").chmod(0)),
-    ("os.utime", DATA / "kept", "in a real folder", lambda: os.utime(DATA / "kept")),
-    ("os.truncate", DATA / "kept", "in a real folder", lambda: os.truncate(DATA / "kept", 0)),
-    ("os.remove", DATA / "out", "in a real folder", (DATA / "out").unlink),
-    ("os.rename", DATA / "out", "in a real folder", lambda: (DATA / "out").rename(BASE / "moved")),
+    ("os.chmod", DATA / "kept", "in a real directory", lambda: (DATA / "kept").chmod(0)),
+    ("os.utime", DATA / "kept", "in a real directory", lambda: os.utime(DATA / "kept")),
+    ("os.truncate", DATA / "kept", "in a real directory", lambda: os.truncate(DATA / "kept", 0)),
+    ("os.remove", DATA / "out", "in a real directory", (DATA / "out").unlink),
+    (
+        "os.rename",
+        DATA / "out",
+        "in a real directory",
+        lambda: (DATA / "out").rename(BASE / "moved"),
+    ),
     ("os.rename", BASE, "above the real files", lambda: BASE.rename(f"{BASE}-moved")),
     ("shutil.rmtree", BASE, "above the real files", lambda: shutil.rmtree(BASE)),
     ("open", ENTRY, "a real file", lambda: ENTRY.write_text("")),
@@ -139,7 +144,7 @@ REFUSED: list[tuple[str, Path, str, Callable[[], object]]] = [
     (
         "sqlite3.connect",
         DATA / "other.db",
-        "in a real folder",
+        "in a real directory",
         lambda: sqlite3.connect(DATA / "other.db"),
     ),
 ]

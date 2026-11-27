@@ -24,7 +24,7 @@ def _tree(top: Path) -> Path:
     return top
 
 
-def test_walks_everything_below_folders_marked(tmp_path: Path) -> None:
+def test_walks_everything_below_directories_marked(tmp_path: Path) -> None:
     found = _paths(_tree(tmp_path / "d"))
     assert found.paths == (
         ".config/",
@@ -102,19 +102,19 @@ def test_walks_what_git_ignores_too_if_asked(tmp_path: Path) -> None:
     assert not [path for path in found.paths if path.startswith(".git/") and path != ".git/"]
 
 
-def test_lists_all_in_an_ignored_folder_searched(tmp_path: Path) -> None:
+def test_lists_all_in_an_ignored_directory_searched(tmp_path: Path) -> None:
     found = _paths(_repo(tmp_path) / "build")
     assert found.paths == ("out",)
 
 
-def test_lists_through_git_from_a_folder_below_the_top(tmp_path: Path) -> None:
+def test_lists_through_git_from_a_directory_below_the_top(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     (repo / "lib" / "build").mkdir()
     (repo / "lib" / "build" / "x").write_text("")  # ignored by the top's .gitignore
     assert _paths(repo / "lib").paths == ("kept.py",)
 
 
-def test_walks_into_working_trees_below_a_plain_folder(tmp_path: Path) -> None:
+def test_walks_into_working_trees_below_a_plain_directory(tmp_path: Path) -> None:
     _repo(tmp_path)
     found = _paths(tmp_path)
     assert "repo/lib/kept.py" in found.paths
@@ -158,7 +158,7 @@ def test_leaves_hidden_ones_out_of_git_s_list_unless_asked(tmp_path: Path) -> No
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root may list anything")
-def test_skips_folders_it_may_not_list(tmp_path: Path) -> None:
+def test_skips_directories_it_may_not_list(tmp_path: Path) -> None:
     top = _tree(tmp_path / "d")
     closed = top / "closed"
     closed.mkdir()

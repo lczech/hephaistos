@@ -17,7 +17,7 @@ From the git graph (2026-11-13), in History and the Graph View:
 - A stretch of the Graph View with branch tips only, opened in place, its commits laid out between the tips around it (user, 2026-11-13: harder to design and build than going to it).
 - A branch highlighted with its own commits, back to its merge base.
 - Hues for the lanes of merged branches, from their merge messages ("Merge branch 'x'"), rather than muted ones.
-- Remote branches in the Graph View.
+- Remote-tracking branches in the Graph View.
 - A graph in the CLI (user, 2026-11-11: later, if at all): `hephaistos history --graph`, passing to `git log --graph --branches` in the Checkout picked by our names; later on other Machines too.
 
 ## Changes and Diff
@@ -31,7 +31,7 @@ From the git graph (2026-11-13), in History and the Graph View:
 - Speed: folding big stacks still spends about 340 ms in layout reads by the virtualizer of Pierre.
 - The bundle: lazy loading of the popover in `GitRevisionPicker` (+47 kB gzipped); the user has not decided.
 - Groups by steps for a comparison that ends at the working tree (2026-11-16): committed since `<from>` (from it to HEAD), staged, not staged and untracked, which make up the whole comparison, as the groups of git status do from HEAD.
-  In the one list, untracked files and new folders would come last too, as they do where they have a group of their own, and in the stacked Diff.
+  In the one list, untracked files and new directories would come last too, as they do where they have a group of their own, and in the stacked Diff.
 - A single-file Diff View subscribes to the Repositories only for the title of its stack, so it redraws whenever they change (2026-11-16).
 
 ## Find

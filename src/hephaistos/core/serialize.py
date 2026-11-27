@@ -810,7 +810,7 @@ def log_json(
 
 
 class ChangeJson(TypedDict):
-    """A changed file, or a new folder (its path ending in `/`) with the files in it.
+    """A changed file, or a new directory (its path ending in `/`) with the files in it.
 
     Lines are counted for text; sizes, in bytes, are given for files without counted lines.
     """
@@ -818,13 +818,13 @@ class ChangeJson(TypedDict):
     path: str
     status: str  # git's letter: A, M, D, R, T; U unmerged; ? untracked
     original: str | None  # the path before a rename
-    added: int | None  # None for binary files, those too large, and folders
+    added: int | None  # None for binary files, those too large, and directories
     removed: int | None
     binary: bool
     size: int | None  # of the new version; None if deleted, or not needed
     old_size: int | None  # of the old version; None if added, or not needed
-    files: int | None  # in a new folder; at most 10,000 are counted
-    more_files: bool  # a new folder with more files than counted
+    files: int | None  # in a new directory; at most 10,000 are counted
+    more_files: bool  # a new directory with more files than counted
 
 
 # A group of changes: those `from` one state `to` another, at most `gui.diff.max_files` of
@@ -1189,7 +1189,7 @@ class FileEntryJson(TypedDict):
     target: str | None  # a symlink's, as it reads
     to: Literal["file", "directory", "other"] | None  # what a symlink points to; null if broken
     size: int | None  # in bytes, a file's
-    items: int | None  # a folder's entries, with `size`; null if it cannot be listed
+    items: int | None  # a directory's entries, with `size`; null if it cannot be listed
     modified: str | None
     status: str | None  # git's letter shown: U unmerged, else the working tree's, else the index's
     index: str | None  # git's letter for what is staged: M, T, A, R, D; ? untracked
@@ -1235,7 +1235,7 @@ def files_json(found: files.Listing) -> FilesJson:
 
 
 class PathsJson(TypedDict):
-    """The paths below a Directory, by name, a folder's ending in `/`.
+    """The paths below a Directory, by name, a directory's ending in `/`.
 
     At most `files.max_paths`, found within `files.search_seconds`. `stopped` says why there may
     be more: `max_paths` listed, or `time` up; `limit`, the number of paths or seconds it stopped

@@ -312,7 +312,7 @@ def commit(top: Path, name: str) -> str | None:
 _REF_KINDS = (
     ("refs/heads/", "the branch"),
     ("refs/tags/", "the tag"),
-    ("refs/remotes/", "the remote branch"),
+    ("refs/remotes/", "the remote-tracking branch"),
 )
 _HASH = re.compile(r"[0-9a-f]{7,64}")
 
@@ -710,7 +710,7 @@ def snapshot(location: Location) -> Snapshot:
 
 
 def root_commits(location: Location, *, include_head: bool = True) -> tuple[str, ...]:
-    """The commits without parents, reachable from HEAD and all local and remote branches.
+    """The commits without parents, reachable from HEAD and all local and remote-tracking branches.
 
     Not the commits a shallow repository is cut off at: git shows them without parents, though
     fetching more history gives them some.

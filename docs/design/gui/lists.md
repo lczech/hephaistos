@@ -6,7 +6,7 @@ How the GUI's lists work (`components/list/`).
 
 TanStack Table (`@tanstack/react-table`, headless) holds a list's columns and their state.
 Views render them as CSS grids of their own markup.
-A View defines its columns once, as TanStack asks, or from what shapes them alone, as a list of commits from the lanes of its graph; what its cells need that changes, e.g. the folders open, reaches them through the table's `meta` (`ListMeta`, to which each View adds its own fields), so that React updates what a cell draws instead of building it anew.
+A View defines its columns once, as TanStack asks, or from what shapes them alone, as a list of commits from the lanes of its graph; what its cells need that changes, e.g. the directories open, reaches them through the table's `meta` (`ListMeta`, to which each View adds its own fields), so that React updates what a cell draws instead of building it anew.
 Widths reach the grid as CSS variables.
 The header and each row lay out the same columns, each on its own, not as subgrids of one grid: so that a change in one row, even its actions shown on hover, does not lay out all the others again.
 So a column's width is the same in every row, never sized by its cells (`max-content`); one sized by what it shows is set by its View, as the Changes list's lines (`vars`).
@@ -24,7 +24,7 @@ A row opens by the button in its first cell, or by a click anywhere else on it b
 The cells of a row update in place as their data comes again, so a selection, the focus or a tooltip in them stays: `List` calls the `cell` of each column, which therefore calls no hooks itself, rather than rendering it as a component, which a View building its columns anew would make a new one each time.
 What a row opens, and how it shows that, is in [interaction](interaction.md#rows):
 - details below it;
-- the rows within it, where it folds (`getSubRows`, `data-depth`): the Changes View's groups, directories with changes, and new folders, whose files are asked for once opened;
+- the rows within it, where it folds (`getSubRows`, `data-depth`): the Changes View's groups, directories with changes, and new directories, whose files are asked for once opened;
 - another View, as a link does, e.g. a changed file its Diff;
 - nothing, where it shows all it has, e.g. a note.
 
@@ -32,7 +32,7 @@ A row may have actions: icons after what names it, shown while it is pointed at 
 A View may ask for what a row opens as it is pointed at or focused (`ahead`), and for what it shows as it comes into view, or near it (`seen`): as it is drawn, and again as the rows or what the View asks change.
 It may have a menu, by the right button, a long press, or the menu key or Shift+F10 on the row, not in its details, which leave it to the browser, as a row without a menu does (`menu`, `RowMenu`, a [`ContextMenu`](interaction.md#controls)): what can be done with it, in groups, each by its icon, a View's in its family's colour.
 The keys move between rows and open them ([interaction](interaction.md#keys)).
-The row focused is the only selection (`aria-selected`), by its ID, so that it stays as rows change: once it goes, the row holding it takes the focus, as a folder closed, else the row now at its place, or the one before where it was the last.
+The row focused is the only selection (`aria-selected`), by its ID, so that it stays as rows change: once it goes, the row holding it takes the focus, as a directory closed, else the row now at its place, or the one before where it was the last.
 A click focuses its row too, its square's button included, so that the keys go on from there; a click within its details focuses them, not the row, so that the keys scroll there as on any page, but for Escape.
 Rows are one stop of Tab, the row focused, else the first in view; only that row reaches by Tab what it holds, the others' links and buttons left out while drawn (`data-untabbed`), also those coming later, in shadow DOM too, as a diff's; and the button opening a row never, as the keys do.
 The row focused stays drawn while scrolled away, so as to keep the focus.
@@ -55,7 +55,7 @@ axe checks the ARIA of lists in the browser tests (`axe-core`): in columns and t
 
 A list's tree knows its rows only as rows holding rows (`tree.ts`, `TreeCells.tsx`), whatever they are.
 What a row holds may be asked for once it is opened; notes stand in for it meanwhile, say why it cannot be shown, or how many more there are than listed.
-Rows beside each other come in their View's order: by a rank first, whatever the direction, e.g. folders before files; then by the column sorted by, rows without a value last either way; ties by a fallback column.
+Rows beside each other come in their View's order: by a rank first, whatever the direction, e.g. directories before files; then by the column sorted by, rows without a value last either way; ties by a fallback column.
 The order is ours, not TanStack's sorting, as the Diff's stack, which is not a list, shows its files in the same order.
 What is folded or opened is kept per browser as named sets of strings (`hephaistos.folds.<name>`), for what the tree shows, e.g. a Checkout: row IDs, or what a View names its rows by, as Changes by paths and groups' names.
 A row is a step further in for each level, its chevron moved as far, before what it is, so that its icon starts where its parent's name does.
@@ -80,7 +80,7 @@ The header covers the pixel above itself with the background, at its scroll edge
 A row's tone is its own, not that of the rows within it.
 While the list is pointed at, a thin line runs below each open row's chevron, through the rows within it.
 
-Trees of paths are `components/files/`': the directories flat paths lie in, a directory holding a single directory and nothing else joined with it; folds by path, a folded directory folding all below it; and paths after their icon, the folder quieter.
+Trees of paths are `components/files/`': the directories flat paths lie in, a directory holding a single directory and nothing else joined with it; folds by path, a folded directory folding all below it; and paths after their icon, the directory quieter.
 
 ## Sorting
 

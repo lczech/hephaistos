@@ -143,20 +143,20 @@ A clone matching several Repositories, or whose new Repository's name is taken, 
 
 `files list` lists what a directory holds, by name, as the GUI's Explorer asks for it: one directory, not what is below its directories.
 It lists any directory this user may, not only Checkouts, hidden entries too.
-Names and kinds come with the listing; `--fields` asks for more, as each costs more: `size` and `modified` a `stat` each, and a folder's size, its number of entries, a listing of it; `git` one `git status` of the directory, inside a working tree.
+Names and kinds come with the listing; `--fields` asks for more, as each costs more: `size` and `modified` a `stat` each, and a directory's size, its number of entries, a listing of it; `git` one `git status` of the directory, inside a working tree.
 git's letters are shown as `git status --short` shows them, staged then not: `M` modified, `A` added, `R` renamed, `U` unmerged, `??` untracked, `!!` ignored; `*` marks directories with changes below them.
-Inside a folder git reports as a whole, untracked or ignored, as `build/`, every entry has its letters, as git would give each.
+Inside a directory git reports as a whole, untracked or ignored, as `build/`, every entry has its letters, as git would give each.
 The JSON has both letters (`index`, `worktree`) and the one a GUI shows (`status`): unmerged, else the working tree's, else the index's, as VS Code chooses.
 A path git reports twice, staged as deleted and untracked again (after `git rm --cached`), has the staged letters; where `git status` fails, e.g. as too slow, the entries come without letters.
 It lists the first `files.max_entries` entries by name and counts the rest.
 
-`files search` finds files and folders below a directory by name, as the Explorer's find row does, one path below the directory per line, a folder's ending in `/`.
+`files search` finds files and directories below a directory by name, as the Explorer's find row does, one path below the directory per line, a directory's ending in `/`.
 It matches what is typed within names, case ignored; with a `/` in it, within paths below the directory.
 `--case` matches case, `--word` whole words, `--regex` takes it as a regular expression.
 These are Python's, unlike the GUI's, which are JavaScript's made to know words in any script: Python's `\w` leaves out combining marks (`é` written as `e` and an accent) and connectors other than `_`.
 `files paths` lists every path it looks through, unmatched.
 Hidden ones come too, as `files list` and the Explorer show them, unless `--no-hidden`; inside working trees, git lists them, leaving out what it ignores unless `--ignored`, then a walk does.
-Neither goes into `.git` folders below the directory, nor follows symlinks.
+Neither goes into `.git` directories below the directory, nor follows symlinks.
 It stops at `files.max_paths` paths, or after `files.search_seconds`, saying so.
 
 ## event

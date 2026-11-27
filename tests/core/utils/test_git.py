@@ -590,7 +590,7 @@ def test_describe(tmp_path: Path) -> None:
     [
         ("refs/heads/task/suites", "the branch task/suites"),
         ("refs/tags/v1.2", "the tag v1.2"),
-        ("refs/remotes/origin/x", "the remote branch origin/x"),
+        ("refs/remotes/origin/x", "the remote-tracking branch origin/x"),
         ("1a2b3c4d5e6f", "commit 1a2b3c4"),
         ("HEAD~99", "revision 'HEAD~99'"),
     ],

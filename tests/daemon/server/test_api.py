@@ -520,10 +520,10 @@ def test_diff_of_a_file(client: TestClient, repo: Path) -> None:
     assert files == {"old": None, "new": "one\ntwo\n"}
     unchanged = client.get("/api/diff", params={**asked, "from": "HEAD", "to": "index"}).json()
     assert unchanged == {"change": None, "patch": None}
-    folder = client.get("/api/diff", params={**asked, "path": "src/"})
-    assert (folder.status_code, folder.json()["error"]) == (
+    directory = client.get("/api/diff", params={**asked, "path": "src/"})
+    assert (directory.status_code, directory.json()["error"]) == (
         400,
-        "a diff is of a file, not of the folder src/",
+        "a diff is of a file, not of the directory src/",
     )
     git(repo, "add", "new.txt")
     (repo / "new.txt").write_text("one\n2\n")

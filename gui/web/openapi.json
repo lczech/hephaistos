@@ -278,7 +278,7 @@
         "type": "object"
       },
       "ChangeJson": {
-        "description": "A changed file, or a new folder (its path ending in `/`) with the files in it.\n\nLines are counted for text; sizes, in bytes, are given for files without counted lines.",
+        "description": "A changed file, or a new directory (its path ending in `/`) with the files in it.\n\nLines are counted for text; sizes, in bytes, are given for files without counted lines.",
         "properties": {
           "added": {
             "anyOf": [
@@ -2328,7 +2328,7 @@
         "type": "object"
       },
       "PathsJson": {
-        "description": "The paths below a Directory, by name, a folder's ending in `/`.\n\nAt most `files.max_paths`, found within `files.search_seconds`. `stopped` says why there may\nbe more: `max_paths` listed, or `time` up; `limit`, the number of paths or seconds it stopped\nat.",
+        "description": "The paths below a Directory, by name, a directory's ending in `/`.\n\nAt most `files.max_paths`, found within `files.search_seconds`. `stopped` says why there may\nbe more: `max_paths` listed, or `time` up; `limit`, the number of paths or seconds it stopped\nat.",
         "properties": {
           "limit": {
             "anyOf": [
@@ -3966,7 +3966,7 @@
   "paths": {
     "/api/changes": {
       "get": {
-        "description": "What changed in a Clone's or Worktree's working tree, as git compares it, read now.\n\nFrom one revision to another (`index`, `working-tree`, or a commit, e.g. `HEAD`), or what a\n`commit` changed, with the commit; without them, in the groups `git status` shows. `path`\nlimits it to a file or folder in the Checkout.",
+        "description": "What changed in a Clone's or Worktree's working tree, as git compares it, read now.\n\nFrom one revision to another (`index`, `working-tree`, or a commit, e.g. `HEAD`), or what a\n`commit` changed, with the commit; without them, in the groups `git status` shows. `path`\nlimits it to a file or directory in the Checkout.",
         "operationId": "changes_show_api_changes_get",
         "parameters": [
           {
@@ -5347,7 +5347,7 @@
     },
     "/api/history": {
       "get": {
-        "description": "The commits of a Clone or Worktree, newest first, as `git log` walks back from HEAD.\n\nOr from `ref`, or `everywhere`: from all branches and tags; or from `branches`, as a graph of\nthe Clone walks: all local ones (`local`) or those of its Checkouts and the default branch\n(`worktrees`), with the HEADs of all, detached ones too, less the branches in `hide`. With\nHEAD and the refs there are to walk from instead. In `order`, by date or topologically, each\ncommit comes only after all its children, as a graph needs; else in the order of `git log`.\n`path` keeps those that changed a file or folder, following the renames of a file; `search`,\nthose whose message has all of its words. A search for one hash (4 to 40 hex digits) also finds\nits commit, wherever it is, on the first page. The `next` of a page gives `start`, `path` and\n`skip` to go on where it ended, with the same `search`, `everywhere`, `branches`, `hide` and\n`order`.\n\nWith `tips` and `branches`, branch tips only, in one page: the commits where something happens\n(tips, HEADs, where lines part or join, the first commits), and in `lines` those between them,\nwith the commits each leaves out (`tips.py`); without a path or search. Those in `keep` are\nkept too, where the walk has them, as if it started from them.",
+        "description": "The commits of a Clone or Worktree, newest first, as `git log` walks back from HEAD.\n\nOr from `ref`, or `everywhere`: from all branches and tags; or from `branches`, as a graph of\nthe Clone walks: all local ones (`local`) or those of its Checkouts and the default branch\n(`worktrees`), with the HEADs of all, detached ones too, less the branches in `hide`. With\nHEAD and the refs there are to walk from instead. In `order`, by date or topologically, each\ncommit comes only after all its children, as a graph needs; else in the order of `git log`.\n`path` keeps those that changed a file or directory, following the renames of a file; `search`,\nthose whose message has all of its words. A search for one hash (4 to 40 hex digits) also finds\nits commit, wherever it is, on the first page. The `next` of a page gives `start`, `path` and\n`skip` to go on where it ended, with the same `search`, `everywhere`, `branches`, `hide` and\n`order`.\n\nWith `tips` and `branches`, branch tips only, in one page: the commits where something happens\n(tips, HEADs, where lines part or join, the first commits), and in `lines` those between them,\nwith the commits each leaves out (`tips.py`); without a path or search. Those in `keep` are\nkept too, where the walk has them, as if it started from them.",
         "operationId": "history_show_api_history_get",
         "parameters": [
           {

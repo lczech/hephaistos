@@ -185,11 +185,11 @@ def search(  # noqa: PLR0913 - one option per way of matching
     ignored: IgnoredOption = False,
     as_json: JsonOption = False,
 ) -> None:
-    """Find files and folders below a directory by name, as typed, case ignored.
+    """Find files and directories below a directory by name, as typed, case ignored.
 
     TEXT with a `/` matches paths below the directory instead: `explorer/col`. Paths show below
-    the directory, a folder's ending in `/`. Inside working trees, what git ignores is left out,
-    and `.git` folders always are; symlinks are not followed.
+    the directory, a directory's ending in `/`. Inside working trees, what git ignores is left out,
+    and `.git` directories always are; symlinks are not followed.
     """
     found = _paths(path, hidden=hidden, ignored=ignored)
     shown = file_search.matching(found, text, case=case, word=word, regex=regex)
@@ -206,8 +206,8 @@ def paths(
 ) -> None:
     """List every path below a directory, as `search` looks through them, unmatched.
 
-    A folder's ends in `/`. Inside working trees, what git ignores is left out, and `.git`
-    folders always are; symlinks are not followed.
+    A directory's ends in `/`. Inside working trees, what git ignores is left out, and `.git`
+    directories always are; symlinks are not followed.
     """
     found = _paths(path, hidden=hidden, ignored=ignored)
     _print_paths(found, list(found.paths), as_json=as_json)

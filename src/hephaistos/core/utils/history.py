@@ -446,7 +446,7 @@ class Found:
 
 
 def _changes_path(top: Path, commit: str, path: str) -> bool:
-    """Whether a commit changed a file or folder, against its first parent."""
+    """Whether a commit changed a file or directory, against its first parent."""
     base, target = changes.commit_revisions(top, commit)
     result = git.run(
         top,

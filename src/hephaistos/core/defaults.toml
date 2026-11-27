@@ -165,5 +165,5 @@ max_bytes = 5_000_000
 context = 3
 # Lines changed in a file above which its diff waits to be shown.
 large_lines = 2000
-# Files a group of changes lists, of a Checkout or a new folder in it; the rest are counted.
+# Files a group of changes lists, of a Checkout or a new directory in it; the rest are counted.
 max_files = 1000

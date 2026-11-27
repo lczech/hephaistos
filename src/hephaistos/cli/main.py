@@ -250,7 +250,7 @@ def setup(
     no_desktop: Annotated[
         bool,
         typer.Option(
-            "--no-desktop", help="Skip `desktop install`: the desktop app's launcher entry."
+            "--no-desktop", help="Skip `desktop install`: the desktop entry of the desktop app."
         ),
     ] = False,
 ) -> None:

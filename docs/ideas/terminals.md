@@ -52,7 +52,7 @@ Not for now; raise it at the end of the Terminals work, or if tmux falls short (
 It would revisit the decision that the keeper has one implementation, is not a plugin, and has no setting to choose it.
 herdr-core (`hc`, Rust, Apache 2.0, github.com/herdrdev/herdr-core) is a terminal runtime for agents, comparable to tmux as our keeper.
 It offers: terminals that outlive their viewers and `hc update`; `run --bg --name --cwd --keep`, `ls`, `attach`, `read --lines`, `send`, `wait`, `get`, `events`; labels on terminals; parent and child links between an agent and the helpers it starts; a status from OSC 7501 ([Agents](agents.md#from-herdr-looked-at-2026-11-08)); an OpenRPC API (`hc schema`) with event streams, also over stdin and stdout through SSH (`hc connect`); other Machines (`hc machine add`, which copies `hc` there).
-As with tmux, a reboot ends its programs (`--keep` gives a fresh shell in the same folder).
+As with tmux, a reboot ends its programs (`--keep` gives a fresh shell in the same directory).
 Costs: one more binary on every Machine, clusters included; a young API; the tmux control-mode work would become one of two backends.
 
 ## Known limits

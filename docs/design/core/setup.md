@@ -33,7 +33,7 @@ Until Machines sync, the data directory holds the only copy of the Registry: it 
 The logs and the user data directory of the Desktop can be lost, at the cost of the history of the log and the saved Layout.
 
 `HEPHAISTOS_HOME`, if set, puts config, data and logs into that one directory instead.
-A relative one is made absolute against the current directory once at start, so the systemd unit and the launcher entry get the absolute path.
+A relative one is made absolute against the current directory once at start, so the systemd unit and the desktop entry get the absolute path.
 Tests always set it, and so can experiments.
 If the current directory was deleted, e.g. a Worktree removed under a shell still in it, a relative `HEPHAISTOS_HOME`, or a relative path given to a command, stops the run with an error; other commands run as usual.
 

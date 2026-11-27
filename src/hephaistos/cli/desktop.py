@@ -60,7 +60,7 @@ def install(
         bool, typer.Option("--yes", help="Replace an entry of another installation without asking.")
     ] = False,
 ) -> None:
-    """Install the desktop app on this machine: its launcher entry and icon, and what it needs.
+    """Install the desktop app on this machine: its desktop entry and icon, and what it needs.
 
     The entry runs this hephaistos instance, by the path it was run as, with HEPHAISTOS_HOME and
     the XDG directories of this shell; one that runs another instance, or with other directories,
@@ -74,7 +74,7 @@ def install(
     if not yes:
         differences = entry.installation_differences(files, text)
         tty.confirm_other_installation(
-            "The launcher entry differs from this command:",
+            "The desktop entry differs from this command:",
             differences,
             installed="entry",
             action="replace the entry",
@@ -103,7 +103,7 @@ def uninstall(
         bool, typer.Option("--yes", help="Remove an entry of another installation without asking.")
     ] = False,
 ) -> None:
-    """Remove the desktop app's launcher entry and icon, and its AppArmor profile if you agree.
+    """Remove the desktop entry and icon of the desktop app, and its AppArmor profile if you agree.
 
     An entry that runs another hephaistos instance, or with other directories, only if you agree.
     """
@@ -112,13 +112,13 @@ def uninstall(
         text = entry.entry_text(executable(), os.environ)
         differences = entry.installation_differences(files, text)
         tty.confirm_other_installation(
-            "The launcher entry differs from this command:",
+            "The desktop entry differs from this command:",
             differences,
             installed="entry",
             action="remove the entry",
         )
     removed = entry.uninstall(files)
-    typer.echo(f"Deleted {short_path(files.entry)}" if removed else "No launcher entry installed")
+    typer.echo(f"Deleted {short_path(files.entry)}" if removed else "No desktop entry installed")
     if not apparmor.INSTALLED.exists():
         return
     typer.echo(f"Unloading and removing {apparmor.INSTALLED} takes root:")

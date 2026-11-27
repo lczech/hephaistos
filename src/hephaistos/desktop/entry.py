@@ -1,4 +1,4 @@
-"""The Desktop's launcher entry and icon, so that the desktop lists it and its dock shows it.
+"""The desktop entry and icon of the Desktop, so that the desktop lists it and its dock shows it.
 
 The entry's name must match Electron's app ID (`desktopName` in `gui/package.json`), by which
 GNOME tells which entry a window belongs to.

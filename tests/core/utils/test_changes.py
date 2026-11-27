@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from hephaistos.core.utils.changes import (
-    FOLDER_FILES,
+    DIRECTORY_FILES,
     Change,
     Changes,
     ChangesError,
@@ -118,7 +118,7 @@ def test_large_untracked_files_are_not_counted(repo: Path) -> None:
     assert _groups(_changes(repo))["untracked"] == [Change("big.txt", "?", size=1200)]
 
 
-def test_new_folders_count_their_files(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_new_directories_count_their_files(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _write(repo, "new/one.txt", "1\n")
     _write(repo, "new/deeper/two.txt", "22\n")
     _write(repo, "new/ignored.log", "x")
@@ -135,10 +135,10 @@ def test_new_folders_count_their_files(repo: Path, monkeypatch: pytest.MonkeyPat
             Change("new/one.txt", "?", added=1, removed=0),
         ]
     }
-    monkeypatch.setattr("hephaistos.core.utils.changes.FOLDER_FILES", 1)
-    assert FOLDER_FILES > 1
-    [folder] = [change for change in _groups(_changes(repo))["untracked"] if change.files]
-    assert (folder.files, folder.more_files) == (1, True)
+    monkeypatch.setattr("hephaistos.core.utils.changes.DIRECTORY_FILES", 1)
+    assert DIRECTORY_FILES > 1
+    [directory] = [change for change in _groups(_changes(repo))["untracked"] if change.files]
+    assert (directory.files, directory.more_files) == (1, True)
 
 
 def test_a_path_limits_the_changes(repo: Path) -> None:
@@ -202,15 +202,15 @@ def test_since_head_includes_staged_unstaged_and_untracked(repo: Path) -> None:
 
 def test_from_the_working_tree_untracked_files_are_deleted(repo: Path) -> None:
     _write(repo, "new.txt", "one\ntwo\n")
-    _write(repo, "folder/inside.txt", "x\n")
+    _write(repo, "directory/inside.txt", "x\n")
     [forward] = _changes(repo, "HEAD", "working-tree").groups
     [backward] = _changes(repo, "working-tree", "HEAD").groups
     assert [(change.path, change.status) for change in forward.changes] == [
-        ("folder/", "?"),
+        ("directory/", "?"),
         ("new.txt", "?"),
     ]
     assert [(change.path, change.status) for change in backward.changes] == [
-        ("folder/", "D"),
+        ("directory/", "D"),
         ("new.txt", "D"),
     ]
     assert backward.changes[1] == Change("new.txt", "D", added=0, removed=2)
@@ -404,7 +404,7 @@ def test_a_patch_above_max_bytes_is_not_held(repo: Path) -> None:
 
 
 def test_diff_is_of_a_file(repo: Path) -> None:
-    with pytest.raises(ChangesError, match="not of the folder"):
+    with pytest.raises(ChangesError, match="not of the directory"):
         diff(repo, "index", "working-tree", "src/", max_bytes=1000)
     with pytest.raises(ChangesError, match="within"):
         diff(repo, "index", "working-tree", "../a.txt", max_bytes=1000)
@@ -501,7 +501,7 @@ def test_versions_stay_within_the_checkout(repo: Path, tmp_path: Path) -> None:
     outside.mkdir()
     (outside / "secret.txt").write_text("secret\n")
     (repo / "linked").symlink_to(outside)
-    # Not there, as for git: it does not follow a symlinked folder.
+    # Not there, as for git: it does not follow a symlinked directory.
     assert versions(repo, "HEAD", "working-tree", "linked/secret.txt", max_bytes=1000) == Versions(
         None, None
     )
@@ -511,7 +511,7 @@ def test_versions_stay_within_the_checkout(repo: Path, tmp_path: Path) -> None:
     )
 
 
-def test_a_tracked_folder_replaced_by_a_symlink_out(repo: Path, tmp_path: Path) -> None:
+def test_a_tracked_directory_replaced_by_a_symlink_out(repo: Path, tmp_path: Path) -> None:
     _commit(repo, {"sub/secret.txt": "tracked\n"})
     outside = tmp_path / "outside"
     outside.mkdir()

@@ -31,16 +31,16 @@ HOMES = ("HOME", HOME_VARIABLE)
 #: Those that lead there where set to an absolute path; else the Core takes those under HOME.
 XDG = PATH_VARIABLES[1:]
 DATABASE = "the database"
-LAUNCHER = "the launcher entry"
+DESKTOP_ENTRY = "the desktop entry"
 
 
 def homes(env: Mapping[str, str]) -> dict[str, str | None]:
-    """The values of HOMES and XDG in `env`, and the database and launcher entry that the Core
+    """The values of HOMES and XDG in `env`, and the database and desktop entry that the Core
     would use with it."""
     found: dict[str, str | None] = {name: env.get(name) for name in HOMES}
     found |= {name: value for name in XDG if (value := env.get(name)) and Path(value).is_absolute()}
     found[DATABASE] = str(Paths.from_environment(env).database)
-    found[LAUNCHER] = str(entry.Files.from_environment(env).entry)
+    found[DESKTOP_ENTRY] = str(entry.Files.from_environment(env).entry)
     return found
 
 
@@ -50,7 +50,7 @@ REAL = {name: Path(value).resolve() for name, value in homes(os.environ).items()
 
 def unguarded(base: Path, env: Mapping[str, str] = os.environ) -> list[str]:
     """Why `env` may lead a test to the real files: unless HOME, HEPHAISTOS_HOME, the XDG
-    folders set, the database and the launcher entry are in `base`, the temporary folder of
+    directories set, the database and the desktop entry are in `base`, the temporary directory of
     pytest, and none is the real one.
 
     A relative path counts from the current directory; where that is gone, it leads nowhere.
@@ -68,7 +68,7 @@ def unguarded(base: Path, env: Mapping[str, str] = os.environ) -> list[str]:
             found.append(f"{name} is {value}, the real one")
         elif not path.is_relative_to(base):
             found.append(
-                f"{name} is {value}, not in {base}, the temporary folder of pytest:"
+                f"{name} is {value}, not in {base}, the temporary directory of pytest:"
                 " a test could reach the real files"
             )
     return found
@@ -79,7 +79,7 @@ FAILING = ("systemctl", "loginctl")
 
 
 def failing_tools() -> Path:
-    """The folder of the FAILING stand-ins, first on PATH in each test (`guarded`)."""
+    """The directory of the FAILING stand-ins, first on PATH in each test (`guarded`)."""
     found = Path(os.environ["PATH"].split(os.pathsep)[0])
     assert all((found / name).exists() for name in FAILING)
     return found
@@ -91,7 +91,7 @@ class Places:
     the sockets of the real tmux servers, also real paths, and the ports of the real Daemon,
     which no test reaches."""
 
-    folders: tuple[str, ...]  # nothing in them is written
+    directories: tuple[str, ...]  # nothing in them is written
     files: frozenset[str]  # nor are these
     databases: frozenset[str]  # nor even opened, also to read
     sockets: frozenset[str] = frozenset()
@@ -113,9 +113,9 @@ def _identity(path: str | bytes) -> tuple[int, int] | None:
     return found.st_dev, found.st_ino
 
 
-def _inside(path: str, folder: str) -> bool:
-    """Whether `path` is below `folder`, both real."""
-    return path.startswith(folder + os.sep)
+def _inside(path: str, directory: str) -> bool:
+    """Whether `path` is below `directory`, both real."""
+    return path.startswith(directory + os.sep)
 
 
 #: The socket of a tmux server started without `-L`, as tmux(1) names it.
@@ -149,9 +149,9 @@ def real_places() -> Places:
     """Those of the user, as the environment of this process says, and `daemon install` and
     `desktop install` would write them.
 
-    The folders of the config, data and state as `Paths` gives them, of all Machines, as setup
+    The directories of the config, data and state as `Paths` gives them, of all Machines, as setup
     creates them with their parents: under HEPHAISTOS_HOME if set, and the XDG ones, which the
-    Daemon of the user may use instead. The folder of the systemd user unit, and the launcher
+    Daemon of the user may use instead. The directory of the systemd user unit, and the launcher
     entry and its icon. The sockets of tmux, where a Keeper finds them: that of the Daemon by
     default, also as named under HEPHAISTOS_HOME, and the default one of tmux. The ports of the
     real Daemon (`_ports`).
@@ -163,14 +163,16 @@ def real_places() -> Places:
         )
     launcher = entry.Files.from_environment(os.environ)
     databases = frozenset(_real(paths.database) for paths in found)
-    folders = {
-        _real(folder)
+    directories = {
+        _real(directory)
         for paths in found
-        for folder in (paths.config_dir, paths.data_dir.parent, paths.state_dir.parent)
+        for directory in (paths.config_dir, paths.data_dir.parent, paths.state_dir.parent)
     }
-    folders.add(_real(unit.unit_file().parent))
+    directories.add(_real(unit.unit_file().parent))
     return Places(
-        folders=tuple(sorted(f for f in folders if not any(_inside(f, o) for o in folders))),
+        directories=tuple(
+            sorted(f for f in directories if not any(_inside(f, o) for o in directories))
+        ),
         files=frozenset({_real(launcher.entry), _real(launcher.icon)}),
         databases=databases,
         sockets=frozenset(
@@ -201,7 +203,7 @@ WRITES = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
 
 class Named(NamedTuple):
     """Where a path is in the arguments of an audit event, and its `dir_fd`, if any; `entry`
-    where the event changes the entry of that path in its folder, not only what it leads to."""
+    where the event changes the entry of that path in its directory, not only what it leads to."""
 
     at: int
     dir_fd: int | None
@@ -241,11 +243,11 @@ WATCHED = frozenset({"open", "sqlite3.connect", *CHANGES, *SENDING})
 
 def _where(path: object, dir_fd: object = None, *, entry: bool = False) -> str | None:
     """The real path `path` names, relative to `dir_fd` if given; None where unknown. As an
-    `entry`, that of the entry itself in its real folder: a symlink, not what it leads to.
+    `entry`, that of the entry itself in its real directory: a symlink, not what it leads to.
 
     A file descriptor names what was opened before, so checked then. A `dir_fd` is resolved
-    where `/proc` shows it, on Linux: e.g. `shutil.rmtree` removes in a folder by one, after its
-    own event named that folder.
+    where `/proc` shows it, on Linux: e.g. `shutil.rmtree` removes in a directory by one, after its
+    own event named that directory.
     """
     if isinstance(path, int) or not isinstance(path, str | bytes | os.PathLike):
         return None
@@ -279,15 +281,15 @@ def _database(name: object) -> str | None:
 
 def _written(path: str | None, places: Places, *, entry: bool = False) -> str | None:
     """What `path` is of `places`, which no test writes, e.g. `a real file`; None if neither.
-    As an `entry`, also a folder above them, which moving or removing would take along."""
+    As an `entry`, also a directory above them, which moving or removing would take along."""
     if path is None:
         return None
     if path in places.files or path in places.databases:
         return "a real file of hephaistos"
-    if any(path == folder or _inside(path, folder) for folder in places.folders):
-        return "in a real folder of hephaistos"
+    if any(path == directory or _inside(path, directory) for directory in places.directories):
+        return "in a real directory of hephaistos"
     if entry and any(
-        _inside(place, path) for place in (*places.folders, *places.files, *places.databases)
+        _inside(place, path) for place in (*places.directories, *places.files, *places.databases)
     ):
         return "above the real files of hephaistos"
     return None
@@ -313,7 +315,7 @@ def _opened(path: object, flags: object, places: Places, writes: int) -> tuple[s
 
 
 def _connected(name: object, places: Places) -> tuple[str, str] | None:
-    """What `sqlite3.connect` reaches of `places`: any database in a real folder."""
+    """What `sqlite3.connect` reaches of `places`: any database in a real directory."""
     found = _database(name)
     if found in places.databases:
         return str(found), "the real database of hephaistos"
@@ -396,8 +398,8 @@ def _guard(places: Places) -> Callable[[], list[str]]:
     it recorded since last asked.
 
     The hook refuses, raising RefusedError, what changes the real files of hephaistos or a
-    folder above them, any open of the real database, any SQLite database in a real folder, and
-    what reaches another Machine, the port of the real Daemon or a real tmux server
+    directory above them, any open of the real database, any SQLite database in a real
+    directory, and what reaches another Machine, the port of the real Daemon or a real tmux server
     (`_refusal`). It holds `places`, its rules and what it refused, so
     that no test changes them by a name of this module. An audit hook (`sys.addaudithook`), which
     no test can remove, called in every thread for every event: so it returns at once for those

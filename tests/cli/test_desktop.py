@@ -59,7 +59,7 @@ def test_install_writes_the_launcher_entry_and_icon(monkeypatch: pytest.MonkeyPa
     assert runner.invoke(app, ["desktop", "uninstall"]).output == f"Deleted {shown}\n"
     assert not _entry().exists()
     assert not icon.exists()
-    assert runner.invoke(app, ["desktop", "uninstall"]).output == "No launcher entry installed\n"
+    assert runner.invoke(app, ["desktop", "uninstall"]).output == "No desktop entry installed\n"
 
 
 @pytest.mark.usefixtures("checkout")
@@ -75,7 +75,7 @@ def test_an_entry_of_another_installation_is_replaced_or_removed_only_when_asked
     for name in ("install", "uninstall"):
         refused = runner.invoke(app, ["desktop", name])
         assert refused.output.splitlines() == [
-            "The launcher entry differs from this command:",
+            "The desktop entry differs from this command:",
             "  command",
             f"    entry:         {command}",
             f"    this command:  env HEPHAISTOS_HOME={tmp_path / 'scratch'} {program} desktop open",

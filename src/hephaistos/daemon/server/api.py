@@ -545,7 +545,7 @@ def changes_show(  # noqa: PLR0913 - one parameter per choice
 
     From one revision to another (`index`, `working-tree`, or a commit, e.g. `HEAD`), or what a
     `commit` changed, with the commit; without them, in the groups `git status` shows. `path`
-    limits it to a file or folder in the Checkout.
+    limits it to a file or directory in the Checkout.
     """
     top = _working_tree(paths, clone, worktree, bare=_commits_only(from_, to, commit))
     limits = config.settings().gui.diff
@@ -718,7 +718,7 @@ def history_show(  # noqa: PLR0913 - one parameter per choice
     (`worktrees`), with the HEADs of all, detached ones too, less the branches in `hide`. With
     HEAD and the refs there are to walk from instead. In `order`, by date or topologically, each
     commit comes only after all its children, as a graph needs; else in the order of `git log`.
-    `path` keeps those that changed a file or folder, following the renames of a file; `search`,
+    `path` keeps those that changed a file or directory, following the renames of a file; `search`,
     those whose message has all of its words. A search for one hash (4 to 40 hex digits) also finds
     its commit, wherever it is, on the first page. The `next` of a page gives `start`, `path` and
     `skip` to go on where it ended, with the same `search`, `everywhere`, `branches`, `hide` and

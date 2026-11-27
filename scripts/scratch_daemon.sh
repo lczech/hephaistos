@@ -28,7 +28,7 @@ start)
         exit 1
     fi
     uv run --project "$repo" true || exit 1 # the environment, up to date
-    # Only the database: not the service or the launcher entry, which are the real ones.
+    # Only the database: not the service or the desktop entry, which are the real ones.
     [ -e "$home/data" ] || "$heph" setup --name scratch --no-daemon --no-desktop || exit 1
     [ "${SCRATCH_WATCHER:-}" = on ] || export HEPHAISTOS_WATCHER_INTERVAL=0
     # In a session of its own, it outlives what started it, e.g. an agent's command.

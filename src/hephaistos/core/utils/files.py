@@ -2,7 +2,7 @@
 
 One Directory at a time, not what is below its directories: a tree asks for each as it opens.
 Names and kinds come with the listing itself; other fields only when asked for, as they cost
-more: sizes and times a `stat` each, which network filesystems make slow; a folder's size, its
+more: sizes and times a `stat` each, which network filesystems make slow; a directory's size, its
 number of entries, a listing of it; and git's status a `git status` of the Directory, in a
 working tree. Only reads, as everywhere in the Core.
 """
@@ -50,7 +50,7 @@ class Entry:
     target: str | None = None  # a symlink's, as it reads
     to: Literal["file", "directory", "other"] | None = None  # a symlink's, followed; None if broken
     size: int | None = None  # in bytes, a file's
-    items: int | None = None  # a folder's entries, with `size`; None if it cannot be listed
+    items: int | None = None  # a directory's entries, with `size`; None if it cannot be listed
     modified: datetime | None = None
     status: str | None = (
         None  # git's letter shown: U unmerged, else the working tree's, else the index's
@@ -83,12 +83,12 @@ def _kind(mode: int) -> Kind:
 
 
 def _holds(kind: Kind, item: os.DirEntry[str]) -> bool:
-    """Whether an entry holds others: a folder, or a symlink to one."""
+    """Whether an entry holds others: a directory, or a symlink to one."""
     return kind == "directory" or (kind == "symlink" and Path(item.path).is_dir())
 
 
 def _items(path: str) -> int | None:
-    """How many entries a folder holds, as its size; None if it cannot be listed."""
+    """How many entries a directory holds, as its size; None if it cannot be listed."""
     try:
         with os.scandir(path) as found:
             return sum(1 for _ in found)
@@ -138,8 +138,8 @@ def checked(path: Path) -> Path:
 class _Git:
     """What git says about a Directory's entries, by name.
 
-    In a folder git reports as a whole, untracked or ignored, so is every entry: `every` holds
-    the folder's letters, `all_ignored` whether it is ignored.
+    In a directory git reports as a whole, untracked or ignored, so is every entry: `every` holds
+    the directory's letters, `all_ignored` whether it is ignored.
     """
 
     top: Path
@@ -188,9 +188,9 @@ def _git(path: Path) -> _Git | None:
     letters: dict[str, git.Entry] = {}
     changed: set[str] = set()
     every: git.Entry | None = None
-    # Git reports a folder that is untracked or ignored as a whole, `new/`, also when it is above
+    # Git reports a directory that is untracked or ignored as a whole, `new/`, also when it is above
     # the Directory: then all in the Directory is.
-    within = [folder for folder in found.ignored if _holds_prefix(folder, prefix)]
+    within = [directory for directory in found.ignored if _holds_prefix(directory, prefix)]
     for entry in found.entries:
         if _holds_prefix(entry.path, prefix):
             every = entry
@@ -210,9 +210,9 @@ def _git(path: Path) -> _Git | None:
     return _Git(location.top, letters, frozenset(ignored), frozenset(changed), every, bool(within))
 
 
-def _holds_prefix(folder: str, prefix: str) -> bool:
-    """Whether a folder git reports, `new/`, is the Directory at `prefix` or holds it."""
-    return folder.endswith("/") and prefix.startswith(folder)
+def _holds_prefix(directory: str, prefix: str) -> bool:
+    """Whether a directory git reports, `new/`, is the Directory at `prefix` or holds it."""
+    return directory.endswith("/") and prefix.startswith(directory)
 
 
 def listing(path: Path, fields: frozenset[Field] = frozenset(), *, max_entries: int) -> Listing:

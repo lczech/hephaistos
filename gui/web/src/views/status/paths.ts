@@ -31,7 +31,7 @@ export function pathRows(
     ["Data", paths.data, sized(paths.data, "the database and the server token")],
     ["Logs", logs, `${logged}, and the files of the running daemon`],
     // Not "Desktop": About names the desktop environment so.
-    ["App", desktop, sized(desktop, "the browser profile of the desktop app, mostly caches")],
+    ["App", desktop, sized(desktop, "the user data folder of the desktop app, mostly caches")],
   ];
   return rows.map(([label, entry, holds]) => ({
     label,

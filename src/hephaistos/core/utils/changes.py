@@ -20,7 +20,7 @@ INDEX = "index"
 WORKING_TREE = "working-tree"
 HEAD = "HEAD"
 
-FOLDER_FILES = 10_000  # files of a new folder counted; beyond, it says that there are more
+DIRECTORY_FILES = 10_000  # files of a new directory counted; beyond, it says that there are more
 BINARY_PROBE = 8000  # bytes in which a NUL makes a file binary, as git decides it
 
 type GroupName = Literal["staged", "unstaged", "untracked", "unmerged", "changes"]
@@ -47,7 +47,7 @@ class ChangesError(HephaistosError):
 
 @dataclass(frozen=True)
 class Change:
-    """A changed file, or a new folder (its path ending in `/`) with the files in it.
+    """A changed file, or a new directory (its path ending in `/`) with the files in it.
 
     Lines are counted for text; sizes, in bytes, are given for files without counted lines.
     """
@@ -55,13 +55,13 @@ class Change:
     path: str
     status: str  # git's letter: A, M, D, R, T; U unmerged; ? untracked
     original: str | None = None  # the path before a rename
-    added: int | None = None  # None for binary files, those too large, and folders
+    added: int | None = None  # None for binary files, those too large, and directories
     removed: int | None = None
     binary: bool = False
     size: int | None = None  # of the new version; None if deleted, or not needed
     old_size: int | None = None  # of the old version; None if added, or not needed
-    files: int | None = None  # in a new folder, at most FOLDER_FILES
-    more_files: bool = False  # a new folder with more than FOLDER_FILES
+    files: int | None = None  # in a new directory, at most DIRECTORY_FILES
+    more_files: bool = False  # a new directory with more than DIRECTORY_FILES
 
 
 @dataclass(frozen=True)
@@ -267,30 +267,30 @@ def _counted(top: Path, path: str, max_bytes: int) -> Change:
     return replace(change, added=lines, removed=0)
 
 
-def _folder(top: Path, path: str) -> Change:
-    """A new folder with how many files are in it, as git lists them, and their size."""
+def _directory(top: Path, path: str) -> Change:
+    """A new directory with how many files are in it, as git lists them, and their size."""
     listed = git.read(
         top, "--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--", path
     )
     files = [name for name in listed.split("\0") if name]
-    counted = files[:FOLDER_FILES]
+    counted = files[:DIRECTORY_FILES]
     sizes = [_file_size(top / name) for name in counted]
     return Change(
         path,
         "?",
         files=len(counted),
-        more_files=len(files) > FOLDER_FILES,
+        more_files=len(files) > DIRECTORY_FILES,
         size=sum(size for size in sizes if size is not None),
     )
 
 
 def _untracked(status: git.Status) -> list[Change]:
-    """The untracked files and new folders, not counted yet."""
+    """The untracked files and new directories, not counted yet."""
     return [Change(entry.path, "?") for entry in status.entries if entry.index == "?"]
 
 
 def _untracked_deleted(change: Change) -> Change:
-    """An untracked file or new folder, compared from the working tree: deleted."""
+    """An untracked file or new directory, compared from the working tree: deleted."""
     if change.status != "?":
         return change
     return replace(
@@ -304,8 +304,8 @@ def _untracked_deleted(change: Change) -> Change:
 
 
 def _untracked_counted(top: Path, path: str, max_bytes: int) -> Change:
-    """An untracked file with its lines counted, or a new folder with its files."""
-    return _folder(top, path) if path.endswith("/") else _counted(top, path, max_bytes)
+    """An untracked file with its lines counted, or a new directory with its files."""
+    return _directory(top, path) if path.endswith("/") else _counted(top, path, max_bytes)
 
 
 def _group(  # noqa: PLR0913 - the group, then how to cut and count it
@@ -320,7 +320,7 @@ def _group(  # noqa: PLR0913 - the group, then how to cut and count it
 ) -> Group:
     """A group of these changes, sorted, and cut to `limit`.
 
-    Only the untracked files and new folders within it are counted, so that those beyond the
+    Only the untracked files and new directories within it are counted, so that those beyond the
     limit cost nothing.
     """
     ordered = sorted(changes, key=lambda change: change.path)
@@ -332,7 +332,7 @@ def _group(  # noqa: PLR0913 - the group, then how to cut and count it
 
 
 def _status(top: Path, pathspec: list[str]) -> git.Status:
-    """`git status` of the working tree, or of a path in it, listing a new folder's files then."""
+    """`git status` of the working tree or of a path in it, listing the files of new directories."""
     untracked = "all" if pathspec else "normal"
     return git.parse_status(
         git.read(
@@ -438,9 +438,9 @@ def utf8_text(output: str) -> str:
 
 
 def _file_path(path: str) -> list[str]:
-    """The pathspec of a file; raises ChangesError for a folder."""
+    """The pathspec of a file; raises ChangesError for a directory."""
     if path.endswith("/"):
-        raise ChangesError(f"a diff is of a file, not of the folder {path}")
+        raise ChangesError(f"a diff is of a file, not of the directory {path}")
     return pathspec_for(path)
 
 
@@ -531,13 +531,13 @@ def diff(  # noqa: PLR0913 - the comparison, then how
 def _contents(top: Path, revision: str, path: str, max_bytes: int) -> str | None:
     """A file's contents in a resolved revision; None if it is not there.
 
-    In the working tree, a file whose folders lead out of the Checkout through a symlink is not
+    In the working tree, a file whose directories lead out of the Checkout through a symlink is not
     there either, as for git, which shows a tracked one as deleted; a symlink itself reads as its
     target. Raises ChangesError if too large.
     """
     if revision == WORKING_TREE:
         file = top / path
-        # `pathspec_for` checks the path as written; a symlinked folder may still lead out.
+        # `pathspec_for` checks the path as written; a symlinked directory may still lead out.
         if not file.parent.resolve().is_relative_to(top.resolve()):
             return None
         if file.is_symlink():
