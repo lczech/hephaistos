@@ -85,6 +85,7 @@ Formatting helpers in the CLI end in `_text` or `_json`.
 
 Node comes as a development dependency of the Python project (`nodejs-wheel`), so nothing is installed outside it.
 npm, TypeScript (strict), Biome for linting and formatting, and Vitest.
+Biome takes what it checks and how it formats from `biome.json` at the root, which takes in `gui/` and the scripts of `scripts/gui_check/`, and the rules for the GUI from `gui/biome.json`, which extends it; `npm run lint` checks both from the root.
 TanStack Query fetches and refreshes data, through openapi-fetch.
 Its types are generated from the API's schema, `gui/web/openapi.json`, which the API's schema test records.
 `npm run types` also writes what GitHub's Linguist knows of file names (`linguist-languages`, pinned), compactly, for the Explorer's icons (`gui/scripts/linguist.mjs`); neither is in git.
