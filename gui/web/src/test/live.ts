@@ -3,7 +3,7 @@
 /** One connection: it stays connecting until a test opens it. */
 export class FakeSocket {
   static opened: FakeSocket[] = [];
-  readonly url: string;
+  readonly url: string; // as given, e.g. relative to the page
   readonly sent: string[] = [];
   closed = false;
   onopen: ((event: Event) => void) | null = null;

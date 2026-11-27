@@ -1,6 +1,7 @@
 // What the WebSockets of the GUI share: the close codes of the Server, when they connect again,
 // and how they find a connection that stalls. The live connection and the streams of Terminals
 // do so alike, as the same failures end both, e.g. the Daemon restarting or the laptop sleeping.
+// Each is opened by a path relative to the page, which the browser resolves, `wss:` for `https:`.
 
 /** A wrong or renewed token (`REFUSED` in src/hephaistos/daemon/server/live.py), as for HTTP 401. */
 export const REFUSED = 4401;
@@ -16,13 +17,6 @@ export const RESTART = 1012;
 /** Whether a WebSocket closed with `code` connects again after the first wait, not ever later. */
 export function soon(code: number): boolean {
   return code === AGAIN || code === RESTART;
-}
-
-/** The address of a WebSocket of the Server at `path`, as the page was loaded: `wss:` for `https:`. */
-export function socketUrl(path: string): URL {
-  const url = new URL(path, window.location.href);
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  return url;
 }
 
 export const FIRST_DELAY = 1_000; // before connecting again; doubles with each failure

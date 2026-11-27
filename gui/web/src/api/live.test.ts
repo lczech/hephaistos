@@ -62,7 +62,7 @@ describe("the live connection", () => {
   it("sends the token first, then asks again for everything", () => {
     const { invalidated, connection } = start();
     expect(connection()).toEqual({ state: "connecting" });
-    expect(lastSocket().url).toBe("ws://localhost:3000/api/live");
+    expect(lastSocket().url).toBe("/api/live");
     invalidated.mockClear();
     act(() => lastSocket().open());
     expect(lastSocket().sent).toEqual([JSON.stringify({ token: "secret" })]);

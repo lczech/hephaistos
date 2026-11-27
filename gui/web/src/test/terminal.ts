@@ -4,7 +4,7 @@
 export class FakeStreamSocket {
   static opened: FakeStreamSocket[] = [];
   readonly sent: (string | Uint8Array)[] = [];
-  readonly url: URL;
+  readonly url: string; // as given, e.g. relative to the page
   binaryType: BinaryType = "blob";
   closed = false;
   onopen: ((event: Event) => void) | null = null;
@@ -12,7 +12,7 @@ export class FakeStreamSocket {
   onclose: ((event: CloseEvent) => void) | null = null;
 
   constructor(url: URL | string) {
-    this.url = new URL(url);
+    this.url = String(url);
     FakeStreamSocket.opened.push(this);
   }
 

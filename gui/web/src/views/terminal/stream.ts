@@ -3,7 +3,7 @@
 
 import { focusManager, onlineManager } from "@tanstack/react-query";
 import type { Schemas } from "../../api/client";
-import { REFUSED, Retry, Silence, socketUrl, soon } from "../../api/sockets";
+import { REFUSED, Retry, Silence, soon } from "../../api/sockets";
 import { forgetToken, token } from "../../token";
 
 export type Size = Schemas["SizeJson"];
@@ -84,7 +84,7 @@ export class TerminalStream {
     private readonly id: string,
     private size: Size,
     private readonly shown: Shown,
-    private readonly connectTo: (url: URL) => Socket = (url) => new WebSocket(url),
+    private readonly connectTo: (url: string) => Socket = (url) => new WebSocket(url),
   ) {}
 
   start(): void {
@@ -168,7 +168,7 @@ export class TerminalStream {
   }
 
   private connect(): void {
-    const socket = this.connectTo(socketUrl(`/api/terminals/${this.id}/stream`));
+    const socket = this.connectTo(`/api/terminals/${this.id}/stream`);
     socket.binaryType = "arraybuffer";
     this.socket = socket;
     this.silence.start();

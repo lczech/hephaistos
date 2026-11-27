@@ -57,7 +57,7 @@ describe("the stream of a Terminal", () => {
   it("gives the token and size first, then shows the Screen and output, acknowledging both", async () => {
     const { shown, seen } = recording();
     started(shown);
-    expect(last().url.pathname).toBe("/api/terminals/T1/stream");
+    expect(last().url).toBe("/api/terminals/T1/stream");
     last().open();
     expect(last().messages).toEqual([{ token: "secret", columns: 80, rows: 24 }]);
     last().screen({ columns: 80, rows: 24, history: 500 }, "all of it");
