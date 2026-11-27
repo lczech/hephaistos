@@ -3,11 +3,11 @@
 import type { ColumnFiltersState } from "@tanstack/react-table";
 import type { LogFilters } from "../../api/queries";
 import type { Choice } from "../../components/list/filters";
-import { type Params, paramValues, withParam } from "../address";
+import { type Params, paramValue, withParam } from "../address";
 import { columnFilters, filteredParams, filteredTitle, SINCE } from "../filters";
 import { columns } from "./columns";
 
-const one = (params: Params, name: string) => paramValues(params[name])[0];
+const one = (params: Params, name: string) => paramValue(params[name]);
 
 /** The filters in these parameters, as `/api/log` takes them. */
 export function logFilters(params: Params): LogFilters {

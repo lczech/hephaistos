@@ -2,7 +2,7 @@
 // after `-` for descending.
 
 import type { SortingState } from "@tanstack/react-table";
-import { type Params, paramValues, withParam } from "./address";
+import { type Params, paramValue, withParam } from "./address";
 
 /** The order a fragment sets: by one of `columns`, else as `fallback` says, e.g. `-active`. */
 export function sortingOf(
@@ -10,7 +10,7 @@ export function sortingOf(
   columns: readonly string[],
   fallback: string,
 ): SortingState {
-  const text = paramValues(fragment.sort)[0] ?? fallback;
+  const text = paramValue(fragment.sort) ?? fallback;
   const chosen = columns.includes(text.replace(/^-/, "")) ? text : fallback;
   return [{ id: chosen.replace(/^-/, ""), desc: chosen.startsWith("-") }];
 }

@@ -18,6 +18,13 @@ export function soon(code: number): boolean {
   return code === AGAIN || code === RESTART;
 }
 
+/** The address of a WebSocket of the Server at `path`, as the page was loaded: `wss:` for `https:`. */
+export function socketUrl(path: string): URL {
+  const url = new URL(path, window.location.href);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  return url;
+}
+
 export const FIRST_DELAY = 1_000; // before connecting again; doubles with each failure
 export const LAST_DELAY = 30_000;
 

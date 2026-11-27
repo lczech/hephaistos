@@ -102,14 +102,14 @@ function rewriteClass(body: string): string {
 
 const PREFIX = /^Invalid regular expression: \/.*\/[a-z]*: /s;
 
-/** The characters a regular expression gives a meaning, escaped: what is typed, found as it is. */
-function escaped(text: string): string {
+/** The characters a regular expression gives a meaning, escaped: the text, found as it is. */
+export function escapeRegExp(text: string): string {
   return text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
 }
 
 /** The pattern a query looks for, or why it cannot: an invalid regular expression. */
 export function findPattern(query: FindQuery): Pattern | { error: string } {
-  const body = query.regex ? unicodeSource(query.text) : escaped(query.text);
+  const body = query.regex ? unicodeSource(query.text) : escapeRegExp(query.text);
   const source = query.wholeWord ? `${NOT_AFTER_WORD}(?:${body})${NOT_BEFORE_WORD}` : body;
   const flags = query.matchCase ? "gu" : "giu";
   try {

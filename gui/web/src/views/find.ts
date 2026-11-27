@@ -2,13 +2,13 @@
 // while it is open, even with nothing typed, and `case`, `word`, `regex` while those are on.
 // Which match is the current one is not in it.
 import type { FindQuery } from "../components/find/pattern";
-import { type Params, paramValues, withParam } from "./address";
+import { type Params, paramValue, withParam } from "./address";
 
 const OPTIONS = { matchCase: "case", wholeWord: "word", regex: "regex" } as const;
 
 /** What the find bar looks for; undefined while it is closed. */
 export function findOf(fragment: Params): FindQuery | undefined {
-  const [text] = paramValues(fragment.find);
+  const text = paramValue(fragment.find);
   if (text === undefined) return undefined;
   const on = (name: string) => fragment[name] !== undefined;
   return {

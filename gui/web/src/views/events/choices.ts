@@ -6,13 +6,13 @@ import type { EventFilters } from "../../api/queries";
 import { useEventKinds, useInfo, useMachines, useRepositories } from "../../api/queries";
 import type { Choice } from "../../components/list/filters";
 import { shortPath } from "../../paths";
-import { type Params, paramValues, withParam } from "../address";
+import { type Params, paramValue, paramValues, withParam } from "../address";
 import { columnFilters, filteredParams, filteredTitle, SINCE } from "../filters";
 import { columns } from "./columns";
 
 /** The filters in these parameters, as `/api/events` takes them. */
 export function eventFilters(params: Params): EventFilters {
-  const one = (name: string) => paramValues(params[name])[0];
+  const one = (name: string) => paramValue(params[name]);
   const any = (name: string) =>
     params[name] === undefined ? undefined : paramValues(params[name]);
   return {
@@ -31,7 +31,7 @@ const SUBJECTS = ["clone", "worktree"] as const;
 
 function oneSubject(params: Params): string | undefined {
   for (const type of SUBJECTS) {
-    const [id] = paramValues(params[type]);
+    const id = paramValue(params[type]);
     if (id !== undefined) return `${type}:${id}`;
   }
   return undefined;
@@ -46,7 +46,7 @@ export function eventColumnFilters(params: Params): ColumnFiltersState {
 /** The parameters with only these filters set: a subject as its type and ID. */
 export function eventParams(params: Params, filters: ColumnFiltersState): Params {
   let changed = filteredParams(columns, params, filters);
-  const [type, id] = paramValues(changed.subject)[0]?.split(":") ?? [];
+  const [type, id] = paramValue(changed.subject)?.split(":") ?? [];
   changed = withParam(changed, "subject", []);
   for (const each of SUBJECTS) {
     changed = withParam(changed, each, each === type && id !== undefined ? [id] : []);

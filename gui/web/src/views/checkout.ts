@@ -2,7 +2,7 @@
 
 import type { Schemas } from "../api/client";
 import { pathParts } from "../paths";
-import { type Params, paramValues } from "./address";
+import { type Params, paramValue } from "./address";
 
 type Repository = Schemas["RepositoryJson"];
 
@@ -11,8 +11,8 @@ export type Checkout = { clone: string } | { worktree: string };
 
 /** The Checkout the parameters name: a Clone or a Worktree, by ID. */
 export function checkoutOf(params: Params): Checkout | undefined {
-  const [clone] = paramValues(params.clone);
-  const [worktree] = paramValues(params.worktree);
+  const clone = paramValue(params.clone);
+  const worktree = paramValue(params.worktree);
   if (clone !== undefined) return { clone };
   if (worktree !== undefined) return { worktree };
   return undefined;

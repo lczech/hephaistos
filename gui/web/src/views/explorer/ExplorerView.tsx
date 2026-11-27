@@ -23,8 +23,9 @@ import { useKeptSets } from "../../components/list/tree";
 import { BarEnd, BarGroup, Refresh, Toggle, ViewBar, ViewPage } from "../../components/ViewBar";
 import { FoldersFolded } from "../../drawnIcons";
 import { keptAtom } from "../../kept";
+import { basename, within } from "../../paths";
 import { useNow } from "../../useNow";
-import { paramValues, withParam } from "../address";
+import { paramValue, withParam } from "../address";
 import { useKeptErrors } from "../CheckoutError";
 import { checkoutState } from "../checkout";
 import { ChangesLinks } from "../comparison/ChangesLinks";
@@ -104,24 +105,15 @@ export function bareDir(path: string | undefined): string | undefined {
   return `/${parts.join("/")}`;
 }
 
-/** Whether `path` is `folder` or below it. */
-export function within(path: string, folder: string): boolean {
-  return folder === "/" || path === folder || path.startsWith(`${folder}/`);
-}
-
 /**
- * A path's parts, each with the path it names: from `limit`, by its name, if given; else from
+ * The breadcrumbs of a path: its parts, each with the path it names: from `limit`, by its name, if given; else from
  * `~` if under `home`, else from `/`.
  */
-export function pathParts(
-  path: string,
-  home: string | undefined,
-  limit?: string,
-): [string, string][] {
+export function crumbs(path: string, home: string | undefined, limit?: string): [string, string][] {
   const inHome = home !== undefined && home !== "/" && within(path, home);
   const [first, start]: [string, string] =
     limit !== undefined && limit !== "/"
-      ? [limit.split("/").at(-1) ?? limit, limit]
+      ? [basename(limit), limit]
       : inHome
         ? ["~", home]
         : ["/", ""];
@@ -146,7 +138,7 @@ function PathBar({
   limit?: string;
   onShow: (path: string) => void;
 }) {
-  const parts = pathParts(path, home, limit);
+  const parts = crumbs(path, home, limit);
   // After each part a `/`, but the root's own.
   const after = (index: number) => index > 0 && parts[index - 1]?.[0] !== "/";
   return (
@@ -181,8 +173,8 @@ export function ExplorerView({
 }: ViewProps) {
   const info = useInfo();
   const home = info.data?.home;
-  const given = bareDir(paramValues(params.path)[0]);
-  const limit = bareDir(paramValues(params.root)[0]); // shown in the View, not kept from the Server
+  const given = bareDir(paramValue(params.path));
+  const limit = bareDir(paramValue(params.root)); // shown in the View, not kept from the Server
   const requested = given ?? limit ?? home;
   const root =
     limit !== undefined && requested !== undefined && !within(requested, limit) ? limit : requested;
@@ -359,7 +351,7 @@ export function ExplorerView({
   const shownTop = root === undefined ? undefined : tops.get(root);
   const shownIn =
     shownTop === undefined ? undefined : known.find(({ paths }) => paths.includes(shownTop));
-  const checkoutName = shownIn?.paths[0]?.split("/").at(-1) ?? "";
+  const checkoutName = basename(shownIn?.paths[0] ?? "");
   const openView = useOpenView();
   const terminalHere = useTerminalHere();
   const shownViews = useShownViews();

@@ -8,7 +8,7 @@ import { BarEnd, BarGroup, Refresh, Toggle, ViewBar, ViewPage } from "../../comp
 import { FoldersFolded, FoldersUnfolded } from "../../drawnIcons";
 import { SINCE_HEAD, shortHash } from "../../revisions";
 import { useNow } from "../../useNow";
-import { type Address, type Params, paramValues } from "../address";
+import { type Address, type Params, paramValue } from "../address";
 import { Gone, isGone, LoadNote, useKeptError } from "../CheckoutError";
 import { checkoutName, checkoutOf } from "../checkout";
 import { CommitBelow, CommitLine } from "../commits/CommitHeader";
@@ -43,7 +43,7 @@ import styles from "./ChangesView.module.css";
  */
 export function ChangesView({ params, setParams, fragment, setFragment, setTitle }: ViewProps) {
   const checkout = checkoutOf(params);
-  const [commit] = paramValues(params.commit);
+  const commit = paramValue(params.commit);
   const picked = comparison(params) ?? SINCE_HEAD;
   const sinceHead = picked.from === SINCE_HEAD.from && picked.to === SINCE_HEAD.to;
   // Since HEAD, staged changes apart as `git status` shows them, unless chosen together.

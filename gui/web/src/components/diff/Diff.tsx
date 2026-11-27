@@ -17,16 +17,9 @@ import {
   WorkerPoolContextProvider,
 } from "@pierre/diffs/react";
 import HighlightWorker from "@pierre/diffs/worker/worker.js?worker";
-import {
-  createContext,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { ColorScheme } from "../../theme";
+import { useHeight } from "../../useHeight";
 import { MARKS_LOOK, type Marked, markMatches, rangeIn } from "../find/marks";
 import styles from "./Diff.module.css";
 import { UNCOLLAPSED } from "./height";
@@ -191,17 +184,7 @@ export function DiffScroll({
   children: ReactNode;
 }) {
   const line = useRef<HTMLDivElement>(null);
-  const [lineHeight, setLineHeight] = useState(0);
-  useLayoutEffect(() => {
-    const element = line.current;
-    if (element === null) return;
-    setLineHeight(element.getBoundingClientRect().height);
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) setLineHeight(entry.contentRect.height);
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+  const lineHeight = useHeight(line);
   const scroll = (
     <Virtualizer className={className}>
       <div ref={line} className={styles.ruler} aria-hidden />

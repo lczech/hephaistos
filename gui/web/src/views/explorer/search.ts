@@ -6,6 +6,7 @@
 import { useState } from "react";
 import type { Schemas } from "../../api/client";
 import type { Match } from "../../components/find/pattern";
+import { basename } from "../../paths";
 import { atLeast, numberText } from "../../text";
 import { below, type Entry, type FileEntry, type Search } from "./rows";
 
@@ -27,7 +28,7 @@ const madeOf = new WeakMap<readonly string[], LinesOf>();
 
 /** What each path is matched by: its name, or, with `byPath`, all of it. */
 export function searchLines(paths: readonly string[], byPath: boolean): string[] {
-  return paths.map((path) => (byPath ? bare(path) : (bare(path).split("/").at(-1) ?? "")));
+  return paths.map((path) => (byPath ? bare(path) : basename(path)));
 }
 
 /** What lines `useSearchLines` gave were made of. */
@@ -95,7 +96,7 @@ export function foundPaths(
     }
     if (shown.at(-1) !== path) continue;
     const key = bare(path);
-    const from = byPath ? key.length - (key.split("/").at(-1) ?? "").length : 0;
+    const from = byPath ? key.length - basename(key).length : 0;
     if (end <= from) continue; // in the folders holding it, which show it themselves
     const mark: [number, number] = [Math.max(start - from, 0), end - from];
     const inName = marks.get(key);
@@ -123,7 +124,7 @@ export function searchOf(paths: readonly string[]): Search & { folders: Set<stri
 
 /** An entry as a path names it, until its folder's listing tells more: a folder, else a file. */
 function entryOf(path: string): FileEntry {
-  const name = bare(path).split("/").at(-1) ?? "";
+  const name = basename(path);
   return {
     name,
     kind: path.endsWith("/") ? "directory" : "file",

@@ -19,7 +19,7 @@ import {
 import { expectSettled, InPanel } from "../../test/view";
 import type { Params } from "../address";
 import { type OpenView, OpenViewContext, ShownContext } from "../opening";
-import { bareDir, ExplorerView, pathParts } from "./ExplorerView";
+import { bareDir, crumbs, ExplorerView } from "./ExplorerView";
 import type { FileEntry } from "./rows";
 
 const entry = fileEntry;
@@ -620,24 +620,24 @@ describe("the Explorer View", () => {
   });
 
   it("names a path's parts from a limit, by its name", () => {
-    expect(pathParts("/home/me/a/b", "/home/me", "/home/me/a")).toEqual([
+    expect(crumbs("/home/me/a/b", "/home/me", "/home/me/a")).toEqual([
       ["a", "/home/me/a"],
       ["b", "/home/me/a/b"],
     ]);
-    expect(pathParts("/srv/x", "/home/me", "/")[0]).toEqual(["/", "/"]);
+    expect(crumbs("/srv/x", "/home/me", "/")[0]).toEqual(["/", "/"]);
   });
 
   it("names a path's parts from home or the root", () => {
-    expect(pathParts("/home/me/a/b", "/home/me")).toEqual([
+    expect(crumbs("/home/me/a/b", "/home/me")).toEqual([
       ["~", "/home/me"],
       ["a", "/home/me/a"],
       ["b", "/home/me/a/b"],
     ]);
-    expect(pathParts("/srv/x", "/home/me")).toEqual([
+    expect(crumbs("/srv/x", "/home/me")).toEqual([
       ["/", "/"],
       ["srv", "/srv"],
       ["x", "/srv/x"],
     ]);
-    expect(pathParts("/home/meadow", "/home/me")[0]).toEqual(["/", "/"]);
+    expect(crumbs("/home/meadow", "/home/me")[0]).toEqual(["/", "/"]);
   });
 });

@@ -1,14 +1,14 @@
 import { ClockArrowDown } from "lucide-react";
 import { Toggle } from "../../components/ViewBar";
 import { GitGraphArrowDown } from "../../drawnIcons";
-import { type Params, paramValues, withParam } from "../address";
+import { type Params, paramValue, withParam } from "../address";
 
 /** The orders a graph can be drawn in: each commit only after all its children. */
 export type Order = "topo" | "date";
 
 /** The order the parameters of a View ask for (`order`), else `fallback`. */
 export function orderOf(params: Params, fallback: Order): Order {
-  const [asked] = paramValues(params.order);
+  const asked = paramValue(params.order);
   return asked === "topo" || asked === "date" ? asked : fallback;
 }
 

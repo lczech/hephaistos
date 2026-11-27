@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import { cssVars } from "../../components/cssVars";
 import { hueColour } from "../../hues";
 import { useDevicePixelRatio } from "../../useDevicePixelRatio";
+import { useHeight } from "../../useHeight";
 import styles from "./Graph.module.css";
 import type { Bend, LaneColour, Layout, Line, NodeKind } from "./lanes";
 
@@ -301,18 +302,8 @@ function Dashes({
   fromEnd?: boolean;
 }) {
   const box = useRef<HTMLSpanElement>(null);
-  const [height, setHeight] = useState(0);
+  const height = useHeight(box, !fromEnd);
   const ratio = useDevicePixelRatio();
-  useLayoutEffect(() => {
-    const element = box.current;
-    if (element === null || fromEnd) return;
-    setHeight(element.getBoundingClientRect().height);
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) setHeight(entry.contentRect.height);
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [fromEnd]);
   const array = dashArray(
     fromEnd || height <= 0 ? null : Math.round(height * ratio),
     Math.max(1, Math.round(DASH * ratio)),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pathParts, shortPath } from "./paths";
+import { basename, pathParts, shortPath, within } from "./paths";
 
 describe("shortPath", () => {
   it("shows the home directory as ~", () => {
@@ -11,6 +11,25 @@ describe("shortPath", () => {
     expect(shortPath("/home/meadow/x", "/home/me")).toBe("/home/meadow/x");
     expect(shortPath("/srv/x", "/home/me")).toBe("/srv/x");
     expect(shortPath("/home/me/x", undefined)).toBe("/home/me/x");
+  });
+});
+
+describe("within", () => {
+  it("is true of a folder and what lies below it, not of look-alikes", () => {
+    expect(within("/home/me", "/home/me")).toBe(true);
+    expect(within("/home/me/x", "/home/me")).toBe(true);
+    expect(within("/home/meadow", "/home/me")).toBe(false);
+    expect(within("/srv", "/")).toBe(true);
+  });
+});
+
+describe("basename", () => {
+  it("is the last part of a path, as basename gives it", () => {
+    expect(basename("/home/me/rows.ts")).toBe("rows.ts");
+    expect(basename("README.md")).toBe("README.md");
+    expect(basename("src/new/")).toBe("new");
+    expect(basename("/")).toBe("/");
+    expect(basename("")).toBe("");
   });
 });
 

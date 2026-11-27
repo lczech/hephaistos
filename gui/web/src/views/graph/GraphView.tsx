@@ -18,7 +18,7 @@ import { BarEnd, BarGroup, Refresh, ViewBar, ViewPage } from "../../components/V
 import { pathParts } from "../../paths";
 import { numberText } from "../../text";
 import { useNow } from "../../useNow";
-import { paramValues, withParam } from "../address";
+import { paramValue, paramValues, withParam } from "../address";
 import { Gone, isGone, LoadNote, useKeptError } from "../CheckoutError";
 import { type Checkout, checkoutName, checkoutOf, checkoutState } from "../checkout";
 import { CommitList } from "../commits/CommitList";
@@ -83,8 +83,8 @@ export function GraphView({ params, setParams, setTitle }: ViewProps) {
   const checkout = checkoutOf(params);
   const order = orderOf(params, "topo");
   const hidden = paramValues(params.hide);
-  const walked: Walked = paramValues(params.branches)[0] === "worktrees" ? "worktrees" : "local";
-  const [at] = paramValues(params.at);
+  const walked: Walked = paramValue(params.branches) === "worktrees" ? "worktrees" : "local";
+  const at = paramValue(params.at);
   const tipsOnly = tipsOnlyOf(params);
   // The walk: from which branches, less those hidden, in which order; of the Clone of the Checkout.
   const walking = { branches: walked, order, ...(hidden.length === 0 ? {} : { hide: hidden }) };

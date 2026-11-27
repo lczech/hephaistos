@@ -16,7 +16,7 @@ import {
 } from "../../components/list/tree";
 import { INDEX, revisionText, shortHash, WORKING_TREE } from "../../revisions";
 import { counted, numberText, sizeText } from "../../text";
-import { type Params, paramValues } from "../address";
+import { type Params, paramValue } from "../address";
 
 export type Group = Schemas["ChangeGroupJson"];
 export type Change = Schemas["ChangeJson"];
@@ -259,8 +259,8 @@ export type Compared = { from: string; to: string };
 
 /** The changes compared, if the parameters say: from one revision to another. */
 export function comparison(params: Params): Compared | undefined {
-  const [from] = paramValues(params.from);
-  const [to] = paramValues(params.to);
+  const from = paramValue(params.from);
+  const to = paramValue(params.to);
   return from !== undefined && to !== undefined ? { from, to } : undefined;
 }
 

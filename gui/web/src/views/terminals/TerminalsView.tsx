@@ -12,6 +12,7 @@ import type { RowAction } from "../../components/list/RowMenu";
 import { useList } from "../../components/list/table";
 import { BarEnd, BarGroup, Refresh, ViewBar, ViewPage } from "../../components/ViewBar";
 import { SquareTerminalPlus } from "../../drawnIcons";
+import { errorMessage } from "../../text";
 import { useNow } from "../../useNow";
 import { loadErrorText } from "../CheckoutError";
 import { columnFilters, filteredParams, filteredTitle } from "../filters";
@@ -32,7 +33,7 @@ const CHOICES = { status: STATUSES };
  * the failure is about it: `Could not restore a terminal: 'make' is still running in terminal api;
  * …`, as the GUI says of one not restored as it opens. */
 function failedText(what: string, error: unknown): string {
-  return `Could not ${what}: ${error instanceof Error ? error.message : String(error)}`;
+  return `Could not ${what}: ${errorMessage(error)}`;
 }
 
 /**

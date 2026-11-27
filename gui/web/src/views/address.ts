@@ -20,6 +20,11 @@ export function paramValues(param: string | string[] | undefined): string[] {
   return typeof param === "string" ? [param] : param;
 }
 
+/** A parameter's first value, if it has one. */
+export function paramValue(param: string | string[] | undefined): string | undefined {
+  return paramValues(param)[0];
+}
+
 /** These parameters with one set to these values; with none, it is left out. */
 export function withParam(params: Params, name: string, values: string[]): Params {
   const { [name]: _, ...others } = params;

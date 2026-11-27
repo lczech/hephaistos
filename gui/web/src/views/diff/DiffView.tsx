@@ -35,7 +35,7 @@ import { SINCE_HEAD, shortHash, WORKING_TREE } from "../../revisions";
 import { capitalised, listText, plural } from "../../text";
 import { useColorScheme } from "../../theme";
 import { useNow } from "../../useNow";
-import { type Params, paramValues } from "../address";
+import { type Params, paramValue } from "../address";
 import { Gone, isGone, LoadNote, useKeptError } from "../CheckoutError";
 import { checkoutName, checkoutOf } from "../checkout";
 import { CommitBelow, CommitLine } from "../commits/CommitHeader";
@@ -68,9 +68,9 @@ const NARROW = 48; // rem: below, a diff shows inline, as side by side its lines
  * first parent, or two revisions), and its path. */
 function diffQuery(params: Params): DiffQuery | undefined {
   const checkout = checkoutOf(params);
-  const [commit] = paramValues(params.commit);
+  const commit = paramValue(params.commit);
   const compared = commit === undefined ? comparison(params) : { commit };
-  const [path] = paramValues(params.path);
+  const path = paramValue(params.path);
   if (checkout === undefined || compared === undefined || path === undefined) return undefined;
   return { ...checkout, ...compared, path };
 }
@@ -120,8 +120,8 @@ export function DiffView({
   setTitle,
 }: ViewProps) {
   const checkout = checkoutOf(params);
-  const [commit] = paramValues(params.commit);
-  const [path] = paramValues(params.path);
+  const commit = paramValue(params.commit);
+  const path = paramValue(params.path);
   const query = diffQuery(params);
   const compared = commit === undefined ? comparison(params) : undefined;
   const base = checkout && (commit === undefined ? compared : { commit });

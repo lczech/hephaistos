@@ -9,6 +9,7 @@ import { Quoted } from "../../components/Quoted";
 import { TextIcon } from "../../components/TextIcon";
 import { BarEnd, Refresh, ViewBar, ViewPage } from "../../components/ViewBar";
 import { OUTCOME_ICONS } from "../../icons";
+import { writeClipboard } from "../../notice";
 import { counted } from "../../text";
 import { ago, fullTime } from "../../time";
 import { useNow } from "../../useNow";
@@ -101,14 +102,8 @@ function useCopy(): [(text: string) => Promise<void>, string | null] {
     timer.current = setTimeout(() => setSaid(null), 3_000);
   };
   const copy = async (text: string) => {
-    // Undefined outside a secure context, e.g. a page served over plain HTTP but not localhost.
-    if (navigator.clipboard === undefined) return say("Not copied: this page has no clipboard");
-    try {
-      await navigator.clipboard.writeText(text);
-      say("Copied");
-    } catch (error) {
-      say(`Not copied: ${error instanceof Error ? error.message : String(error)}`);
-    }
+    const failed = await writeClipboard(text);
+    say(failed === null ? "Copied" : `Not copied: ${failed}`);
   };
   return [copy, said];
 }

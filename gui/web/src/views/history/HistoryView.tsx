@@ -17,7 +17,7 @@ import { HEAD, revisionText } from "../../revisions";
 import { searchWords } from "../../text";
 import { useDebounced } from "../../useDebounced";
 import { useNow } from "../../useNow";
-import { type Params, paramValues, withParam } from "../address";
+import { type Params, paramValue, paramValues, withParam } from "../address";
 import { Gone, isGone, LoadNote, useKeptError } from "../CheckoutError";
 import { type Checkout, checkoutName, checkoutOf, checkoutState, cloneOf } from "../checkout";
 import { CommitList } from "../commits/CommitList";
@@ -39,8 +39,8 @@ const SEARCH_DELAY = 300; // ms after the last key typed
  */
 export function HistoryView({ params, setParams, endTyping, setTitle }: ViewProps) {
   const checkout = checkoutOf(params);
-  const [ref] = paramValues(params.ref);
-  const [path] = paramValues(params.path);
+  const ref = paramValue(params.ref);
+  const path = paramValue(params.path);
   const [search = ""] = paramValues(params.search);
   const order = orderOf(params, "date");
   // Asked for once typing pauses, or at once on Enter.

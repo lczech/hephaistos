@@ -1,8 +1,19 @@
 /** A path as the CLI shows it: under the home directory as `~/…`. */
 export function shortPath(path: string, home: string | undefined): string {
-  if (!home || home === "/") return path;
-  if (path === home) return "~";
-  return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+  if (!home || home === "/" || !within(path, home)) return path;
+  return `~${path.slice(home.length)}`;
+}
+
+/** Whether `path` is `folder` or below it. */
+export function within(path: string, folder: string): boolean {
+  return folder === "/" || path === folder || path.startsWith(`${folder}/`);
+}
+
+/** The last part of a path, as `basename` gives it: `rows.ts`, `new` of `src/new/`, `/` of `/`. */
+export function basename(path: string): string {
+  const trimmed = path.replace(/\/+$/, "");
+  if (trimmed === "") return path === "" ? "" : "/";
+  return trimmed.slice(trimmed.lastIndexOf("/") + 1);
 }
 
 /** A path's folder, with its `/`, and its name: `src/`, `main.py`; a folder's own name ends in `/`. */

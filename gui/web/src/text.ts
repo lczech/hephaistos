@@ -5,6 +5,11 @@ export function capitalised(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** What went wrong, as an error thrown or a promise rejected says it. */
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /** A number as the GUI writes it, its thousands apart: `1,234`. */
 export function numberText(n: number): string {
   return n.toLocaleString("en");

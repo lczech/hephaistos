@@ -1,6 +1,7 @@
 // About in the Status View: what runs and on what, as rows; with Setup, as Markdown to paste.
 
 import type { Schemas } from "../../api/client";
+import { escapeRegExp } from "../../components/find/pattern";
 import { fullTime } from "../../time";
 import type { ApiVersion } from "../../version";
 
@@ -74,6 +75,5 @@ export function statusMarkdown(
   const text = `${lines.join("\n")}\n`;
   if (home === undefined || home === "/") return text;
   // Only where it is the whole of a path or its start: not in `/home/meg` for `/home/me`.
-  const escaped = home.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return text.replace(new RegExp(`${escaped}(?=/|[^\\w.-]|$)`, "gm"), "~");
+  return text.replace(new RegExp(`${escapeRegExp(home)}(?=/|[^\\w.-]|$)`, "gm"), "~");
 }

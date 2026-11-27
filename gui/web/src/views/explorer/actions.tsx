@@ -7,7 +7,7 @@ import type { Schemas } from "../../api/client";
 import type { RowAction } from "../../components/list/RowMenu";
 import { copyText } from "../../notice";
 import { SINCE_HEAD, WORKING_TREE } from "../../revisions";
-import { type Address, paramValues } from "../address";
+import { type Address, paramValue } from "../address";
 import type { Checkout } from "../checkout";
 import { type Link, LinkOf, linkAction, type Openers, terminalLink } from "../links";
 import { LinkSpace } from "../ViewLink";
@@ -87,7 +87,7 @@ function historyOf(row: Shown, place: Place | undefined): Address | undefined {
  */
 export function showsFile(shown: Address, place: Place | undefined): boolean {
   if (place === undefined || shown.kind !== "diff") return false;
-  const one = (name: string) => paramValues(shown.params[name])[0];
+  const one = (name: string) => paramValue(shown.params[name]);
   const checkout = place.checkout;
   const same =
     "clone" in checkout ? one("clone") === checkout.clone : one("worktree") === checkout.worktree;

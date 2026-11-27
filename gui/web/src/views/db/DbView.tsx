@@ -7,7 +7,7 @@ import { listColumnHelper, useList } from "../../components/list/table";
 import { Picker } from "../../components/Picker";
 import { TextIcon } from "../../components/TextIcon";
 import { ViewBar, ViewPage } from "../../components/ViewBar";
-import { paramValues, withParam } from "../address";
+import { paramValue, withParam } from "../address";
 import { loadErrorText } from "../CheckoutError";
 import type { ViewProps } from "../index";
 import { useTitle } from "../title";
@@ -54,7 +54,7 @@ function tableColumns(columns: Column[]) {
 
 /** The database as stored: its tables, or one table's rows, as `hephaistos db` shows them. */
 export function DbView({ params, setParams, setTitle }: ViewProps) {
-  const [table] = paramValues(params.table);
+  const table = paramValue(params.table);
   useTitle(setTitle, table === undefined ? "Database" : `Database: ${table}`);
   const show = (name: string | undefined) =>
     setParams(withParam(params, "table", name === undefined ? [] : [name]));

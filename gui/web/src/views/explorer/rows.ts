@@ -12,6 +12,7 @@ import {
   type Note,
   type Order,
 } from "../../components/list/tree";
+import { numberText } from "../../text";
 
 export type Listing = Schemas["FilesJson"];
 export type FileEntry = Schemas["FileEntryJson"];
@@ -189,7 +190,7 @@ export function shownPaths(row: Extract<Entry, { type: "entry" }>): string[] {
 
 /** That a folder lists only the first entries, as the setting allows. */
 export function moreText(more: number, listed: number): string {
-  return `${more.toLocaleString("en")} more not listed, as the setting files.max_entries allows ${listed.toLocaleString("en")}`;
+  return `${numberText(more)} more not listed, as the setting files.max_entries allows ${numberText(listed)}`;
 }
 
 /** The Directory's rows: its entries, or that they are asked for, or why they cannot be. */

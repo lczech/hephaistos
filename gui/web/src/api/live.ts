@@ -13,7 +13,7 @@ import { useEffect } from "react";
 import { forgetToken, token } from "../token";
 import type { Schemas } from "./client";
 import { KEYS, type KeyName, listingsAskedAgain, observe } from "./queries";
-import { REFUSED, Retry, Silence, soon } from "./sockets";
+import { REFUSED, Retry, Silence, socketUrl, soon } from "./sockets";
 
 export type Hint = Schemas["LiveHintsJson"]["hints"][number];
 
@@ -148,9 +148,7 @@ class LiveConnection {
   }
 
   private connect(): void {
-    const url = new URL("/api/live", window.location.href);
-    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    const socket = new WebSocket(url);
+    const socket = new WebSocket(socketUrl("/api/live"));
     this.socket = socket;
     this.silence.start();
     const sent = token();

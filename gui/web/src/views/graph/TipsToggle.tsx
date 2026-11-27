@@ -1,10 +1,10 @@
 import { FoldVertical, UnfoldVertical } from "lucide-react";
 import { Toggle } from "../../components/ViewBar";
-import { type Params, paramValues, withParam } from "../address";
+import { type Params, paramValue, withParam } from "../address";
 
 /** Whether the parameters of the Graph View ask for branch tips only (`tips=only`). */
 export function tipsOnlyOf(params: Params): boolean {
-  return paramValues(params.tips)[0] === "only";
+  return paramValue(params.tips) === "only";
 }
 
 /** The parameters with branch tips only, or all commits, left out of the address. */
