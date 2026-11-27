@@ -49,17 +49,19 @@ from hephaistos.core.terminals.tmux import (
 from hephaistos.core.utils import processes
 from hephaistos.core.utils import scopes as scopes_module
 from hephaistos.core.utils.scopes import Scopes
-from support import Reaped, eventually, signal_own
+from support import (
+    Reaped,
+    eventually,
+    everything,
+    keeper_like,
+    process_state,
+    prompted,
+    shell_script,
+    signal_own,
+    tmux,
+)
 
 pytestmark = pytest.mark.tmux
-
-
-def tmux(keeper: TmuxKeeper, *args: str, config: str = "/dev/null") -> str:
-    """Runs tmux on the socket of `keeper` like a user, with its own config; returns its output."""
-    command = [keeper.binary, "-L", keeper.socket, "-f", config, *args]
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
-    assert result.returncode == 0, f"tmux {args[0]} failed: {result.stderr}"
-    return result.stdout
 
 
 def new(
@@ -82,10 +84,7 @@ def written(path: Path, lines: int = 1) -> str:
 def gone(pid: int) -> bool:
     """Whether a process ended. A zombie counts: tmux on Ubuntu, built with systemd, sometimes
     reaps the process of a pane only when its next child ends."""
-    try:
-        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
-    except FileNotFoundError:
-        return True
+    return process_state(pid) in ("", "Z")
 
 
 @pytest.mark.parametrize(
@@ -729,17 +728,6 @@ def closed(keeper: TmuxKeeper, name: str) -> bool:
     return eventually(lambda: name not in {session.name for session in keeper.sessions()})
 
 
-def prompted(keeper: TmuxKeeper, name: str) -> None:
-    """Waits until the shell of a Terminal shows its prompt: keys typed while its profile runs
-    may be lost."""
-    eventually(lambda: everything_shown(keeper, name).rstrip().endswith("$"))
-
-
-def everything_shown(keeper: TmuxKeeper, name: str) -> str:
-    """The text of a pane, its scrollback included."""
-    return tmux(keeper, "capture-pane", "-p", "-J", "-S", "-", "-t", f"={name}:")
-
-
 @pytest.mark.parametrize("status", [0, 3, 127])
 def test_a_command_that_exits_stays_with_its_screen(
     keeper: TmuxKeeper, tmp_path: Path, status: int
@@ -753,7 +741,7 @@ def test_a_command_that_exits_stays_with_its_screen(
         assert before - 1 <= found.at.timestamp() <= time.time() + 1
     else:
         assert found.at is None
-    assert "built" in everything_shown(keeper, "build")
+    assert "built" in everything(keeper, "build")
     time.sleep(0.3)
     assert keeper.session("build").ending == found  # it stays
 
@@ -813,7 +801,7 @@ def test_a_command_that_ends_at_once_stays(keeper: TmuxKeeper, tmp_path: Path) -
     created = new(keeper, "typo", tmp_path, "no-such-program-hephaistos")
     assert created.name == "typo"
     assert ending(keeper, "typo").status == 127
-    assert "no-such-program-hephaistos" in everything_shown(keeper, "typo")
+    assert "no-such-program-hephaistos" in everything(keeper, "typo")
 
 
 @pytest.mark.parametrize(
@@ -959,7 +947,7 @@ def test_hints_from_3_3(text: str, hints: bool) -> None:  # noqa: FBT001
 def last_line(keeper: TmuxKeeper, name: str) -> str:
     """The line tmux shows in the dead pane of the Terminal named `name`, once it ended."""
     ending(keeper, name)
-    return eventually(lambda: everything_shown(keeper, name).strip().splitlines()[-1])
+    return eventually(lambda: everything(keeper, name).strip().splitlines()[-1])
 
 
 def check_last_line(keeper: TmuxKeeper, shown: str, said: str, old: str) -> None:
@@ -1035,21 +1023,11 @@ def test_ended_and_running_ones_list_together(keeper: TmuxKeeper, tmp_path: Path
 
 
 def fake_tmux(tmp_path: Path, script: str) -> str:
-    path = tmp_path / "tmux"
-    path.write_text(f"#!/bin/sh\n{script}\n")
-    path.chmod(0o755)
-    return str(path)
+    return str(shell_script(tmp_path / "tmux", script))
 
 
 def with_binary(keeper: TmuxKeeper, binary: str, timeout: float = 5.0) -> TmuxKeeper:
-    return TmuxKeeper(
-        binary=binary,
-        socket=keeper.socket,
-        config_file=keeper.config_file,
-        history=10,
-        detect_scopes=lambda: None,
-        timeout=timeout,
-    )
+    return keeper_like(keeper, binary=binary, history=10, timeout=timeout)
 
 
 def test_no_decision_rests_on_the_messages_of_tmux(keeper: TmuxKeeper, tmp_path: Path) -> None:
@@ -1156,8 +1134,7 @@ def test_scopes_of_their_own(systemd_keeper: TmuxKeeper, tmp_path: Path) -> None
 def test_the_server_has_no_session_bus(systemd_keeper: TmuxKeeper, tmp_path: Path) -> None:
     new(systemd_keeper, "api", tmp_path, "sleep", "60")
     pid = tmux(systemd_keeper, "display-message", "-p", "#{pid}").strip()
-    variables = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
-    assert f"{BUS_VARIABLE}={NO_BUS}".encode() in variables
+    assert processes.has_variable(int(pid), BUS_VARIABLE, NO_BUS)
 
 
 def test_the_server_and_terminals_with_systemd_have_the_files_and_run_of_the_test(

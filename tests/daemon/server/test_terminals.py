@@ -2,10 +2,10 @@
 
 import asyncio
 import dataclasses
+import functools
 import json
 import logging
 import socket as sockets
-import subprocess
 import threading
 import time
 import uuid
@@ -26,6 +26,7 @@ from websockets.frames import Frame, Opcode
 from websockets.http11 import Response
 from websockets.uri import parse_uri
 
+import support
 from hephaistos.core import config
 from hephaistos.core.db.sessions import write_session
 from hephaistos.core.observers import terminals as observer
@@ -48,7 +49,15 @@ from hephaistos.daemon.server import server as daemon_server
 from hephaistos.daemon.server import streams, token
 from hephaistos.daemon.server.app import create_app
 from hephaistos.daemon.server.guard import Counts, Guard
-from support import FakeWatcher, Reaped, eventually, kill_nothing, running, silent_client
+from support import (
+    FakeWatcher,
+    Reaped,
+    eventually,
+    executable,
+    kill_nothing,
+    running,
+    silent_client,
+)
 
 pytestmark = [pytest.mark.tmux, pytest.mark.usefixtures("keeper", "machine")]
 
@@ -77,9 +86,8 @@ def created(client: TestClient, tmp_path: Path, **body: Any) -> dict[str, Any]: 
     return answer.json()
 
 
-def tmux(keeper: TmuxKeeper, *args: str) -> str:
-    command = [keeper.binary, "-L", keeper.socket, *args]
-    return subprocess.run(command, capture_output=True, text=True, check=True).stdout
+#: tmux on the socket of a Keeper, with the config of tmux.
+tmux = functools.partial(support.tmux, config=None)
 
 
 # The actions.
@@ -166,8 +174,7 @@ def test_a_tmux_that_does_not_answer_is_503(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     hanging = tmp_path / "tmux"
-    hanging.write_text("#!/bin/sh\nexec sleep 10\n")
-    hanging.chmod(0o755)
+    executable(hanging, "#!/bin/sh\nexec sleep 10\n")
     with_tmux(str(hanging))
     from_settings = TmuxKeeper.from_settings
 

@@ -37,7 +37,7 @@ from hephaistos.daemon.server import token
 from hephaistos.daemon.status import Checked, PassStatus, ServerStatus, Status
 from hephaistos.daemon.watcher.watcher import STOPPING, Watcher
 from hephaistos.daemon.watcher.worker import Done, PassFailed, Worker, WorkerDiedError
-from support import SlowGit, Spawn, eventually, git, logged
+from support import SlowGit, Spawn, eventually, git, kill_server, logged
 
 WAIT = 20.0  # seconds a test waits for the Daemon at most
 
@@ -646,7 +646,7 @@ def test_terminals_gone_long_ago_are_forgotten_at_the_start(
     machines.set_up(paths, "laptop")
     for name in ("old", "recent"):
         terminal_actions.create(paths, tmp_path, name=name)
-    subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
+    assert kill_server(keeper)
     terminal_actions.observer.observe(paths, keeper)
     with write_session(paths) as session:
         session.conn.execute("UPDATE state_terminals SET noticed_at = 0 WHERE name = 'old'")
@@ -715,7 +715,7 @@ def test_a_terminal_lost_long_ago_is_forgotten_a_day_later(
     monkeypatch.setattr(main, "FORGET_CHECK", 0.01)
     machines.set_up(paths, "laptop")
     terminal_actions.create(paths, tmp_path, name="old")
-    subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
+    assert kill_server(keeper)
     terminal_actions.observer.observe(paths, keeper)
     noticed = datetime.now(UTC) - timedelta(days=31)
     with write_session(paths) as session:

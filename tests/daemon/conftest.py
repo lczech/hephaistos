@@ -2,7 +2,6 @@ import functools
 import json
 import os
 import shutil
-import stat
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -12,7 +11,7 @@ import pytest
 from hephaistos.core.utils import processes
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon import unit
-from support import SlowGit
+from support import SlowGit, executable
 
 #: Set in the process of a SlowGit as it sleeps, to the file that names it.
 SLOW_VARIABLE = "PYTEST_SLOW_GIT"
@@ -25,7 +24,7 @@ def slow_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[SlowGi
     bin_dir = tmp_path / "slow"
     bin_dir.mkdir()
     slow = SlowGit(tmp_path / "hang", tmp_path / "git.pid")
-    _script(
+    executable(
         bin_dir / "git",
         f'#!/bin/sh\n[ -e {slow.hang} ] || exec {shutil.which("git")} "$@"\n'
         f"echo $$ > {slow.started}.new && mv {slow.started}.new {slow.started}\n"
@@ -46,12 +45,6 @@ def slow_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[SlowGi
 FAKE = Path(__file__).with_name("fake_systemd.py")
 
 
-def _script(path: Path, text: str) -> Path:
-    path.write_text(text)
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    return path
-
-
 @pytest.fixture
 def systemd(paths: Paths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """Fake systemctl and loginctl on the PATH, a fresh home for the unit, and a `hephaistos`
@@ -60,9 +53,9 @@ def systemd(paths: Paths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> It
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name in ("systemctl", "loginctl"):
-        _script(bin_dir / name, f"#!{sys.executable}\n{FAKE.read_text()}")
+        executable(bin_dir / name, f"#!{sys.executable}\n{FAKE.read_text()}")
     run = "from hephaistos.cli.main import run; run()"
-    program = _script(
+    program = executable(
         bin_dir / "hephaistos", f"#!/bin/sh\nexec {sys.executable} -c '{run}' \"$@\"\n"
     )
     state = tmp_path / "systemd"

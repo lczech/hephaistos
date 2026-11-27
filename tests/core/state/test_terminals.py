@@ -19,6 +19,7 @@ from hephaistos.core.terminals.keeper import Ending, Keeper, Session
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import MAX_DRIFT_MS, Timestamp, new_id, wall_ms
 from hephaistos.core.utils.paths import Paths
+from support import stored
 
 BOOT = "boot-1"
 STARTED = datetime(2026, 11, 6, 9, 0, tzinfo=UTC)
@@ -65,11 +66,6 @@ def update(
     started = clock(paths) if started is None else started
     with write_session(paths) as written:
         return terminals.update(written, found, running=running, boot_id=boot, started=started)
-
-
-def stored(paths: Paths) -> dict[str, terminals.TerminalState]:
-    with read_session(paths) as read:
-        return {state.name: state for state in terminals.on_this_machine(read)}
 
 
 def statuses(paths: Paths) -> dict[str, TerminalStatus]:

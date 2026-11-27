@@ -27,7 +27,19 @@ from hephaistos.core.terminals.keeper import TERMINAL_VARIABLE, Session
 from hephaistos.core.terminals.tmux import SIZED, TmuxKeeper, installation
 from hephaistos.core.utils import scopes
 from hephaistos.core.utils.paths import Paths
-from support import Reaped, cli_json, clone, create, eventually, git, kill_nothing, slow_scopes
+from support import (
+    Reaped,
+    cli_json,
+    clone,
+    create,
+    eventually,
+    executable,
+    git,
+    kill_nothing,
+    kill_server,
+    shell_script,
+    slow_scopes,
+)
 
 pytestmark = pytest.mark.tmux
 
@@ -224,7 +236,7 @@ def test_close_asks_nothing_at_its_prompt_or_from_a_script(
 def test_close_a_lost_one(keeper: TmuxKeeper, tmp_path: Path) -> None:
     """Nothing is left to close, so it is removed; `kill` kills only what is left of it."""
     ok("create", "-n", "api", "-d", str(tmp_path))
-    subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
+    assert kill_server(keeper)
     assert ok("list")[1].split()[:5] == ["api", "lost", "(tmux", "server", "ended)"]
     nothing = "Nothing of lost terminal api was left to kill;"
     assert ok("kill", "api") == [f"{nothing} `hephaistos terminal attach api` restores it"]
@@ -237,7 +249,7 @@ def test_close_says_where_systemd_does_not_answer(
 ) -> None:
     """For one that ran in a scope, as in some sudo or container shells, which this test is."""
     ok("create", "-n", "api", "-d", str(tmp_path), "--detached")
-    subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
+    assert kill_server(keeper)
     ok("list")
     with write_session(paths) as session:
         session.conn.execute("UPDATE state_terminals SET scoped = 1")
@@ -255,15 +267,14 @@ def test_close_says_to_try_again_where_systemd_is_late(
 ) -> None:
     """E.g. under heavy load: that may pass, wherever it runs."""
     ok("create", "-n", "api", "-d", str(tmp_path), "--detached")
-    subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
+    assert kill_server(keeper)
     ok("list")
     with write_session(paths) as session:
         session.conn.execute("UPDATE state_terminals SET scoped = 1")
     late = tmp_path / "bin"
     late.mkdir()
     for name, body in (("systemctl", "exec sleep 10"), ("systemd-run", "echo systemd 255")):
-        (late / name).write_text(f"#!/bin/sh\n{body}\n")
-        (late / name).chmod(0o755)
+        shell_script((late / name), body)
     monkeypatch.setenv("PATH", f"{late}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setattr(scopes, "TIMEOUT", 0.3)
     assert failed("close", "api") == (
@@ -440,7 +451,7 @@ def test_attach_refuses_a_lost_one_with_a_program_left(
     pid = eventually(running)
     assert pid is not None
     reaped.append(pid)
-    subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
+    assert kill_server(keeper)
     becomes = Exec(monkeypatch)
     assert failed("attach", "api") == (
         "'python3' is still running in terminal api; kill it first, or open a new terminal"
@@ -588,10 +599,9 @@ def test_a_terminal_restored_to_attach_starts_at_the_size_it_attaches_at(
 ) -> None:
     skip_unsized(keeper)
     ok("create", "-d", str(proj), "-n", "api", "--", "sleep", "600")
-    subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
+    assert kill_server(keeper)
     size, shell = tmp_path / "size", tmp_path / "shell"  # the login shell it starts again
-    shell.write_text(f"#!/bin/sh\nstty size > {size}\nexec sleep 600\n")
-    shell.chmod(0o755)
+    executable(shell, f"#!/bin/sh\nstty size > {size}\nexec sleep 600\n")
     outer.run("terminal", "attach", "api", variables={"SHELL": str(shell)})
     assert started_at(size) == "30 100"
 
@@ -625,13 +635,12 @@ def test_attach_restores_a_lost_one(
     keeper: TmuxKeeper, outer: Outer, proj: Path, tmp_path: Path
 ) -> None:
     ok("create", "-d", str(proj), "-n", "api", "--", "sleep", "600")
-    subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
+    assert kill_server(keeper)
     # The login shell it starts again: one with a short prompt. A tmux that ignores the size it
     # is started at, 3.2a, starts it at 80x24, then widens it; a prompt of readline over two of
     # those rows, as CI's long one, is drawn again a row too high, over the line's last row.
     shell = tmp_path / "shell"
-    shell.write_text("#!/bin/sh\nprintf '$ '\nexec sleep 600\n")
-    shell.chmod(0o755)
+    executable(shell, "#!/bin/sh\nprintf '$ '\nexec sleep 600\n")
     outer.run("terminal", "attach", "api", variables={"SHELL": str(shell)})
     said = "hephaistos restored this terminal as a new shell, as the tmux server ended (noticed"
     ended = "; earlier output is gone; it ran sleep 600, which does not start again"
@@ -651,10 +660,6 @@ def test_attach_from_a_tmux_of_the_user(outer: Outer, proj: Path) -> None:
 
 
 # Ended ones, and those whose session went.
-
-
-def kill_server(keeper: TmuxKeeper) -> None:
-    subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
 
 
 @pytest.fixture

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from hephaistos.core.utils import processes
-from support import Reaped, Spawn, eventually
+from support import Reaped, Spawn, eventually, process_state, shell_script
 
 
 @pytest.fixture
@@ -51,10 +51,7 @@ def test_ps_missing_is_warned_of_once(caplog: pytest.LogCaptureFixture) -> None:
 
 def fake_ps(tmp_path: Path, script: str) -> str:
     """A ps that runs `script` in sh, whatever it is asked."""
-    path = tmp_path / "ps"
-    path.write_text(f"#!/bin/sh\n{script}\n")
-    path.chmod(0o755)
-    return str(path)
+    return str(shell_script(tmp_path / "ps", script))
 
 
 def test_reads_what_ps_lists_even_where_it_fails(
@@ -153,13 +150,13 @@ def test_held_and_killed(tagged: tuple[str, int]) -> None:
     with processes.Held([pid], lambda _: False) as held:
         assert held.pids == []
         held.kill()
-    assert _state(pid) not in ("", "Z")
+    assert process_state(pid) not in ("", "Z")
     with processes.Held([pid], lambda each: has_tag(each, value)) as held:
         assert held.pids == [pid]
         held.kill()
 
     def gone() -> bool:
-        return not Path(f"/proc/{pid}").exists() or "Z" in _state(pid)
+        return not Path(f"/proc/{pid}").exists() or "Z" in process_state(pid)
 
     eventually(gone)
     assert processes.with_variable("HEPHAISTOS_TEST_TAG", value) == []
@@ -183,14 +180,6 @@ def test_held_not_where_it_ended_while_checked(spawned: Spawn) -> None:
 
 def has_tag(pid: int, value: str) -> bool:
     return processes.has_variable(pid, "HEPHAISTOS_TEST_TAG", value)
-
-
-def _state(pid: int) -> str:
-    """The state of a process, e.g. `Z` once a zombie; empty once gone."""
-    try:
-        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0]
-    except OSError:
-        return ""
 
 
 def test_with_a_variable_by_ps(tmp_path: Path) -> None:

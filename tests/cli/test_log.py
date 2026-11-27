@@ -13,6 +13,7 @@ from hephaistos.cli.main import app
 from hephaistos.core import config
 from hephaistos.core.utils import logs
 from hephaistos.core.utils.paths import Paths
+from support import executable
 
 runner = CliRunner()
 
@@ -74,8 +75,7 @@ def test_pages_on_a_terminal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
 
 def test_pages_with_less_without_a_pager(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # A `less` that writes what it gets and the LESS it runs with: FRX, unless the user set one.
-    (tmp_path / "less").write_text(f'#!/bin/sh\n{{ echo "$LESS"; cat; }} > {tmp_path / "paged"}\n')
-    (tmp_path / "less").chmod(0o755)
+    executable((tmp_path / "less"), f'#!/bin/sh\n{{ echo "$LESS"; cat; }} > {tmp_path / "paged"}\n')
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     monkeypatch.setenv("PAGER", "")

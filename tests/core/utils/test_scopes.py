@@ -10,7 +10,7 @@ from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils import scopes
 from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.scopes import Scopes
-from support import Spawn, eventually
+from support import Spawn, eventually, executable, shell_script
 
 
 def test_environment_plain_and_escaped() -> None:
@@ -53,16 +53,14 @@ def test_a_failure_is_logged_once_in_a_row(
     """Asked again each second, e.g. by a Daemon looking at a Terminal closing where systemd
     never answers, as over SSH: each kind of failure is logged once, and its end once."""
     systemctl = tmp_path / "systemctl"
-    (tmp_path / "systemd-run").write_text("#!/bin/sh\necho systemd 255\n")
-    (tmp_path / "systemd-run").chmod(0o755)
+    executable((tmp_path / "systemd-run"), "#!/bin/sh\necho systemd 255\n")
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     # Short only where systemctl never answers: the stand-ins that answer, and `_version`, keep
     # the real timeout, as under load even they may take longer.
     unanswered = 0.3
 
     def answering(body: str) -> None:
-        systemctl.write_text(f"#!/bin/sh\n{body}\n")
-        systemctl.chmod(0o755)
+        shell_script(systemctl, body)
 
     with caplog.at_level(logging.INFO, logger="hephaistos.core.utils.scopes"):
         for body, timeout in (
@@ -89,8 +87,7 @@ def test_unanswered_in_time_is_not_none(monkeypatch: pytest.MonkeyPatch, tmp_pat
     """A user manager that does not answer in time, e.g. under heavy load, may answer later; one
     that systemctl cannot reach, as it fails, is none."""
     for name, body in (("systemctl", "exec sleep 10"), ("systemd-run", "echo systemd 255")):
-        (tmp_path / name).write_text(f"#!/bin/sh\n{body}\n")
-        (tmp_path / name).chmod(0o755)
+        shell_script((tmp_path / name), body)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setattr(scopes, "TIMEOUT", 0.3)
     with pytest.raises(scopes.UnansweredError):
@@ -154,8 +151,7 @@ def fake_manager(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *units: str) -
             lines.insert(0, f"ControlGroup=/m/app.slice/{name}")
         blocks.append("\n".join(lines) + "\n")
     systemctl = tmp_path / "systemctl"
-    systemctl.write_text(FAKE_SYSTEMCTL)
-    systemctl.chmod(0o755)
+    executable(systemctl, FAKE_SYSTEMCTL)
     Path(f"{systemctl}.units").write_text("\n".join(blocks))
     return systemctl
 
@@ -249,8 +245,7 @@ def test_the_cgroup_and_processes_of_a_unit(
     (unit / "cgroup.procs").write_text("12\n10\n")
     (unit / "inner" / "cgroup.procs").write_text("11\n10\n")
     systemctl = tmp_path / "systemctl"
-    systemctl.write_text(UNITS_SYSTEMCTL)
-    systemctl.chmod(0o755)
+    executable(systemctl, UNITS_SYSTEMCTL)
     found = Scopes("systemd-run", {}, str(systemctl))
     assert found.cgroup("ours.scope") == unit
     assert scopes.processes(unit) == [10, 11, 12]

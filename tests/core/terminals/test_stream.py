@@ -4,13 +4,13 @@ scripts/test_tmux_versions.sh): first screens, keys, sizes, ends, pauses and col
 import asyncio
 import contextlib
 import fcntl
+import functools
 import os
 import pty
 import re
 import shlex
 import signal
 import struct
-import subprocess
 import sys
 import termios
 import textwrap
@@ -24,6 +24,7 @@ import pytest
 from hypothesis import HealthCheck, assume, example, given, settings
 from hypothesis import strategies as st
 
+import support
 from hephaistos.core.terminals import tmux_stream
 from hephaistos.core.terminals.keeper import (
     Dropped,
@@ -38,7 +39,7 @@ from hephaistos.core.terminals.keeper import (
     Stream,
 )
 from hephaistos.core.terminals.tmux import TmuxKeeper
-from support import eventually, running, signal_own, silent_client
+from support import eventually, keeper_like, running, signal_own, silent_client
 
 pytestmark = pytest.mark.tmux
 
@@ -46,12 +47,8 @@ SIZE = (80, 24)
 TIMEOUT = 30.0
 
 
-def tmux(keeper: TmuxKeeper, *args: str) -> str:
-    """Runs tmux on the socket of `keeper`; returns its output."""
-    command = [keeper.binary, "-u", "-L", keeper.socket, *args]
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
-    assert result.returncode == 0, f"tmux {args[0]} failed: {result.stderr}"
-    return result.stdout
+#: tmux on the socket of a Keeper, in UTF-8 whatever the locale, with the config of tmux.
+tmux = functools.partial(support.tmux, config=None, utf8=True)
 
 
 def program(path: Path, code: str) -> list[str]:
@@ -650,13 +647,7 @@ def test_the_first_screen_says_the_history_limit_of_the_pane(
 ) -> None:
     """As tmux has it: `terminals.history` as the pane was made; before tmux 3.7, it keeps that
     one, and from 3.7 it takes another `history-limit` set later."""
-    other = TmuxKeeper(
-        binary=keeper.binary,
-        socket=keeper.socket,
-        config_file=keeper.config_file,
-        history=1234,
-        detect_scopes=lambda: None,
-    )
+    other = keeper_like(keeper, history=1234)
     session = new(other, tmp_path, None)
 
     async def scenario() -> Screen:

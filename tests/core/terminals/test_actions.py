@@ -6,7 +6,7 @@ import signal
 import subprocess
 import sys
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from hephaistos.core import config
-from hephaistos.core.db.sessions import read_session, write_session
+from hephaistos.core.db.sessions import write_session
 from hephaistos.core.state import terminals
 from hephaistos.core.state.terminals import NoSuchTerminalError, TerminalState, TerminalStatus
 from hephaistos.core.terminals import actions
@@ -26,7 +26,21 @@ from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import Timestamp, new_id
 from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.scopes import Scopes
-from support import Reaped, Spawn, eventually, kill_nothing, signal_own, slow_scopes
+from support import (
+    Reaped,
+    Spawn,
+    eventually,
+    everything,
+    executable,
+    keeper_like,
+    kill_nothing,
+    process_state,
+    prompted,
+    signal_own,
+    slow_scopes,
+    stored,
+    tmux,
+)
 
 pytestmark = pytest.mark.tmux
 
@@ -43,18 +57,6 @@ def proj(tmp_path: Path) -> Path:
     path = tmp_path / "proj"
     path.mkdir()
     return path
-
-
-def tmux(keeper: TmuxKeeper, *args: str) -> str:
-    command = [keeper.binary, "-L", keeper.socket, "-f", "/dev/null", *args]
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
-    assert result.returncode == 0, f"tmux {args[0]} failed: {result.stderr}"
-    return result.stdout
-
-
-def stored(paths: Paths) -> dict[str, terminals.TerminalState]:
-    with read_session(paths) as session:
-        return {state.name: state for state in terminals.on_this_machine(session)}
 
 
 def lose_all(keeper: TmuxKeeper, paths: Paths) -> None:
@@ -202,13 +204,7 @@ def settled(keeper: TmuxKeeper, monkeypatch: pytest.MonkeyPatch) -> TmuxKeeper:
 @pytest.fixture
 def slow(keeper: TmuxKeeper, tmp_path: Path) -> TmuxKeeper:
     """A Keeper on the same socket, with slow scopes; see `slow_scopes`."""
-    return TmuxKeeper(
-        binary=keeper.binary,
-        socket=keeper.socket,
-        config_file=keeper.config_file,
-        history=keeper.history,
-        detect_scopes=lambda: slow_scopes(tmp_path),
-    )
+    return keeper_like(keeper, detect_scopes=lambda: slow_scopes(tmp_path))
 
 
 @pytest.mark.parametrize(
@@ -366,7 +362,7 @@ def test_one_in_a_scope_is_not_closed_where_systemd_does_not_answer(
     command = ["sleep", "600"]
     actions.create(set_up, proj, name="api", command=command, keeper=systemd_keeper)
     assert observed_running(set_up, systemd_keeper, "api", "sleep").scoped
-    cli = without_systemd(systemd_keeper)
+    cli = keeper_like(systemd_keeper)
     with pytest.raises(actions.ScopeUnreachableError) as refused:
         actions.close(set_up, "api", force=force, keeper=cli)
     assert str(refused.value) == (
@@ -391,7 +387,7 @@ def test_one_in_a_scope_is_not_closed_while_systemd_is_late(
         raise scopes.UnansweredError("show-environment")
 
     with pytest.raises(actions.ScopeUnreachableError) as refused:
-        actions.close(set_up, "api", keeper=without_systemd(systemd_keeper, late))
+        actions.close(set_up, "api", keeper=keeper_like(systemd_keeper, detect_scopes=late))
     assert str(refused.value) == (
         "terminal api runs in a systemd scope, and the systemd user manager did not answer within"
         " 0.3 s; try again"
@@ -400,20 +396,6 @@ def test_one_in_a_scope_is_not_closed_while_systemd_is_late(
     assert systemd_keeper.session("api").alive  # nothing ended
     actions.close(set_up, "api")  # a new Keeper, which systemd answers
     assert stored(set_up) == {}
-
-
-def without_systemd(
-    keeper: TmuxKeeper, detect: Callable[[], Scopes | None] = lambda: None
-) -> TmuxKeeper:
-    """A Keeper on the socket of `keeper` where the systemd user manager does not answer, as
-    `detect` finds it: by default not at all."""
-    return TmuxKeeper(
-        binary=keeper.binary,
-        socket=keeper.socket,
-        config_file=keeper.config_file,
-        history=keeper.history,
-        detect_scopes=detect,
-    )
 
 
 def test_one_closing_since_an_earlier_boot_asks_systemd_nothing(
@@ -745,16 +727,6 @@ def test_lost_ones_are_logged(
 
 def keeper_options(keeper: TmuxKeeper) -> list[str]:
     return ["-u", "-L", keeper.socket, "-f", str(keeper.config_file)]
-
-
-def everything(keeper: TmuxKeeper, name: str) -> str:
-    """What the pane of a Terminal shows, its scrollback included."""
-    return tmux(keeper, "capture-pane", "-p", "-J", "-S", "-", "-t", f"={name}:")
-
-
-def prompted(keeper: TmuxKeeper, name: str) -> None:
-    """Waits for the prompt of its shell: keys typed while its profile runs may be lost."""
-    eventually(lambda: everything(keeper, name).rstrip().endswith("$"))
 
 
 def screen(keeper: TmuxKeeper, name: str) -> str:
@@ -1151,11 +1123,7 @@ def stubborn(
 
 def alive(pid: int) -> bool:
     """Whether a process runs: not gone, nor a zombie."""
-    try:
-        state = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0]
-    except OSError:
-        return False
-    return state != "Z"
+    return process_state(pid) not in ("", "Z")
 
 
 def closing_looked_at(paths: Paths, keeper: TmuxKeeper) -> TerminalState | None:
@@ -1419,8 +1387,7 @@ def test_a_closing_one_names_programs_as_tmux_does(
     file the kernel keeps."""
     kill_after(0.0)
     script = proj / "a-very-long-training-script.py"
-    script.write_text(f"#!/usr/bin/python3\n{STUBBORN.format(600)}\n")
-    script.chmod(0o755)
+    executable(script, f"#!/usr/bin/python3\n{STUBBORN.format(600)}\n")
     actions.create(set_up, proj, name="stub", command=[str(script)], keeper=keeper)
     found = observed_running(set_up, keeper, "stub", "python3")
     assert found.pid is not None

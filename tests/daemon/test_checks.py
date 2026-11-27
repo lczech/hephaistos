@@ -15,7 +15,7 @@ from hephaistos.core.utils import git, logs
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon import about, checks, report, unit
 from hephaistos.daemon.status import Check
-from support import create, run_cli
+from support import create, executable, run_cli, shell_script
 from support import git as run_git
 
 
@@ -58,8 +58,7 @@ def _tmux_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str | N
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     if script is not None:
-        (bin_dir / "tmux").write_text(f"#!/bin/sh\n{script}\n")
-        (bin_dir / "tmux").chmod(0o755)
+        shell_script((bin_dir / "tmux"), script)
     monkeypatch.setenv("PATH", str(bin_dir))  # no systemctl either
     (check,) = [check for check in checks.run() if check.name == "tmux"]
     return check
@@ -95,8 +94,7 @@ def test_tmux(
 def test_tmux_where_the_setting_says(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     mine = tmp_path / "mine" / "tmux"
     mine.parent.mkdir()
-    mine.write_text("#!/bin/sh\necho 'tmux 3.5a'\n")
-    mine.chmod(0o755)
+    executable(mine, "#!/bin/sh\necho 'tmux 3.5a'\n")
     terminals = config.DEFAULTS.terminals
     tmux = dataclasses.replace(terminals.tmux, path=str(mine))
     config.activate(

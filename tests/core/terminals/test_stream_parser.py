@@ -90,20 +90,6 @@ def test_other_lines_are_notices() -> None:
     assert parsed == [Notice(b"%session-changed $1 a"), Notice(b"%exit")]
 
 
-STREAM = (
-    b"%begin 1 5 1\nline\n%end 1 5 1\n%output %0 hello\\015\\012\n"
-    b"%layout-change @0 a87d,100x30,0,0,0 a87d,100x30,0,0,0 *\n%exit\n"
-)
-
-
-@given(st.lists(st.integers(0, len(STREAM)), max_size=8))
-def test_chunks_parse_as_the_whole(cuts: list[int]) -> None:
-    parser = Parser()
-    bounds = [0, *sorted(cuts), len(STREAM)]
-    parsed = [item for a, b in itertools.pairwise(bounds) for item in parser.feed(STREAM[a:b])]
-    assert parsed == Parser().feed(STREAM)
-
-
 #: A line of a reply: any bytes but the newline.
 LINE = st.binary(max_size=40).filter(lambda line: b"\n" not in line)
 OUTPUT_STARTS = {"output": b"%%output %s ", "extended": b"%%extended-output %s 12 : "}

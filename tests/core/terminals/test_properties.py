@@ -17,7 +17,7 @@ from hephaistos.core.terminals.tmux import TmuxKeeper, listable
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.text import escaped, utf8
-from support import eventually
+from support import eventually, kill_server
 
 #: What a file name may hold: any bytes but `/` and NUL, also bytes that are not UTF-8.
 FILE_NAMES = (
@@ -154,7 +154,7 @@ def test_a_session_named_by_hand_is_adopted_by_its_name(
         return
     listed = keeper.sessions()
     if not listed:  # tmux made it without a name, e.g. 3.8 of `#`: left alone
-        subprocess.run([keeper.binary, "-L", keeper.socket, "kill-server"], check=True)
+        assert kill_server(keeper)
         return
     [given] = [session.name for session in listed]
     try:

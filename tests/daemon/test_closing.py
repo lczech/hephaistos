@@ -21,7 +21,7 @@ from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.scopes import Scopes
 from hephaistos.daemon import closing
 from hephaistos.daemon.closing import Closing
-from support import eventually
+from support import eventually, executable
 
 #: Looks it would take meanwhile, were it not idle: a check of idleness waits as long.
 IDLE_LOOKS = 5
@@ -187,8 +187,7 @@ def test_a_keeper_whose_systemd_did_not_answer_is_made_anew(
     monkeypatch.setattr(closing, "INTERVAL", 0.01)
     closing_in_a_scope(paths)
     systemctl = tmp_path / "systemctl"  # shows no cgroup: the scope is gone
-    systemctl.write_text("#!/bin/sh\nexit 0\n")
-    systemctl.chmod(0o755)
+    executable(systemctl, "#!/bin/sh\nexit 0\n")
     answers: list[Scopes | None] = [None, Scopes("systemd-run", {}, str(systemctl))]
     asked = 0
 

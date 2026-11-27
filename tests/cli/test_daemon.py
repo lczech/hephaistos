@@ -17,7 +17,7 @@ from hephaistos.daemon import status
 from hephaistos.daemon.errors import EX_CONFIG
 from hephaistos.daemon.server import token
 from hephaistos.daemon.status import ServerStatus, Status
-from support import logged, run_cli
+from support import executable, logged, run_cli
 
 runner = CliRunner()
 
@@ -56,8 +56,7 @@ def test_without_a_working_git_it_doesnt_start(
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     if git is not None:
-        (bin_dir / "git").write_text(git)
-        (bin_dir / "git").chmod(0o755)
+        executable((bin_dir / "git"), git)
     monkeypatch.setenv("PATH", str(bin_dir))
     assert run_cli(monkeypatch, "daemon", "run") == EX_CONFIG
     error = capsys.readouterr().err

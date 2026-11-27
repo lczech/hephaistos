@@ -26,7 +26,7 @@ from hephaistos.daemon import status
 from hephaistos.daemon.status import Status
 from hephaistos.daemon.watcher import worker
 from hephaistos.daemon.watcher.worker import Done, PassFailed, Worker, WorkerDiedError
-from support import SlowGit, Spawn, git, signal_own
+from support import SlowGit, Spawn, git, process_state, signal_own
 
 
 def _alive(pid: int) -> bool:
@@ -64,11 +64,8 @@ def test_passes_run_at_low_priority_in_its_own_group(paths: Paths, repo: Path) -
 def _gone(pid: int) -> bool:
     """Whether `pid` ended and was reaped, within a few seconds: init reaps an orphan soon."""
     for _ in range(100):
-        try:
-            state = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0]
-        except FileNotFoundError:
-            return True
-        if state == "Z" and not _alive(pid):
+        state = process_state(pid)
+        if state == "" or (state == "Z" and not _alive(pid)):
             return True
         time.sleep(0.05)
     return False

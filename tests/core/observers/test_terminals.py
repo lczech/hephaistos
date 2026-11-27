@@ -1,7 +1,6 @@
 import subprocess
 import sys
 import uuid
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -11,7 +10,6 @@ from hephaistos.core.db import raw
 from hephaistos.core.db.sessions import read_session, write_session
 from hephaistos.core.db.tables import Table
 from hephaistos.core.observers import terminals as observer
-from hephaistos.core.state import terminals
 from hephaistos.core.state.terminals import LostBecause, TerminalStatus
 from hephaistos.core.terminals.keeper import KeeperError, Session
 from hephaistos.core.terminals.tmux import ID_OPTION, TmuxKeeper
@@ -19,7 +17,7 @@ from hephaistos.core.utils import scopes
 from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.scopes import Scopes
 from hephaistos.daemon.watcher import worker
-from support import Reaped, Spawn, eventually
+from support import Reaped, Spawn, eventually, executable, keeper_like, stored, tmux
 
 pytestmark = pytest.mark.tmux
 
@@ -32,25 +30,12 @@ def boot(tmp_path: Path) -> Path:
     return path
 
 
-def tmux(keeper: TmuxKeeper, *args: str) -> str:
-    """Runs tmux on the socket of the Keeper as a user would; returns its output."""
-    command = [keeper.binary, "-L", keeper.socket, "-f", "/dev/null", *args]
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
-    assert result.returncode == 0, f"tmux {args[0]} failed: {result.stderr}"
-    return result.stdout
-
-
 def by_hand(keeper: TmuxKeeper, name: str, directory: Path) -> None:
     tmux(keeper, "new-session", "-d", "-s", name, "-c", str(directory))
 
 
 def observe(paths: Paths, keeper: TmuxKeeper, boot: Path) -> observer.Result:
     return observer.observe(paths, keeper, boot_file=boot)
-
-
-def stored(paths: Paths) -> dict[str, terminals.TerminalState]:
-    with read_session(paths) as session:
-        return {state.name: state for state in terminals.on_this_machine(session)}
 
 
 def tmux_ids(keeper: TmuxKeeper) -> dict[str, uuid.UUID | None]:
@@ -151,17 +136,6 @@ def test_one_that_cannot_be_adopted_leaves_the_others_observed(
     assert list(stored(machine)) == ["mine", "yours"]
 
 
-def keeper_asking(keeper: TmuxKeeper, detect: Callable[[], Scopes | None]) -> TmuxKeeper:
-    """A Keeper on the socket of `keeper`, which finds the systemd user manager by `detect`."""
-    return TmuxKeeper(
-        binary=keeper.binary,
-        socket=keeper.socket,
-        config_file=keeper.config_file,
-        history=keeper.history,
-        detect_scopes=detect,
-    )
-
-
 @pytest.mark.parametrize("how", ["closed by hand", "with its server"])
 def test_an_open_one_in_a_scope_stays_open_until_systemd_answers(  # noqa: PLR0913, PLR0917 - fixtures
     machine: Paths,
@@ -188,7 +162,7 @@ def test_an_open_one_in_a_scope_stays_open_until_systemd_answers(  # noqa: PLR09
         tmux(keeper, "kill-session", "-t", "=api")
     else:
         tmux(keeper, "kill-server")
-    result = observe(machine, keeper_asking(keeper, lambda: None), boot)
+    result = observe(machine, keeper_like(keeper), boot)
     assert (result.changes is not None, result.error) == (True, None)
     unknown = "cannot tell what is left of terminal api, as the systemd user manager does not"
     assert result.problems == (f"{unknown} answer here",)
@@ -199,10 +173,9 @@ def test_an_open_one_in_a_scope_stays_open_until_systemd_answers(  # noqa: PLR09
     (cgroups / "scope" / "cgroup.procs").write_text(f"{left}\n")
     monkeypatch.setattr(scopes, "CGROUPS", cgroups)
     systemctl = tmp_path / "systemctl"
-    systemctl.write_text("#!/bin/sh\necho /scope\n")  # the ControlGroup of any unit
-    systemctl.chmod(0o755)
+    executable(systemctl, "#!/bin/sh\necho /scope\n")  # the ControlGroup of any unit
     manager = Scopes("systemd-run", {}, str(systemctl))
-    assert observe(machine, keeper_asking(keeper, lambda: manager), boot).problems == ()
+    assert observe(machine, keeper_like(keeper, detect_scopes=lambda: manager), boot).problems == ()
     found = stored(machine)["api"]
     if how == "closed by hand":
         assert (found.status, found.lost_because) == (TerminalStatus.ENDED, LostBecause.CLOSED)
@@ -299,13 +272,7 @@ def test_observers_at_once_adopt_once(
 
 
 def test_without_tmux(machine: Paths, keeper: TmuxKeeper, boot: Path, tmp_path: Path) -> None:
-    missing = TmuxKeeper(
-        binary=str(tmp_path / "no-tmux"),
-        socket=keeper.socket,
-        config_file=keeper.config_file,
-        history=10,
-        detect_scopes=lambda: None,
-    )
+    missing = keeper_like(keeper, binary=str(tmp_path / "no-tmux"), history=10)
     assert observe(machine, missing, boot) == observer.Result(None)  # no Terminals: no news
     keeper.create(uuid.uuid4(), "api", tmp_path, None, {})
     observe(machine, keeper, boot)

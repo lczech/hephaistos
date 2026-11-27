@@ -23,7 +23,17 @@ from hephaistos.core.terminals.tmux import TmuxKeeper, scope_of, terminal_scopes
 from hephaistos.core.utils import commit_graph, processes, scopes
 from hephaistos.core.utils.paths import HOME_VARIABLE, PATH_VARIABLES, Paths
 from hephaistos.desktop import apparmor
-from support import KILLED_END, Reaped, Spawn, clone, create, eventually, hostnamectl
+from support import (
+    KILLED_END,
+    Reaped,
+    Spawn,
+    clone,
+    create,
+    eventually,
+    executable,
+    hostnamectl,
+    kill_server,
+)
 
 # Typer reads this when it first formats output: plain text, even where GITHUB_ACTIONS or
 # FORCE_COLOR would colour usage errors and help.
@@ -119,8 +129,7 @@ def guarded(
         bin_dir = tmp_path_factory.mktemp("bin")
         for name in guards.FAILING:
             failing = bin_dir / name
-            failing.write_text("#!/bin/sh\nexit 1\n")
-            failing.chmod(0o755)
+            executable(failing, "#!/bin/sh\nexit 1\n")
         guard.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
         guard.setattr(scopes, "_failed", None)  # each test logs its own first failure
         system = tmp_path_factory.mktemp("system")
@@ -209,14 +218,6 @@ def repo(machine: Paths, tmp_path: Path) -> Path:
     return repo
 
 
-def kill_server(keeper: TmuxKeeper) -> None:
-    """Ends the tmux server of `keeper`, if one runs, and removes its socket, which tmux leaves."""
-    subprocess.run(
-        [keeper.binary, "-L", keeper.socket, "kill-server"], capture_output=True, check=False
-    )
-    keeper.socket_path.unlink(missing_ok=True)
-
-
 @pytest.fixture
 def spawned(guarded: None) -> Iterator[Spawn]:
     """Starts processes as `subprocess.Popen` does; after the test, whatever it did, kills each
@@ -291,6 +292,7 @@ def ending_terminals(
     # raised once all ran, and what a step missed is left to the check at the end of the run.
     with contextlib.ExitStack() as ending:
         ending.callback(kill_leftovers)
+        ending.callback(keeper.socket_path.unlink, missing_ok=True)  # which tmux leaves
         ending.callback(kill_server, keeper)
         ending.callback(stored)
         ending.callback(listed)

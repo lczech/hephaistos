@@ -24,13 +24,15 @@ from typer.testing import CliRunner
 
 import guards
 from hephaistos.cli.main import app, run
-from hephaistos.core.db.sessions import write_session
+from hephaistos.core.db.sessions import read_session, write_session
 from hephaistos.core.db.tables import Table
 from hephaistos.core.events.kinds import EventKind
 from hephaistos.core.registry import clones, records, repositories
 from hephaistos.core.registry.clones import Clone
 from hephaistos.core.registry.filesystems import Filesystem
 from hephaistos.core.state import clones as clone_states
+from hephaistos.core.state import terminals as terminal_states
+from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils import logs, processes
 from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.paths import Paths
@@ -233,8 +235,7 @@ def desktop_checkout(tmp_path: Path, electron: str | None, *, built: bool = True
     if electron is not None:
         binary = checkout / launch.ELECTRON
         binary.parent.mkdir(parents=True)
-        binary.write_text(f"#!/bin/sh\n{electron}\n")
-        binary.chmod(0o755)
+        shell_script(binary, electron)
     if built:
         (checkout / launch.MAIN).parent.mkdir(parents=True)
         (checkout / launch.MAIN).touch()
@@ -264,8 +265,7 @@ def slow_scopes(directory: Path) -> Scopes:
     before. Never the systemd of the user."""
     wrapper = directory / "slow-systemd-run"
     script = 'while [ "$1" != -- ]; do shift; done; shift; sleep 0.3; exec "$@"'
-    wrapper.write_text(f"#!/bin/sh\n{script}\n")
-    wrapper.chmod(0o755)
+    shell_script(wrapper, script)
     return Scopes(str(wrapper), dict(os.environ))
 
 
@@ -421,3 +421,79 @@ class Reaped:
     def __exit__(self, *_: object) -> None:
         """Kills each process held, and waits for it."""
         self._ending.close()
+
+
+def executable(path: Path, text: str) -> Path:
+    """A program at `path` that is `text`, its `#!` line first; returns `path`."""
+    path.write_text(text)
+    path.chmod(0o755)
+    return path
+
+
+def shell_script(path: Path, commands: str) -> Path:
+    """A program at `path` that runs `commands` in sh; returns `path`."""
+    return executable(path, f"#!/bin/sh\n{commands}\n")
+
+
+def process_state(pid: int) -> str:
+    """The state of a process as /proc shows it, e.g. `S`, or `Z` for a zombie; empty once gone."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0]
+    except (OSError, IndexError):  # gone, also while read
+        return ""
+
+
+def tmux(
+    keeper: TmuxKeeper, *args: str, config: str | None = "/dev/null", utf8: bool = False
+) -> str:
+    """Runs tmux on the socket of `keeper` as a user would, with `config` (None: that of tmux,
+    `-f` left out) and `-u` if `utf8`; returns its output, failing the test unless it succeeds."""
+    options = [*(["-u"] if utf8 else []), "-L", keeper.socket, *(["-f", config] if config else [])]
+    result = subprocess.run(
+        [keeper.binary, *options, *args], capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, f"tmux {args[0]} failed: {result.stderr}"
+    return result.stdout
+
+
+def kill_server(keeper: TmuxKeeper) -> bool:
+    """Ends the tmux server of `keeper`, if one runs, leaving its socket as tmux does; returns
+    whether one ran."""
+    command = [keeper.binary, "-L", keeper.socket, "kill-server"]
+    return subprocess.run(command, capture_output=True, check=False).returncode == 0
+
+
+def keeper_like(
+    keeper: TmuxKeeper,
+    *,
+    binary: str | None = None,
+    history: int | None = None,
+    detect_scopes: Callable[[], Scopes | None] = lambda: None,
+    timeout: float | None = None,
+) -> TmuxKeeper:
+    """Another Keeper on the socket and config file of `keeper`, without systemd unless
+    `detect_scopes` finds it; the rest as `keeper`, but for what is given."""
+    return TmuxKeeper(
+        binary=binary or keeper.binary,
+        socket=keeper.socket,
+        config_file=keeper.config_file,
+        history=keeper.history if history is None else history,
+        detect_scopes=detect_scopes,
+        timeout=keeper.timeout if timeout is None else timeout,
+    )
+
+
+def stored(paths: Paths) -> dict[str, terminal_states.TerminalState]:
+    """The Terminals of this Machine as stored, by name."""
+    with read_session(paths) as session:
+        return {state.name: state for state in terminal_states.on_this_machine(session)}
+
+
+def everything(keeper: TmuxKeeper, name: str) -> str:
+    """What the pane of a Terminal shows, its scrollback included."""
+    return tmux(keeper, "capture-pane", "-p", "-J", "-S", "-", "-t", f"={name}:")
+
+
+def prompted(keeper: TmuxKeeper, name: str) -> None:
+    """Waits for the prompt of its shell: keys typed while its profile runs may be lost."""
+    eventually(lambda: everything(keeper, name).rstrip().endswith("$"))

@@ -11,18 +11,15 @@ from pathlib import Path
 
 import pytest
 
-from hephaistos.core import config
 from hephaistos.core.db import sessions
-from hephaistos.core.db.sessions import read_session
 from hephaistos.core.observers import terminals as observer
-from hephaistos.core.state import terminals
 from hephaistos.core.state.terminals import TerminalStatus
 from hephaistos.core.terminals import actions
 from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils import scopes
 from hephaistos.core.utils.errors import DatabaseBusyError, HephaistosError
 from hephaistos.core.utils.paths import Paths
-from support import held
+from support import held, keeper_like, shell_script, stored
 
 pytestmark = pytest.mark.tmux
 
@@ -33,29 +30,9 @@ def set_up(keeper: TmuxKeeper, machine: Paths) -> Paths:
     return machine
 
 
-def stored(paths: Paths) -> dict[str, terminals.TerminalState]:
-    with read_session(paths) as session:
-        return {state.name: state for state in terminals.on_this_machine(session)}
-
-
-def like(keeper: TmuxKeeper, *, binary: str | None = None, timeout: float = 5.0) -> TmuxKeeper:
-    """Another Keeper on the same socket and config, e.g. with a short timeout."""
-    return TmuxKeeper(
-        binary=binary or keeper.binary,
-        socket=keeper.socket,
-        config_file=keeper.config_file,
-        history=config.settings().terminals.history,
-        detect_scopes=lambda: None,
-        timeout=timeout,
-    )
-
-
 def script(tmp_path: Path, name: str, text: str) -> Path:
-    path = tmp_path / "bin" / name
-    path.parent.mkdir(exist_ok=True)
-    path.write_text(f"#!/bin/sh\n{text}\n")
-    path.chmod(0o755)
-    return path
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    return shell_script(tmp_path / "bin" / name, text)
 
 
 @contextmanager
@@ -77,7 +54,7 @@ def test_tmux_hung_during_a_pass(set_up: Paths, keeper: TmuxKeeper, tmp_path: Pa
     actions.create(set_up, tmp_path, name="api")
     before = stored(set_up)["api"]
     with paused(keeper):
-        result = observer.observe(set_up, like(keeper, timeout=0.5))
+        result = observer.observe(set_up, keeper_like(keeper, timeout=0.5))
     assert result == observer.Result(None, "tmux did not answer within 0.5 s")
     assert stored(set_up)["api"] == before  # as last known, its age showing it
     assert observer.observe(set_up, keeper).changes is not None
@@ -97,7 +74,12 @@ def test_the_server_ending_right_after_a_create(
     )
     lost = r"^terminal api was lost at once, as the tmux server ended; create it again$"
     with pytest.raises(HephaistosError, match=lost):
-        actions.create(set_up, tmp_path, name="api", keeper=like(keeper, binary=str(ending)))
+        actions.create(
+            set_up,
+            tmp_path,
+            name="api",
+            keeper=keeper_like(keeper, binary=str(ending), timeout=5.0),
+        )
     assert stored(set_up) == {}  # never seen open
 
 
