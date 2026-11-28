@@ -60,6 +60,8 @@ Ask only about missing information that materially blocks progress, and make rea
 
 Work from evidence: a claim about how something behaves rests on its source, its documentation or a run that shows it; say where it is unconfirmed. Use each framework and library as its documentation intends ([principles](docs/development.md#principles)); before working around one or replacing a part of it, find its native way. Code already in the repository is no evidence of the native way: it may be a workaround itself, which spreads when copied; look up what the library offers for the job, in its docs and its installed types or source, before writing code. A workaround, and a review finding that points to a native way, go to me before anything is done about them.
 
+Fix causes, not their effects: for a bug or a review finding, name its cause before proposing a fix. A fix that handles an effect instead, such as a retry, a wait, a special case, a looser test or a note in the docs, says why the cause cannot be fixed, and goes to me first. A review names the cause of each finding.
+
 Never start, stop or restart the user's Daemon; give them the commands.
 Run `hephaistos setup` only with `--no-daemon --no-desktop`, and never `daemon install|uninstall` or `desktop install|uninstall`: whatever `HEPHAISTOS_HOME` says, they replace the user's systemd unit and desktop entry, and restart the Daemon. To show work in a worktree, use `scripts/worktree_gui.sh` ([how](docs/development.md#a-worktrees-gui)).
 
