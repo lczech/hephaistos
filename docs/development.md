@@ -168,6 +168,7 @@ Tests marked `stress` race processes against each other, e.g. a soak test creati
 Where the systemd user manager answers, a few of them also check the scopes of the Terminals; elsewhere those skip.
 Vitest and Testing Library test the GUI, in jsdom.
 What only a browser lays out, e.g. what the diff renderer draws, is tested in real browsers: Playwright's Chromium, Firefox and WebKit.
+The tests of the List run in each at a device scale of 1.25 too, the scale of the user, where a fraction of a pixel may show as a line: Vitest runs each browser instance as a project, e.g. `browser (firefox, 1.25)`, here with its own `include` and the `deviceScaleFactor` of Playwright.
 Vitest passes a run in which one project finds no tests, so `gui/vitest.config.ts` fails when no file matches the pattern of the browser tests.
 Those tests guard what we rely on that the renderer does not promise, and looks once wrong and seen only there, e.g. the Explorer's tree.
 GUI tests reach no Server: each test answers the requests it expects (`serve`); any other fails, and so does the test, or the next one once it ended.

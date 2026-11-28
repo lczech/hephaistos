@@ -106,11 +106,12 @@ describe("a column's edge", () => {
     const edge = document.querySelector('[data-column="name"] hr') as HTMLElement;
     const size = () => getComputedStyle(edge).backgroundSize;
     const [width, height] = size().split(" ").map(Number.parseFloat);
-    expect(width).toBe(1);
+    const hairline = Math.round(devicePixelRatio) / devicePixelRatio; // 1px, in device pixels
+    expect(width).toBeCloseTo(hairline, 3);
     expect(height).toBeCloseTo(Number.parseFloat(getComputedStyle(edge).lineHeight), 1);
     await pointer.hover(edge);
     await waitFor(() => expect(size()).toMatch(/^\d+(\.\d+)?px 100%$/));
-    expect(size()).not.toMatch(/^1px /);
+    expect(Number.parseFloat(size())).toBeGreaterThan(hairline);
   });
 });
 
@@ -545,7 +546,7 @@ describe("a tree part of a page", () => {
     for (let step = 0; step < 10; step++) {
       page.scrollTop += 2;
       await drawn();
-      expect(seenAt(top + 1)?.box.top).toBeCloseTo(top, 0); // the copy, moved with the page
+      expectStuckAt(seenAt(top + 1)?.box.top, top); // the copy, moved with the page
     }
     // Anew only as scrolling starts and stops, and as the rows near the view change: a few
     // times, not at each scroll, ten times.
@@ -567,7 +568,7 @@ describe("a tree part of a page", () => {
     for (const by of [300, 310, 320, 330]) {
       page.scrollTop = by;
       await drawn();
-      expect(seenAt(top + 1)?.box.top).toBeCloseTo(top, 0);
+      expectStuckAt(seenAt(top + 1)?.box.top, top);
     }
   });
 
@@ -579,7 +580,7 @@ describe("a tree part of a page", () => {
     await drawn();
     const src = seenAt(top + 1);
     expect(src?.name).toBe("src");
-    expect(src?.box.top).toBeCloseTo(top, 0);
+    expectStuckAt(src?.box.top, top);
     // Scrolled until the last of its rows reaches it: it is pushed up, out of the page.
     while (screen.queryAllByText("file 30").length === 0) {
       page.scrollTop += 100;
@@ -590,7 +591,7 @@ describe("a tree part of a page", () => {
     await drawn();
     const pushed = seenAt(top + 1);
     expect(pushed?.name).toBe("src");
-    expect(pushed?.box.bottom).toBeCloseTo(ownRowOf("file 30").getBoundingClientRect().bottom, 0);
+    expectStuckAt(pushed?.box.bottom, ownRowOf("file 30").getBoundingClientRect().bottom);
   });
 });
 
@@ -645,8 +646,8 @@ describe("a tree's rows stuck below its header", () => {
       const src = seenAt(head.getBoundingClientRect().bottom + 1);
       const inner = seenAt((src?.box.bottom ?? 0) + 1);
       expect([src?.name, inner?.name]).toEqual(["src", "inner"]);
-      expect(src?.box.top).toBeCloseTo(head.getBoundingClientRect().bottom, 0);
-      expect(inner?.box.top).toBeCloseTo(src?.box.bottom ?? 0, 0);
+      expectStuckAt(src?.box.top, head.getBoundingClientRect().bottom);
+      expectStuckAt(inner?.box.top, src?.box.bottom ?? 0);
     });
   });
 
@@ -687,6 +688,24 @@ function seenAt(y: number): { name: string; box: DOMRect } | undefined {
     ':scope > [data-column="name"], :scope > * > [data-column="name"]',
   )?.textContent;
   return row && name ? { name, box: row.getBoundingClientRect() } : undefined;
+}
+
+/**
+ * Expects the edge of a copy stuck at `at`, where its row would lie: within a tenth of a device
+ * pixel, as the browser draws both at device pixels alike; further apart, a line of a device
+ * pixel may show between the copy and the row below it, as at a ratio of 1.25.
+ */
+function expectStuckAt(edge: number | undefined, at: number): void {
+  expect(Math.abs((edge ?? Number.NaN) - at) * devicePixelRatio).toBeLessThan(0.1);
+}
+
+/**
+ * Expects a row kept at `at`, as rows come or go before it: within half a pixel, but within one in
+ * WebKit, which keeps the scroll position at whole CSS px (200.8 set reads back 200), so that rows
+ * of fractional heights, as at a device scale of 1.25, can be kept only so near.
+ */
+function expectKeptAt(top: number, at: number): void {
+  expect(Math.abs(top - at)).toBeLessThan(server.browser === "webkit" ? 1 : 0.5);
 }
 
 /** A row of the list itself, not a copy of it stuck (hidden from screen readers). */
@@ -773,7 +792,7 @@ describe("a tree's rows stuck, as seen", () => {
       if (bottom <= top + 0.5) continue; // gone below the one holding it
       expect(seen?.name).toBe(name);
       const height = seen?.box.height ?? 0;
-      expect(seen?.box.bottom).toBeCloseTo(Math.min(top + height, bottom), 0);
+      expectStuckAt(seen?.box.bottom, Math.min(top + height, bottom));
       if (bottom < top + height - 0.5) slid += 1;
     }
     expect(slid).toBeGreaterThan(5); // seen sliding, not only stuck
@@ -831,7 +850,7 @@ describe("a list's rows in view", () => {
     const before = ownRowOf("fruit 20").getBoundingClientRect().top;
     rerender(<Growing ahead={5} />);
     await drawn();
-    expect(ownRowOf("fruit 20").getBoundingClientRect().top).toBeCloseTo(before, 0);
+    expectKeptAt(ownRowOf("fruit 20").getBoundingClientRect().top, before);
   });
 
   it("but at the very top, the rows come into view", async () => {
@@ -1461,6 +1480,22 @@ describe("a list's band, below its header", () => {
   const bandOf = () => document.querySelector("[data-shown]") as HTMLElement | null;
   const boxOf = (element: Element | null | undefined) =>
     element?.firstElementChild?.getBoundingClientRect();
+  // The band from `row`, above the row gone to: exactly, but in WebKit, which keeps the scroll
+  // position at whole CSS px (200.8 set reads back 200), so that with rows 22.4 px high, at a
+  // device scale of 1.25, it cannot end at every row: there, the row before may show by up to 1px,
+  // and the row gone to start as far below the band.
+  const slip = server.browser === "webkit" ? 1 : 0.5;
+  const bandFrom = (row: string, before: string) =>
+    waitFor(() => {
+      const text = bandOf()?.textContent ?? "";
+      if (server.browser !== "webkit" || text === `below ${row}`) {
+        expect(bandOf()).toHaveTextContent(new RegExp(`^below ${row}$`));
+        return;
+      }
+      const shown = new RegExp(`^below ${before}, ${row} at ([\\d.]+) of`).exec(text);
+      expect(text).toMatch(new RegExp(`^below ${before}, ${row} at`));
+      expect(Number(shown?.[1])).toBeLessThanOrEqual(slip);
+    });
 
   it("shows once the rows scroll under the header, from the row at the top, a row high", async () => {
     render(<Fruity band />);
@@ -1513,11 +1548,11 @@ describe("a list's band, below its header", () => {
     render(<Fruity band layout="lines" handle={handle} />);
     handle.current?.goTo("fruit 20");
     await waitFor(() => expect(focusedText()).toBe("fruit 20"));
-    await waitFor(() => expect(bandOf()).toHaveTextContent(/^below fruit 19$/));
+    await bandFrom("fruit 19", "fruit 18");
     const band = boxOf(bandOf());
     const own = ownRowOf("fruit 20");
     const name = own.querySelector('[data-column="name"]')?.getBoundingClientRect();
-    expect(own.getBoundingClientRect().top).toBeCloseTo(band?.bottom ?? 0, 0);
+    expect(Math.abs(own.getBoundingClientRect().top - (band?.bottom ?? 0))).toBeLessThan(slip);
     // As high as the first line, with its room above and below, as a row without a second line
     // is, as here; a row with one is higher (`a list's row in two lines, with nothing…`).
     const room = (name?.top ?? 0) - own.getBoundingClientRect().top;
@@ -1543,9 +1578,9 @@ describe("a list's band, below its header", () => {
     render(<Fruity band handle={handle} />);
     handle.current?.goTo("fruit 20");
     await waitFor(() => expect(focusedText()).toBe("fruit 20"));
-    await waitFor(() => expect(bandOf()).toHaveTextContent(/^below fruit 19$/));
+    await bandFrom("fruit 19", "fruit 18");
     const end = boxOf(bandOf())?.bottom ?? 0;
-    expect(ownRowOf("fruit 20").getBoundingClientRect().top).toBeCloseTo(end, 0);
+    expect(Math.abs(ownRowOf("fruit 20").getBoundingClientRect().top - end)).toBeLessThan(slip);
   });
 
   it("has the rows stuck come below it", async () => {
@@ -1571,7 +1606,7 @@ describe("a list's rows as the list changes, as seen", () => {
     const before = ownRowOf("fruit 20").getBoundingClientRect().top;
     rerender(<Fruity names={FORTY.slice(3)} />);
     await drawn();
-    expect(ownRowOf("fruit 20").getBoundingClientRect().top).toBeCloseTo(before, 0);
+    expectKeptAt(ownRowOf("fruit 20").getBoundingClientRect().top, before);
     const first = seenAt(headOf().getBoundingClientRect().bottom + 1)?.name ?? "";
     const next = ownRowOf(`fruit ${Number(first.split(" ")[1]) + 1}`).getBoundingClientRect().top;
     rerender(<Fruity names={FORTY.slice(3).filter((name) => name !== first)} />);
@@ -1591,7 +1626,7 @@ describe("a list's rows as the list changes, as seen", () => {
     rerender(<Growing ahead={5} />);
     await drawn();
     expect(ownRowOf("fruit 1").parentElement).toHaveFocus();
-    expect(ownRowOf("fruit 20").getBoundingClientRect().top).toBeCloseTo(before, 0);
+    expectKeptAt(ownRowOf("fruit 20").getBoundingClientRect().top, before);
   });
 
   it("keep the first row in view, in view, as the layout changes", async () => {
@@ -1618,7 +1653,7 @@ describe("a list's rows as the list changes, as seen", () => {
     await drawn();
     panel.style.visibility = "";
     await drawn();
-    expect(ownRowOf("fruit 20").getBoundingClientRect().top).toBeCloseTo(before, 0);
+    expectKeptAt(ownRowOf("fruit 20").getBoundingClientRect().top, before);
   });
 });
 
@@ -1630,7 +1665,7 @@ describe("a list's rows stuck, as the list changes", () => {
     headOf().style.paddingTop = "20px"; // as its buttons wrap, narrowed
     await waitFor(() => {
       const copy = document.querySelector("[aria-hidden] [role=row]")?.getBoundingClientRect();
-      expect(copy?.top).toBeCloseTo(headOf().getBoundingClientRect().bottom, 0);
+      expectStuckAt(copy?.top, headOf().getBoundingClientRect().bottom);
     });
   });
 
@@ -1640,7 +1675,7 @@ describe("a list's rows stuck, as the list changes", () => {
     frameOf().scrollTop = 200;
     await drawn();
     const copy = document.querySelector("[aria-hidden] [role=row]")?.getBoundingClientRect();
-    expect(copy?.top).toBeCloseTo(frameOf().getBoundingClientRect().top, 0);
+    expectStuckAt(copy?.top, frameOf().getBoundingClientRect().top);
   });
 
   it("move as details grow while stuck, without a scroll", async () => {
@@ -1657,7 +1692,7 @@ describe("a list's rows stuck, as the list changes", () => {
     rerender(<Fruity open={["fruit 1"]} tall={600} />);
     await waitFor(() => {
       const copy = document.querySelector("[aria-hidden] [role=row]")?.getBoundingClientRect();
-      expect(copy?.top).toBeCloseTo(headOf().getBoundingClientRect().bottom, 0);
+      expectStuckAt(copy?.top, headOf().getBoundingClientRect().bottom);
     });
   });
 });
@@ -1866,7 +1901,8 @@ describe("a list's rows in two lines, very narrow", () => {
 });
 
 describe("a list's rows, at any ratio of device pixels", () => {
-  // Set by Chromium's devtools protocol, as zooming sets it; the others keep theirs, 1 here.
+  // Set by Chromium's devtools protocol, as zooming sets it; the others keep theirs, 1 or the
+  // device scale of their instance (`gui/vitest.config.ts`).
   it("are each a whole number of device pixels high, all alike, whatever they hold", async () => {
     const session = server.browser === "chromium" ? cdp() : undefined;
     const ratios = session ? RATIOS : [devicePixelRatio];

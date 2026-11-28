@@ -85,6 +85,10 @@ await oneRunAtATime();
 // which names the system libraries missing, e.g. those for WebKit).
 const BROWSER_TESTS = "src/**/*.browser.test.tsx";
 const browsers = ["chromium", "firefox", "webkit"] as const;
+// Also at a device scale of 1.25, the user's, the tests of layout at device pixels: there, a
+// fraction of a pixel apart may show as a line, e.g. between a row stuck and the row below.
+const SCALE = 1.25;
+const SCALED_TESTS = ["src/components/list/List.browser.test.tsx"];
 
 // Vitest passes a run in which one project finds no tests, as long as others do: the browser
 // tests, found by a pattern that no longer matches, would stop guarding without a word.
@@ -124,8 +128,9 @@ export default defineConfig({
           setupFiles: ["src/test/setup.ts", "src/test/browser.ts"],
           // After the others, not beside them: sharing the cores, each side's waits time out.
           sequence: { groupOrder: 1 },
-          // In browser mode, also the pages open at once, shared by the browsers: by default one
-          // per core, so many, each drawing, that their waits time out. One page per browser.
+          // In browser mode, also the pages open at once, shared by the browsers' instances: by
+          // default one per core, so many, each drawing, that their waits time out. As many as
+          // there are browsers.
           maxWorkers: browsers.length,
           browser: {
             enabled: true,
@@ -133,7 +138,16 @@ export default defineConfig({
             headless: true,
             screenshotFailures: false,
             viewport: { width: 1280, height: 800 },
-            instances: browsers.map((browser) => ({ browser, provide: { fuzz } })),
+            instances: [
+              ...browsers.map((browser) => ({ browser, provide: { fuzz } })),
+              ...browsers.map((browser) => ({
+                browser,
+                name: `browser (${browser}, ${SCALE})`,
+                include: SCALED_TESTS,
+                provider: playwright({ contextOptions: { deviceScaleFactor: SCALE } }),
+                provide: { fuzz },
+              })),
+            ],
           },
         },
       },
