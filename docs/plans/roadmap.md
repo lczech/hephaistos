@@ -8,12 +8,12 @@ Ideas that no step has planned yet are in [ideas](../ideas/).
 
 ## Done
 
-Steps 1 to 17, from the foundations to Find in the Diff; the GUI cleanup; lists and the GUI words; commit links; GUI instances for worktrees; the Status View (2026-11-07); the title bar of the Desktop, with the View menu and buttons for columns of Groups (2026-11-08); the style guide (2026-11-08); the Explorer View (2026-11-11); lists virtual, reached by the keys, with ARIA (2026-11-13); the git graph, in History and in the Graph View of a whole Clone, with branch tips only (2026-11-13); a review of all commits, adding the tests they lacked and fixing what those found, with lines and rows in whole device pixels at any zoom (2026-11-17); Terminals in the Core and the CLI, kept alive by tmux, each in a scope of its own: created, attached as plain tmux, renamed, closed and killed, with how they ended and why they were lost, and the Status View in place of the Daemon View; the GUI tests fuzzed, answers in any order (2026-11-18); the stream of Terminals and the Terminal View, with the Terminals View, closing a Terminal with its Panel after asking, and buttons for a new Terminal in Repositories and the Explorer (2026-11-26).
+Steps 1 to 17, from the foundations to Find in the Diff; the GUI cleanup; lists and the GUI words; commit links; GUI instances for worktrees; the Status View (2026-11-07); the title bar of the Desktop, with the View menu and buttons for columns of Groups (2026-11-08); the style guide (2026-11-08); the Explorer View (2026-11-11); lists virtual, reached by the keys, with ARIA (2026-11-13); the git graph, in History and in the Graph View of a whole Clone, with branch tips only (2026-11-13); a review of all commits, adding the tests they lacked and fixing what those found, with lines and rows in whole device pixels at any zoom (2026-11-17); Terminals in the Core and the CLI, kept alive by tmux, each in a scope of its own: created, attached as plain tmux, renamed, closed and killed, with how they ended and why they were lost, and the Status View in place of the Daemon View; the GUI tests fuzzed, answers in any order (2026-11-18); the stream of Terminals and the Terminal View, with the Terminals View, closing a Terminal with its Panel after asking, and buttons for a new Terminal in Repositories and the Explorer (2026-11-26); git timeouts: each git and what it starts in a process group of its own, stopped as one on a timeout and as the worker and the Daemon stop (2026-11-29).
 Git history, the ADRs and the design docs hold the details.
 
 ## Now
 
-- The steps owed after the terminal-view branch, below: tmux events, git timeouts, native ways, the sweep of the docs.
+- The steps owed after the terminal-view branch, below: tmux events, native ways, the sweep of the docs.
 
 ## Owed
 
@@ -31,7 +31,6 @@ Git history, the ADRs and the design docs hold the details.
 - The Database View has no browser test; it has no styles of its own on its rows.
 - A sweep of the docs for what fills the context of agents (the user asked, 2026-11-24): keep what the code does not show to one who reads it (reasons, decisions, constraints, what spans files), and drop what repeats it; `AGENTS.md`, `docs/development.md` and the design docs first.
   The largest that agents read on the terminal-view branch (2026-11-25): `design/core/terminals.md` 8300 words, `design/gui/views.md` 7500, its plan 6000, `design/daemon/server.md` 3700, `development.md` 3100.
-- Git timeouts kill only git, not what git started (found 2026-11-25): each git in its own process group, killed as one on a timeout, and the Watcher worker ending those groups as it stops; on macOS, launchd leaves those of a killed worker running.
 - The macOS port, on the macos branch: process groups and `killpg` work alike on macOS, but the pidfds that hold processes (`processes.Held`, `tests/support.py`) are Linux only, where macOS needs `EVFILT_PROC` of kqueue.
 - A lighter chain of work for agents (the user asked, 2026-11-25): one review at the end of a group of steps, not after each step and each fix-up; the full test runs before a commit of such a group only; briefs that point to the parts of the docs a step needs, not to whole files.
 - Native ways, on a branch of its own from master, soon after the terminal-view branch merged (the user asked, 2026-11-24): the mechanisms of our own where a library has its own, in [development](../ideas/development.md#native-ways).
