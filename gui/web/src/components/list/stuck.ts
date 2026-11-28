@@ -93,14 +93,21 @@ export function stuckRows(
 /**
  * The row of a band below the header, ending at `line`: the one there, once the rows scroll under
  * the header past where the list starts, at `margin`. By the line itself, as the browser may keep
- * the scroll position at a fraction of a pixel (Firefox): a row ending at the line is past it.
+ * the scroll position at a fraction of a pixel (Firefox): a row ending at the line is past it, and
+ * so is one under it by less than half a device pixel (`pixel`, in CSS px), which no device pixel
+ * shows, e.g. where rows of fractional heights are scrolled to at whole CSS px.
  */
 export function bandRow(
   measures: readonly Measure[],
   line: number,
   margin: number,
+  pixel: number,
 ): number | undefined {
-  return line <= margin + 0.5 ? undefined : rowAt(measures, line);
+  if (line <= margin + 0.5) return undefined;
+  const at = rowAt(measures, line);
+  if (at === undefined) return undefined;
+  const past = (measures[at]?.end ?? 0) - line < pixel / 2 && at + 1 < measures.length;
+  return past ? at + 1 : at;
 }
 
 /** The index of the row at `y`, as measured: a binary search. */

@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
+import { currentDevicePixelRatio } from "../../useDevicePixelRatio";
 import { cssVars } from "../cssVars";
 import styles from "./list.module.css";
 import { bandRow, rowAt, type Shape, type Stuck, stuckRows } from "./stuck";
@@ -203,7 +204,14 @@ export function VirtualRows({
   // scroll under the header, if it gives a band.
   const headerLine = () => (virtualizer.scrollElement?.scrollTop ?? 0) + place.pad + place.below;
   const bandIndex = () =>
-    banding ? bandRow(virtualizer.measurementsCache, headerLine(), place.margin) : undefined;
+    banding
+      ? bandRow(
+          virtualizer.measurementsCache,
+          headerLine(),
+          place.margin,
+          1 / currentDevicePixelRatio(),
+        )
+      : undefined;
   // With the row below, while it starts within the band, as it comes in under it.
   const bandPlace = (): { index: number; next?: Next } | undefined => {
     const index = bandIndex();
@@ -342,13 +350,22 @@ export function VirtualRows({
     const bottom = box.scrollTop + box.clientHeight;
     // The row itself, below what stands above it in its room, e.g. a group's line.
     const end = item.start + offsetOf(index) + height(index);
-    // Rounded so that the whole row shows where scrolling goes by whole pixels, as in WebKit:
-    // down to its top, up to its bottom.
+    // Rounded so that the whole row shows where scrolling goes by whole pixels: down to its top,
+    // up to its bottom. To whole CSS px or to device pixels, whichever is nearer: Chromium and
+    // WebKit keep the scroll position at whole CSS px, while Firefox keeps fractions, where rows,
+    // whole device pixels high, then land at their very top, with no sliver of the row before in
+    // view. Within two layout units (1/64 px) of a pixel, as measures sum up, a row is on it.
+    const ratio = currentDevicePixelRatio();
+    const slack = 2 / 64;
+    const down = (y: number) =>
+      Math.max(Math.floor(y + slack), Math.floor((y + slack) * ratio) / ratio);
+    const up = (y: number) =>
+      Math.min(Math.ceil(y - slack), Math.ceil((y - slack) * ratio) / ratio);
     let to: number | undefined;
     // The first at the very top, where the list scrolls itself; part of a page, where it is.
     if (index === 0 && sticky) to = 0;
-    else if (at.start || item.start < top) to = Math.floor(item.start - above);
-    else if (end > bottom) to = Math.ceil(end - box.clientHeight);
+    else if (at.start || item.start < top) to = down(item.start - above);
+    else if (end > bottom) to = up(end - box.clientHeight);
     if (to === undefined || Math.abs(to - box.scrollTop) < 0.5) {
       asked.current = null;
       return;

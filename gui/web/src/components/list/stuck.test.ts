@@ -115,19 +115,32 @@ describe("the row at a point", () => {
 describe("the row of a band", () => {
   const rows = measured(3, 20, { 0: 100 }); // ending at 100, 120 and 140
 
+  const AT_125 = 1 / 1.25; // a device pixel at a scale of 1.25, in CSS px
+
   it("is none until the rows scroll under the header", () => {
-    expect(bandRow(rows, 0, 0)).toBeUndefined();
-    expect(bandRow(rows, 30, 30)).toBeUndefined();
+    expect(bandRow(rows, 0, 0, 1)).toBeUndefined();
+    expect(bandRow(rows, 30, 30, 1)).toBeUndefined();
   });
 
   it("is the row the line crosses, at whole pixels", () => {
-    expect(bandRow(rows, 99, 0)).toBe(0); // a pixel of it still under the line
-    expect(bandRow(rows, 100, 0)).toBe(1); // ending at the line: past it
+    expect(bandRow(rows, 99, 0, 1)).toBe(0); // a pixel of it still under the line
+    expect(bandRow(rows, 100, 0, 1)).toBe(1); // ending at the line: past it
   });
 
   it("is the row the line crosses, at fractions of a pixel too, as Firefox scrolls", () => {
-    expect(bandRow(rows, 99.5, 0)).toBe(0);
-    expect(bandRow(rows, 99.2, 0)).toBe(0); // a device pixel left of it, at a scale of 1.25
-    expect(bandRow(rows, 100.5, 0)).toBe(1);
+    expect(bandRow(rows, 99.5, 0, 1)).toBe(0); // half a device pixel of it under the line
+    expect(bandRow(rows, 99.6, 0, 1)).toBe(1); // less: no device pixel shows it
+    expect(bandRow(rows, 99.2, 0, AT_125)).toBe(0); // a device pixel of it, at a scale of 1.25
+    expect(bandRow(rows, 100.5, 0, 1)).toBe(1);
+  });
+
+  it("is past a row under the line by less than half a device pixel, at a scale of 1.25", () => {
+    for (const under of [0.03, 0.2, 0.39]) expect(bandRow(rows, 100 - under, 0, AT_125)).toBe(1);
+    expect(bandRow(rows, 100 - AT_125 / 2, 0, AT_125)).toBe(0); // half a device pixel
+    expect(bandRow(rows, 99.4, 0, AT_125)).toBe(0); // 0.75 of one
+  });
+
+  it("is the last row, under the line by less than half a device pixel, with none after it", () => {
+    expect(bandRow(rows, 139.9, 0, 1)).toBe(2);
   });
 });
