@@ -57,7 +57,9 @@ export interface Stuck {
  * Each is pushed up by the end of what it holds, sliding out below the one holding it; so is
  * every one below it. `own` is the height of a row itself, without its details; `offset` where it
  * starts in its room, below what stands above it there, e.g. the line starting a group. Tops are
- * whole pixels from the line, so that text lands on them.
+ * not rounded: a copy lies where its row would, at a fraction of a pixel too, as the rows do at
+ * the scroll position the browser keeps (Firefox's to fractions of a pixel), and the browser
+ * draws both at whole pixels alike, its text too, as placed by `top`.
  */
 export function stuckRows(
   measures: readonly Measure[],
@@ -81,11 +83,24 @@ export function stuckRows(
     const height = own(at);
     // The end of what it holds reaching it: it is pushed up, out of view below those above it.
     const top = Math.min(y, end - height);
-    out.push({ index: at, top: Math.round(top - line), height });
+    out.push({ index: at, top: top - line, height });
     if (top < y) break; // leaving: none below it
     y += height;
   }
   return out;
+}
+
+/**
+ * The row of a band below the header, ending at `line`: the one there, once the rows scroll under
+ * the header past where the list starts, at `margin`. By the line itself, as the browser may keep
+ * the scroll position at a fraction of a pixel (Firefox): a row ending at the line is past it.
+ */
+export function bandRow(
+  measures: readonly Measure[],
+  line: number,
+  margin: number,
+): number | undefined {
+  return line <= margin + 0.5 ? undefined : rowAt(measures, line);
 }
 
 /** The index of the row at `y`, as measured: a binary search. */

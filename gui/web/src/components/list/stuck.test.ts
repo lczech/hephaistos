@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Holding, rowAt, shapeOf, stuckRows } from "./stuck";
+import { bandRow, type Holding, rowAt, shapeOf, stuckRows } from "./stuck";
 
 // src (holding inner and two files), inner (holding four files), then two files at the top level.
 const TREE: Holding[] = [
@@ -86,9 +86,14 @@ describe("rows stuck", () => {
     ]);
   });
 
-  it("lie at whole pixels from the line", () => {
+  it("lie where their rows would, at fractions of a pixel too", () => {
     const fractional = measured(10, 18.84);
-    expect(stuckRows(fractional, shape, 45, () => 18.84).map((row) => row.top)).toEqual([0, 19]);
+    const tops = stuckRows(fractional, shape, 45, () => 18.84).map((row) => row.top);
+    expect(tops).toHaveLength(2);
+    expect(tops[0]).toBe(0);
+    expect(tops[1]).toBeCloseTo(18.84, 9); // inner, right below src
+    // Scrolled to half a pixel, src is pushed up by the end of its rows, at 80: ending there.
+    expect(stuckRows(rows, shape, 70.5, () => 10)).toEqual([{ index: 0, top: -0.5, height: 10 }]);
   });
 });
 
@@ -104,5 +109,25 @@ describe("the row at a point", () => {
   it("is none beyond the rows", () => {
     expect(rowAt(rows, 50)).toBeUndefined();
     expect(rowAt([], 0)).toBeUndefined();
+  });
+});
+
+describe("the row of a band", () => {
+  const rows = measured(3, 20, { 0: 100 }); // ending at 100, 120 and 140
+
+  it("is none until the rows scroll under the header", () => {
+    expect(bandRow(rows, 0, 0)).toBeUndefined();
+    expect(bandRow(rows, 30, 30)).toBeUndefined();
+  });
+
+  it("is the row the line crosses, at whole pixels", () => {
+    expect(bandRow(rows, 99, 0)).toBe(0); // a pixel of it still under the line
+    expect(bandRow(rows, 100, 0)).toBe(1); // ending at the line: past it
+  });
+
+  it("is the row the line crosses, at fractions of a pixel too, as Firefox scrolls", () => {
+    expect(bandRow(rows, 99.5, 0)).toBe(0);
+    expect(bandRow(rows, 99.2, 0)).toBe(0); // a device pixel left of it, at a scale of 1.25
+    expect(bandRow(rows, 100.5, 0)).toBe(1);
   });
 });

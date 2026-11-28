@@ -11,7 +11,7 @@ import {
 import { flushSync } from "react-dom";
 import { cssVars } from "../cssVars";
 import styles from "./list.module.css";
-import { rowAt, type Shape, type Stuck, stuckRows } from "./stuck";
+import { bandRow, rowAt, type Shape, type Stuck, stuckRows } from "./stuck";
 
 // Not compiled by React's compiler (`web/vite.config.ts`): it refuses TanStack Virtual's
 // `useVirtualizer`, whose virtualizer stays the same object as what it shows changes. Drawn anew
@@ -202,12 +202,8 @@ export function VirtualRows({
   // Where the header ends, in what scrolls them; the row of the band: the one there, once the rows
   // scroll under the header, if it gives a band.
   const headerLine = () => (virtualizer.scrollElement?.scrollTop ?? 0) + place.pad + place.below;
-  const bandIndex = () => {
-    const line = headerLine();
-    if (!banding || line <= place.margin + 0.5) return undefined;
-    // A pixel down, as scrolling goes by whole pixels: not the row above, a fraction showing.
-    return rowAt(virtualizer.measurementsCache, line + 1);
-  };
+  const bandIndex = () =>
+    banding ? bandRow(virtualizer.measurementsCache, headerLine(), place.margin) : undefined;
   // With the row below, while it starts within the band, as it comes in under it.
   const bandPlace = (): { index: number; next?: Next } | undefined => {
     const index = bandIndex();
