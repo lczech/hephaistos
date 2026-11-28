@@ -1068,6 +1068,52 @@ def test_closing_detaches_and_leaves_the_terminal_running(
     assert keeper.session("t").ending is None
 
 
+def test_closing_while_output_flows_detaches_before_the_input_ends(
+    keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The end of its input while output is queued for a client in control mode can make the
+    tmux server exit (tmux issue 5905): a stream asks its client to detach, and closes the
+    input only once the client ended, so the server and the Terminal run on."""
+    session = new(keeper, tmp_path, ["yes"])
+    real = asyncio.create_subprocess_exec
+    sent: list[tuple[str, bytes | None, int | None]] = []  # what, returncode of the client
+
+    async def spied(*args: Any, **kwargs: Any) -> asyncio.subprocess.Process:  # noqa: ANN401
+        process = await real(*args, **kwargs)
+        stdin = process.stdin
+        if kwargs.get("stdin") == asyncio.subprocess.PIPE and stdin:  # the client
+            write, close = stdin.write, stdin.close
+
+            def written(data: bytes) -> None:
+                sent.append(("write", data, process.returncode))
+                write(data)
+
+            def closed() -> None:
+                sent.append(("close", None, process.returncode))
+                close()
+
+            monkeypatch.setattr(stdin, "write", written)
+            monkeypatch.setattr(stdin, "close", closed)
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spied)
+
+    async def scenario() -> None:
+        async with keeper.stream(session, SIZE) as stream:
+            await collect(stream, lambda found: len(output(found)) > 10_000)
+
+    run(scenario())
+    writes = [data for what, data, _ in sent if what == "write"]
+    closes = [i for i, (what, _, _) in enumerate(sent) if what == "close"]
+    assert writes.count(b"detach-client\n") == 1
+    assert b"\n" not in writes  # an empty line ends it as well
+    assert closes
+    assert sent.index(("write", b"detach-client\n", None)) < closes[0]
+    assert all(sent[i][2] is not None for i in closes)  # once the client ended
+    assert keeper.session("t").attached == 0
+    assert keeper.session("t").ending is None
+
+
 def test_the_events_end_once_closed_elsewhere(keeper: TmuxKeeper, tmp_path: Path) -> None:
     """As when a WebSocket closes: one task reads the events, another closes the stream."""
     session = new(keeper, tmp_path, ["sleep", "600"])
