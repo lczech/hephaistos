@@ -9,7 +9,7 @@ The commands to run are in the [README](../README.md#development).
   A workaround is for where there is no other way; it is named as one, next to the native ways, asking upstream included, and replaced when a native way appears.
 - A rule or tool that matters fails loudly when broken or switched off: its strictest mode, a test that it runs at all, the commit hook (`.githooks/pre-commit` lints, and checks the GUI's types when GUI files are staged), and CI (`.github/workflows/ci.yml`), which runs all checks: no hook runs them before a push, as git holds the connection to the remote open meanwhile, which closes in the minutes they take.
 - No backwards compatibility while formats are in flux: a changed file format just changes, with a plain error for the old form, and no migration code or hints.
-  Data in the database is worth keeping, so a schema change bumps `SCHEMA_VERSION`, and `scripts/migrate_db.py` carries the data of a database over to the new schema ([ADR 003](decisions/003-core.md)).
+  Data in the database is worth keeping, so a schema change bumps `SCHEMA_VERSION`, and for now its data is carried over by hand ([ADR 003](decisions/003-core.md)); the step that names the API decides on migrations.
 - Decide from what a program gives as data, never from its messages: exit codes, formats we choose (`git --porcelain -z`, the `-F` of tmux), and state we check (a socket that answers, a session still listed).
   Messages are for people and change between versions and languages, so they only go into ours.
   Where there is no other way, matching a message is a workaround, as above: named as one, tested with each version, and failing loudly on a message it does not know.
@@ -85,7 +85,6 @@ Formatting helpers in the CLI end in `_text` or `_json`.
 
 Node comes as a development dependency of the Python project (`nodejs-wheel`), so nothing is installed outside it.
 npm, TypeScript (strict), Biome for linting and formatting, and Vitest.
-Biome takes what it checks and how it formats from `biome.json` at the root, which takes in `gui/` and the scripts of `scripts/gui_check/`, and the rules for the GUI from `gui/biome.json`, which extends it; `npm run lint` checks both from the root.
 TanStack Query fetches and refreshes data, through openapi-fetch.
 Its types are generated from the API's schema, `gui/web/openapi.json`, which the API's schema test records.
 `npm run types` also writes what GitHub's Linguist knows of file names (`linguist-languages`, pinned), compactly, for the Explorer's icons (`gui/scripts/linguist.mjs`); neither is in git.
@@ -168,7 +167,6 @@ They miss what a subprocess does but by its environment, writes through a file d
 A process started with an environment of its own escapes them: build that environment on `os.environ`.
 Tests marked `tmux` run real tmux, each on a socket of its own, its server ended afterwards; `scripts/test_tmux_versions.sh` runs them with every tmux minor version since 3.2a, installed from conda-forge by micromamba.
 tmux needs its socket, which the Claude Code sandbox blocks: run them outside it.
-`scripts/tmux_control_race.py` checks whether a tmux server survives clients in control mode that end while it writes to them, for each new release of tmux: the crashes it shows are why a stream ends its client by `detach-client`, and why tmux 3.7 or later is better.
 Hypothesis generates names, paths, arguments and values, and checks that they reach tmux and the program intact and come back so, with each tmux version.
 Tests marked `stress` race processes against each other, e.g. a soak test creating, renaming and killing Terminals at random while another process observes; races show under load, so `scripts/test_under_load.sh` runs them in a loop while the whole suite runs beside them, and CI does so on every push.
 Where the systemd user manager answers, a few of them also check the scopes of the Terminals; elsewhere those skip.
@@ -187,4 +185,4 @@ The Vite dev server proxies `/api` to the Server, but not for Vitest: to the one
 While working, run the tests of the files changed and the linters; run the whole `npm run check` once, right before a commit, since it starts many workers and real browsers.
 Vitest runs one at a time in a checkout (`gui/vitest.config.ts`): two would clash on the cache of the browser tests, so a second waits, saying so, until the first ends.
 A Vitest that keeps running, in watch mode or from an editor, holds the checkout until it ends: the others wait for it all along.
-A change to the GUI is checked where it shows, by the [GUI checks](../scripts/gui_check/README.md): browser tests for what only a browser lays out, headless Chrome against a scratch Daemon for how a View looks and behaves, the Desktop for its window and keys, and a tour before and after for changes to styles.
+A change to the GUI is checked where it shows: browser tests for what only a browser lays out, headless Chrome against a scratch Daemon for how a View looks and behaves, the Desktop for its window and keys, and a tour before and after for changes to styles.

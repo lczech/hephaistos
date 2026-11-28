@@ -100,7 +100,7 @@ Asking the user happens between a read and a write session, so no write transact
 
 The schema's version is `PRAGMA user_version`, one more with each change, plus a hash of the schema in `meta`.
 Until releases, a schema change edits the schema itself; the code has no migrations.
-`scripts/migrate_db.py` carries over data worth keeping, rebuilding changed tables in place, with the Daemon stopped.
+A one-off script carries over data worth keeping, rebuilding changed tables in place.
 Otherwise `setup --reset` replaces the database, keeping a backup.
 A database with another schema is reported by how it differs:
 - older: `setup --reset`;

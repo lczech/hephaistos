@@ -1086,8 +1086,7 @@ class TmuxStream:
         The ordinary way to end a client in control mode, rather than the end of its input: up
         to tmux 3.8, the end of the input, or an empty line, while output of the pane is queued
         for the client, can make the server exit with "fatal: not enough data" (tmux issue
-        5905, fixed by commit 608f3078). `scripts/tmux_control_race.py` checks whether a release
-        of tmux still does.
+        5905, fixed by commit 608f3078).
         """
         self._send("detach-client")
 

@@ -1,7 +1,6 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "root": false,
-  "extends": "//",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": { "includes": ["**", "!web/openapi.json"] },
   "plugins": [
     "./lint/dock-elements.grit",
@@ -104,5 +103,6 @@
         }
       }
     }
-  ]
+  ],
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 }
 }
