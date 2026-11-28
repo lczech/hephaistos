@@ -39,6 +39,15 @@ A sweep of every place that reads the output of a tool, git, tmux, systemctl, ps
 What reads text meant for people gets a note of why no format exists, or moves to one; a test for each pins the format it relies on.
 Our own messages may take the wording of a tool, as "timed out after N s", without any code reading it.
 
+## Paths no test runs
+
+Found 2026-11-28 (the user asked for it as part of this step): when WebKit ran its browser tests without Web Workers, those were the only tests of the highlighting of the Diff on the page, the path for browsers without workers; dropping that workaround dropped the coverage, which a review caught.
+Paths that run only in some environments get no test unless one is written for them: no Web Workers, no systemd, an old tmux or git, no `ps`, a directory that cannot be read, a Daemon that is away.
+- Measure first, by the tools made for it: coverage.py through `pytest-cov`, and the coverage of Vitest (`@vitest/coverage-v8`), one full run each, on gaia rather than the laptop; both are new dependencies for development.
+- Then a review by Codex and one by Claude, each mapping features, fallbacks and error paths to their tests with that report at hand, ranking the gaps by what goes wrong unseen; agents then write the tests, one area at a time.
+- Rules for later, in `docs/development.md`: each fallback, error path and branch for an environment has a test of its own; removing a workaround or a skip compares the coverage before and after it; CI reports the coverage, without a threshold.
+- The types of the matchers of tests: `@testing-library/jest-dom` and the matchers of `@vitest/browser` both extend the `Assertion` of Vitest, with other signatures (`toHaveTextContent` with a `RegExp`, `toHaveStyle` with CSS variables); TypeScript takes the declaration it reads first, so the typecheck passes only by the order of the files, and a browser test importing `vitest/browser` that sorts earlier gives about 60 errors in other files. Likely answer: each set only where it belongs, the matchers of Vitest in browser tests and jest-dom in those of jsdom, as their documentation says.
+
 ## Related
 
 A filesystem that hangs is the same problem in time rather than in errors: one stuck mount must not hold the listings and texts of the others.
