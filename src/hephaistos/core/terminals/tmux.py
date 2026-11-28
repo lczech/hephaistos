@@ -759,7 +759,12 @@ class TmuxKeeper:
         if result.returncode != 0:
             if not self.running() or not self._keys():  # no server, or one without sessions
                 return Listing([])
-            raise self._failed(["list-panes"], result)
+            # One with sessions: maybe started since, e.g. by another process; asked again. A
+            # retry, as tmux has no command that lists the panes or says that no server runs
+            # but by its message, which we never read (development.md, Principles).
+            result = self._client("list-panes", "-a", *chosen, "-F", _FORMAT)
+            if result.returncode != 0:
+                raise self._failed(["list-panes"], result)
         # By key, each with whether it started with a command; more than one if split by hand.
         panes: dict[str, list[tuple[Session, bool]]] = {}
         unreadable: dict[uuid.UUID, str] = {}

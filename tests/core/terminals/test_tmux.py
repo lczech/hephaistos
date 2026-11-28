@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import override
+from typing import Any, override
 
 import pytest
 
@@ -257,6 +257,26 @@ def test_arguments_arrive_as_given(keeper: TmuxKeeper, tmp_path: Path) -> None:
 
 def test_no_sessions_without_a_server(keeper: TmuxKeeper) -> None:
     assert keeper.sessions() == []
+
+
+def test_sessions_of_a_server_started_meanwhile(
+    keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One started by another process between the listing and the look at why it failed."""
+    client = keeper._client  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    first: list[subprocess.CompletedProcess[str]] = []
+
+    def racing(*args: str, **kwargs: Any) -> subprocess.CompletedProcess[str]:  # noqa: ANN401 - of _client
+        if args[0] == "list-panes" and not first:
+            failed = client(*args, **kwargs)  # before the server, as it fails
+            first.append(failed)
+            new(keeper, "api", tmp_path)
+            return failed
+        return client(*args, **kwargs)
+
+    monkeypatch.setattr(keeper, "_client", racing)
+    assert [session.name for session in keeper.sessions()] == ["api"]
+    assert first[0].returncode != 0
 
 
 def test_a_taken_name(keeper: TmuxKeeper, tmp_path: Path) -> None:
