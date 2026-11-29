@@ -230,6 +230,27 @@ const FIRST_DRAWN = 30_000;
 /** The find bar's count: `3 of 12`. */
 const count = () => screen.getByLabelText("Find", { selector: "search" }).querySelector("output");
 
+/**
+ * Where finding stands, for the message of a test that failed: the count, the matches
+ * highlighted, the files drawn and how far the stack is scrolled; so that a failure seen once,
+ * e.g. in CI, tells what the test saw.
+ */
+function findState(scroller: HTMLElement): string {
+  // Each diff drawn by its file, all `.txt` here: the row of an untracked one, else its section.
+  const drawnNames = [...scroller.querySelectorAll("diffs-container")].map((diff) => {
+    const row = diff.closest("[role=row]");
+    const name = row?.textContent?.match(/\S+?\.txt/)?.[0];
+    return name ?? diff.closest("section[aria-label]")?.getAttribute("aria-label");
+  });
+  const highlighted = (name: string) => CSS.highlights.get(name)?.size ?? 0;
+  return [
+    `count "${count()?.textContent}"`,
+    `current ${highlighted("hephaistos-found-current")}, found ${highlighted("hephaistos-found")}`,
+    `drawn [${drawnNames.join(", ")}]`,
+    `scrolled ${scroller.scrollTop} of ${scroller.scrollHeight - scroller.clientHeight}`,
+  ].join("; ");
+}
+
 describe("finding in a file's diff", () => {
   // A change every 10 lines: a stack of hunks far longer than the Panel.
   const MANY = changed(
@@ -406,14 +427,15 @@ describe("finding in untracked files' diffs", () => {
     await waitFor(
       () => {
         const [range] = [...(CSS.highlights.get("hephaistos-found-current") ?? [])] as Range[];
-        expect(range?.toString()).toBe("line 7");
+        const state = findState(scroller);
+        expect(range?.toString(), state).toBe("line 7");
         const root = range?.startContainer.getRootNode();
         const host = root instanceof ShadowRoot ? root.host : range?.startContainer;
-        expect(host?.parentElement?.closest("[role=row]")?.textContent).toContain("u29.txt");
+        expect(host?.parentElement?.closest("[role=row]")?.textContent, state).toContain("u29.txt");
         const line = range?.getBoundingClientRect();
         const view = scroller.getBoundingClientRect();
-        expect(line?.top).toBeGreaterThan(view.top);
-        expect(line?.bottom).toBeLessThan(view.bottom);
+        expect(line?.top, state).toBeGreaterThan(view.top);
+        expect(line?.bottom, state).toBeLessThan(view.bottom);
       },
       { timeout: 10_000 },
     );
