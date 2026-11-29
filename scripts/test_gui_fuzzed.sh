@@ -21,8 +21,11 @@ while [ "$round" -lt "$rounds" ]; do
         rm "$out/$seed.txt"
     else
         echo "round $round, seed $seed: failed, see $out/$seed.txt"
-        # Each failed test and its error, as CI keeps no file.
-        grep -E -A1 '^ FAIL ' "$out/$seed.txt" | grep -v '^--$'
+        # The report of vitest on its failures, in full, as CI keeps no file: from its first
+        # section (failed suites, failed tests, errors outside a test) to its summary; all the
+        # output where it has none, e.g. once vitest itself failed.
+        report=$(sed -n -E '/Failed (Suites|Tests) [0-9]|Unhandled Errors/,$p' "$out/$seed.txt")
+        if [ -n "$report" ]; then printf '%s\n' "$report"; else cat "$out/$seed.txt"; fi
         failed="$failed $seed"
     fi
 done

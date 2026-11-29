@@ -136,7 +136,11 @@ export default defineConfig({
             enabled: true,
             provider: playwright(),
             headless: true,
-            screenshotFailures: false,
+            // In CI, where a failure seen once may not come again: the page as it failed, in
+            // `.vitest/attachments/failure-screenshots/`, which the workflow keeps. Named by the
+            // file and the test only, so a test failed in several browsers keeps the last. Not
+            // elsewhere, as no one looks at them there.
+            screenshotFailures: Boolean(process.env.CI),
             viewport: { width: 1280, height: 800 },
             instances: [
               ...browsers.map((browser) => ({ browser, provide: { fuzz } })),
