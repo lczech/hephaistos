@@ -88,9 +88,12 @@ def test_pages_with_less_without_a_pager(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 def test_prune(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
-    today = NOW.date()
+    # Its own time, not NOW, which is taken as the tests start: `prune` and the log read the
+    # clock as they run, and their day must be that of the files.
+    now = datetime.now(UTC)
+    today = now.date()
     for days in (40, 8, 7, 0):
-        _write(paths, NOW - timedelta(days=days), f"{days} days ago")
+        _write(paths, now - timedelta(days=days), f"{days} days ago")
     (paths.state_dir / "notes.txt").write_text("not a log")
 
     refused = runner.invoke(app, ["log", "prune", "--keep", "7d"])
