@@ -55,6 +55,10 @@ The user asked (2026-11-28, on the git-timeouts branch) for a sweep of the code 
 Each one found gets its cause named, and is then fixed there, or kept with a comment that says why the cause cannot be fixed.
 Kept so far, with their comments: the second `list-panes` in `TmuxKeeper._listing` (`core/terminals/tmux.py`), as tmux tells no server from another failure only by its message; the polling in `processes._waited` (`core/utils/processes.py`), as no call waits for a group whose processes are not all children of the caller.
 
+## Accessibility
+
+The Status View lays its lists out as one grid by `display: contents` (`views/status/StatusView.module.css`); browsers have dropped the role of an element shown so from the accessibility tree before: to check with each browser that its lists still read as lists.
+
 ## Related
 
 A filesystem that hangs is the same problem in time rather than in errors: one stuck mount must not hold the listings and texts of the others.

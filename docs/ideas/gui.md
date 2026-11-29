@@ -17,6 +17,7 @@ Ideas for the GUI as a whole; those for single Views are in [Views](views.md).
 - Density for all lists: how close their rows stand, as a setting.
 - Keyboard shortcuts of our own (2026-11-16): a keymap of default bindings that a setting overrides, bindings for some Views only, chords such as Ctrl+K Ctrl+S, conflicts found, and key names shown in menus and tooltips in the layout of the user, the keys of the Desktop too.
   Choose a library then, e.g. `tinykeys` or a keybinding service as in VS Code, in place of the rule that takes the letter of a key at its place where it is not Latin.
+- Which keys do what and where, checked across the branches as they merge, so that two do not take the same keys (the user asked, 2026-11-23; not urgent).
 
 ## Panels and the Layout
 
@@ -27,6 +28,7 @@ Ideas for the GUI as a whole; those for single Views are in [Views](views.md).
 - Memory with many Panels (user): if needed, send the Panels used least recently back to `onlyWhenVisible`, saving and restoring their scroll position.
 - A dashboard or control center: status icons with counts, summaries per Repository, entry points into other Views.
 - GUI View types as plugins, in TypeScript (from the ADRs).
+- The focus put into a Panel as it becomes active (`layout/focusing.ts`), tried for a few frames, as dockview moves none there ([workarounds kept](../development.md#workarounds-kept)); maybe a change in dockview itself, later (the user, 2026-11-24: not important).
 - Dragging rows into Groups: a file of the Explorer, a row of Repositories, to open its View there.
 
 ## Looks

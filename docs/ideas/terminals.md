@@ -6,6 +6,7 @@ Terminals in the Core and the CLI are done ([terminals](../design/core/terminals
 ## The Terminal View
 
 - Find in Terminals: see [Views](views.md#find).
+- Terminals by Repository and Checkout (the user asked, 2026-11-05): the Core knows the Checkout of each Terminal, but the Terminals View shows no column for it and does not group by it.
 - Restarting an ended command Terminal: its command again, in its directory, with its name (user, 2026-11-13: later, as an action of the View, maybe also `terminal restart`).
 - Hints for attention on the tab of a Terminal View, decided once for all of them, with [Agents](agents.md) (2026-11-20): the bell; progress bars of programs (OSC 9;4, `@xterm/addon-progress`); the status a program reports (OSC 7501, `@xterm/addon-program-status`).
   Also a marker on the tab of a Terminal whose program finished while its tab was not shown, gone once it is shown again (user, 2026-11-24), as VS Code, Konsole and tmux (`monitor-activity`, `monitor-bell`) have, to confirm; control mode can report a changed value, e.g. the running command, by itself (`refresh-client -B`, to confirm), so it needs no polling. To design with the decorations of tabs of the file-view branch.
@@ -26,7 +27,7 @@ The user wants these (2026-11-26):
 
 The user wants these (2026-11-05):
 
-- Memory and CPU per Terminal from its own systemd scope, shown in the GUI; limits (`MemoryMax`) for Agents. The user is keen: offer it at the end of the Terminals work.
+- Memory and CPU per Terminal from its own systemd scope, shown in the GUI: taken into the step of tmux events (2026-11-29). Limits (`MemoryMax`) for Agents later.
 - Images in Terminals: `allow-passthrough`, and `@xterm/addon-image` for Sixel and the iTerm2 protocol. tmux keeps no images in its history, so they are gone after attaching again; control mode passes them to xterm.js live, but tmux does not know the space they take.
 - History kept across reboots, by `pipe-pane` or by `capture-pane` snapshots now and then, with limits on size and rotation.
   At least the last screen of an ended Terminal, which no longer changes, saved once as it ends: now a reboot loses it, and its row only says how it ended (2026-11-13).

@@ -29,7 +29,7 @@ Each is checked against the source again before its change, as the files may hav
 - Tests wrap coroutines in `asyncio.run(asyncio.wait_for(…))` (32 places, e.g. `tests/daemon/test_worker.py`, `test_main.py`); the anyio pytest plugin, already installed, runs them as tests of their own.
 - Click and pydantic: a re-prompt loop in `cli/tty.py` is `typer.prompt(type=click.IntRange(1, n))`; the merge of `$defs` in `daemon/server/app.py` is `TypeAdapter.json_schemas`; options parsed in the body of `cli/files.py` and `cli/log.py` take `typer.Option(parser=…)`; the pager in `cli/tty.py` is partly `click.echo_via_pager`.
 - dockview `adjacentGroupInDirection` against our geometry in `layout/beside.ts`; the centre point may differ in uneven layouts, so check its tests first.
-- Small ones: `Date.now()` for elapsed time in `gui/desktop/src/connecting.ts` (a monotonic clock is the rule); the own store of `layout/tooltips.ts` against `createAtom` of `@tanstack/react-store`, as `notice.ts` uses; `listText` in `text.ts` against `Intl.ListFormat`, unless it must match the CLI.
+- Small ones: `Date.now()` for elapsed time in `gui/desktop/src/connecting.ts` (a monotonic clock is the rule); the own store of `layout/tooltips.ts` against `createAtom` of `@tanstack/react-store`, as `notice.ts` uses; `listText` in `text.ts` against `Intl.ListFormat`, unless it must match the CLI; `escapeRegExp` against `RegExp.escape` (ES2025), once the lib of TypeScript has it.
 
 ## Coverage
 

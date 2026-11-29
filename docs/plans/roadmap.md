@@ -13,7 +13,8 @@ Git history, the ADRs and the design docs hold the details.
 
 ## Now
 
-- The steps owed after the terminal-view branch, below: tmux events, native ways, the sweep of the docs.
+- tmux events, on the tmux-events branch (2026-11-29): the live status and what the same client gives, in [terminals](../ideas/terminals.md#from-tmux), with memory and CPU per Terminal from its scope (the user asked, 2026-11-29); the stress drivers of the night of the terminal-view branch become one script there, as this step needs the same stress.
+- Then the other steps owed after the terminal-view branch, below: native ways, the sweep of the docs.
 
 ## Owed
 
@@ -32,13 +33,14 @@ Git history, the ADRs and the design docs hold the details.
   Its scanners stay in the scratch of the main checkout until the sweep; once the docs pass, the check becomes part of `tests/test_style.py`, so that the rule holds from then on.
 - The List, on a branch of its own from master (the user agreed, 2026-11-13): split `List.tsx` and `VirtualRows.tsx` into the keys and focus, the rows stuck and the rows kept in place; and the square columns named by their Views (`description`), not by `HEADERLESS` in `ColumnHeader.tsx`.
 - A line at the top edge of a list, above its header, at a device scale of 1.25 in Chromium and WebKit, outside the list's box; the header sticking a pixel further did not help (2026-11-12).
+  Maybe fixed by `c74de7bb`, which stopped rounding the rows stuck (2026-11-28); to check.
 - The Database View has no browser test; it has no styles of its own on its rows.
 - A sweep of the docs for what fills the context of agents (the user asked, 2026-11-24): keep what the code does not show to one who reads it (reasons, decisions, constraints, what spans files), and drop what repeats it; `AGENTS.md`, `docs/development.md` and the design docs first.
   The largest that agents read on the terminal-view branch (2026-11-25): `design/core/terminals.md` 8300 words, `design/gui/views.md` 7500, its plan 6000, `design/daemon/server.md` 3700, `development.md` 3100.
 - The macOS port, on the macos branch: process groups and `killpg` work alike on macOS, but the pidfds that hold processes (`processes.Held`, `tests/support.py`) are Linux only, where macOS needs `EVFILT_PROC` of kqueue.
 - A lighter chain of work for agents (the user asked, 2026-11-25): one review at the end of a group of steps, not after each step and each fix-up; the full test runs before a commit of such a group only; briefs that point to the parts of the docs a step needs, not to whole files.
+- Robustness, on a branch of its own from master (the user asked, 2026-11-24 and 2026-11-28): one failure stays with its item, data rather than messages, the paths no test runs, measured by coverage first, and causes rather than effects, in [robustness](../ideas/robustness.md).
 - Native ways, on a branch of its own from master, soon after the terminal-view branch merged (the user asked, 2026-11-24): the mechanisms of our own where a library has its own, in [development](../ideas/development.md#native-ways).
-- tmux events, planned next (the user asked, 2026-11-26): the live status and what the same client gives, in [terminals](../ideas/terminals.md#from-tmux); the stress drivers of the night of the terminal-view branch become one script there, as this step needs the same stress.
 - A test of the preload of the Desktop in Electron itself, dropping a file (the user agreed, 2026-11-26): it needs a launch by Playwright after the desktop build, Electron and a display in CI, and a way past the sandbox of Ubuntu for an Electron without its AppArmor profile.
 - A List within another's details: the outer one's keys skip its rows, but its leaving Tab to the row focused alone (`untab`) would reach the inner one's buttons too; no View nests Lists yet.
 
