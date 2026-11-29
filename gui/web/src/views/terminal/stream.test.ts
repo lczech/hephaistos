@@ -17,8 +17,8 @@ function recording(): { shown: Shown; seen: string[] } {
     output: async (data) => void seen.push(`output ${decoded(data)}`),
     resized: (size) => void seen.push(`resized ${size.columns}x${size.rows}`),
     dropped: () => void seen.push("dropped"),
-    ended: (ending) => void seen.push(`ended ${ending.status}`),
-    gone: (why, asked) => void seen.push(`gone ${why}${asked ? " as asked" : ""}`),
+    ended: (ending) => void seen.push(`ended ${ending.exit_status}`),
+    gone: (why, asked) => void seen.push(`gone ${why.gone}${asked ? " as asked" : ""}`),
     state: (state) => void seen.push(`state ${state}`),
   };
   return { shown, seen };
@@ -132,7 +132,7 @@ describe("the stream of a Terminal", () => {
     vi.advanceTimersByTime(FIRST_DELAY);
     expect(FakeSocket.opened).toHaveLength(4);
     last().open();
-    last().json({ gone: "lost" });
+    last().json({ gone: "lost", gone_because: "server" });
     last().drop(1000);
     await vi.runAllTimersAsync();
     expect(FakeSocket.opened).toHaveLength(4);
@@ -346,7 +346,7 @@ describe("a connection that stalls without closing", () => {
     const { shown, seen } = recording();
     started(shown);
     last().open();
-    last().json({ gone: "closed" });
+    last().json({ gone: "closed", gone_because: null });
     vi.advanceTimersByTime(SILENCE + 1_000);
     await vi.runAllTimersAsync();
     expect(last().closed).toBe(true);
@@ -368,9 +368,9 @@ describe("a connection that stalls without closing", () => {
     });
     const closing = stream.close(false);
     expect(last().messages.at(-1)).toEqual({ close: { only_at_prompt: false } });
-    last().json({ gone: "closed" });
+    last().json({ gone: "closed", gone_because: null });
     last().drop(1000);
-    expect(await closing).toEqual({ gone: "closed" });
+    expect(await closing).toEqual({ gone: "closed", gone_because: null });
     await shownAll();
     expect(seen.at(-1)).toBe("gone closed as asked");
     await vi.advanceTimersByTimeAsync(FIRST_DELAY * 100);
@@ -428,7 +428,7 @@ describe("a connection that stalls without closing", () => {
     const { shown, seen } = recording();
     started(shown);
     last().open();
-    last().json({ gone: "closed" });
+    last().json({ gone: "closed", gone_because: null });
     await shownAll();
     expect(seen.at(-1)).toBe("gone closed");
   });

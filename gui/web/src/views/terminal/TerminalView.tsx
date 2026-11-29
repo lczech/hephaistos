@@ -48,14 +48,22 @@ const STATES: Partial<Record<StreamState, string>> = {
   refused: "the token was refused; see `hephaistos daemon token`",
 };
 
-/** Why it shows nothing; then what is left of it, if anything, and a full stop. One closing says
- * what the Terminals View says of it (`closingText`). */
-const GONE: Record<Exclude<Gone, "closing">, string> = {
-  closed: "This terminal is closed",
-  ended: "This terminal ended, its session closed",
-  lost: "This terminal is lost: its tmux session ended, e.g. after a restart",
-  screen: "Its program ended, and its last screen was lost",
-};
+/** Why it shows nothing, followed by what is left of it, if anything, and a full stop. One
+ * closing says what the Terminals View says of it (`closingText`). */
+function goneText({ gone, gone_because }: Gone): string {
+  switch (gone) {
+    case "closed":
+      return "This terminal is closed";
+    case "closing":
+      return "This terminal is closing";
+    case "lost":
+      return "This terminal is lost: its tmux session ended, e.g. after a restart";
+    case "ended":
+      return gone_because === "closed"
+        ? "This terminal ended, its session closed"
+        : "Its program ended, and its last screen was lost";
+  }
+}
 
 /** The stream shown now, a new one for each attempt, e.g. once restored: how its program ended,
  * or why it shows nothing, as the stream says; and its Terminal as the Terminals listed it as the
@@ -214,8 +222,9 @@ function giveColours(stream: TerminalStream, theme: ITheme): void {
 }
 
 function endingText(ending: Ending): string {
-  if (ending.signal !== null) return `was ${signalText(ending.signal)}`;
-  return ending.status === null ? "ended" : `exited with status ${ending.status}`;
+  if (ending.exit_signal !== null)
+    return `was ${signalText(ending.exit_signal, ending.exit_signal_name)}`;
+  return ending.exit_status === null ? "ended" : `exited with status ${ending.exit_status}`;
 }
 
 /** Whether a key is one the View takes rather than the program: Ctrl+Shift+W, C or V. */
@@ -254,10 +263,10 @@ async function answerOf(asked: Promise<Schemas["TerminalClosedJson"] | null>): P
   try {
     const answer = await asked;
     if (answer?.became === "attached") return { detached: true };
-    return { gone: answer?.became === "closing" ? "closing" : "closed" };
+    return { gone: answer?.became === "closing" ? "closing" : "closed", gone_because: null };
   } catch (error) {
     if (!(error instanceof ApiError)) return "unreachable";
-    if (error.status === 404) return { gone: "closed" };
+    if (error.status === 404) return { gone: "closed", gone_because: null };
     return { refused: { message: error.message, running: runningIn(error) !== null } };
   }
 }
@@ -487,7 +496,7 @@ export function TerminalView({
   // stays, until its stream, asked again, says it closed.
   const goneNow = useEffectEvent((why: Gone, asked: boolean) => {
     setRun((was) => ({ ...was, gone: why }));
-    if (why === "closed" && !asked) closePanel?.();
+    if (why.gone === "closed" && !asked) closePanel?.();
   });
   const nameNow = useEffectEvent(() => terminal?.name);
   // Closing its Panel closes its Terminal, asking first as needed, over its stream while it is
@@ -668,8 +677,8 @@ export function TerminalView({
   // Closing, its screen gone with its session: "closing…", then what is still running in it, as
   // the Core says, until its stream says it closed, which closes its Panel.
   let note = gone === null ? STATES[state] : null;
-  if (gone === "closing") note = terminal ? closingText(terminal) : "closing…";
-  else if (gone !== null) note = `${GONE[gone]}${left}.`;
+  if (gone?.gone === "closing") note = terminal ? closingText(terminal) : "closing…";
+  else if (gone !== null) note = `${goneText(gone)}${left}.`;
   const said = note || (ended ? `Its program ${endingText(ended)}; Ctrl+D closes it.` : "");
   // What its note offers: Kill for what is left of it, then Restore for one lost. Its Terminal
   // closes with its Panel, so it offers no Close.
@@ -694,7 +703,7 @@ export function TerminalView({
               Kill processes
             </button>
           )}
-          {gone === "lost" && id && (
+          {gone?.gone === "lost" && id && (
             <button type="button" className={controls.action} onClick={() => restore(id)}>
               Restore
             </button>

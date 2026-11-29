@@ -19,7 +19,7 @@ function terminal(name: string, fields: Partial<Terminal> = {}): Terminal {
     directory: "/home/me/proj",
     current_directory: "/home/me/proj/src",
     program: "bash",
-    program_pid: 4242,
+    tpgid: 4242,
     at_prompt: true,
     command: null,
     attached: 0,
@@ -28,10 +28,11 @@ function terminal(name: string, fields: Partial<Terminal> = {}): Terminal {
     active_at: secondsAgo(60),
     exit_status: null,
     exit_signal: null,
+    exit_signal_name: null,
     ended_at: null,
     ending_known: true,
     noticed_at: null,
-    lost_because: null,
+    gone_because: null,
     closed_at: null,
     still_running: [],
     observed_at: "1",
@@ -44,13 +45,13 @@ function terminal(name: string, fields: Partial<Terminal> = {}): Terminal {
 const AT_PROMPT = terminal("api");
 const RUNNING = terminal("web", {
   program: "vim",
-  program_pid: 4250,
+  tpgid: 4250,
   at_prompt: false,
   active_at: secondsAgo(5),
 });
 const FAILED = terminal("build", {
   status: "ended",
-  program_pid: null,
+  tpgid: null,
   at_prompt: false,
   command: ["make"],
   exit_status: 2,
@@ -58,9 +59,9 @@ const FAILED = terminal("build", {
 });
 const LOST = terminal("old", {
   status: "lost",
-  program_pid: null,
+  tpgid: null,
   at_prompt: false,
-  lost_because: "reboot",
+  gone_because: "reboot",
   active_at: secondsAgo(9),
 });
 
@@ -68,7 +69,7 @@ const LOST = terminal("old", {
 const CLOSING = terminal("job", {
   status: "closing",
   program: "python3",
-  program_pid: null,
+  tpgid: null,
   at_prompt: false,
   closed_at: secondsAgo(2),
   active_at: secondsAgo(30),
@@ -85,10 +86,10 @@ const STILL = terminal("stub", {
 /** Lost as its tmux server ended, a program that ignored the SIGHUP of the server running on. */
 const LEFT = terminal("kept", {
   status: "lost",
-  program_pid: null,
+  tpgid: null,
   at_prompt: false,
   noticed_at: secondsAgo(4),
-  lost_because: "server",
+  gone_because: "server",
   still_running: ["python3"],
   active_at: secondsAgo(40),
 });
@@ -97,12 +98,12 @@ const LEFT = terminal("kept", {
  * nothing, what is left of it named at once; nothing says how it ended. */
 const EXITED = terminal("sh", {
   status: "ended",
-  program_pid: null,
+  tpgid: null,
   at_prompt: false,
   ended_at: secondsAgo(3),
   ending_known: false,
   noticed_at: secondsAgo(3),
-  lost_because: "closed",
+  gone_because: "closed",
   still_running: ["make"],
   active_at: secondsAgo(20),
 });
@@ -175,8 +176,12 @@ describe("the statuses of Terminals", () => {
     expect(statusOf(terminal("sh", { program: "bash", at_prompt: false }))).toBe("running");
     expect(statusOf(terminal("nu", { program: "xonsh" }))).toBe("prompt");
     expect(statusOf(terminal("ok", { status: "ended", exit_status: 0 }))).toBe("ended");
-    expect(statusText(terminal("x", { status: "ended", exit_signal: 9 }))).toBe(
-      "killed by signal 9 (SIGKILL)",
+    // The name of the signal as the Machine of the Terminal gives it, if any: SIGUSR1 as macOS
+    // numbers it, where Linux has SIGPWR.
+    const killed = { status: "ended", exit_signal: 30, exit_signal_name: "SIGUSR1" } as const;
+    expect(statusText(terminal("x", killed))).toBe("killed by signal 30 (SIGUSR1)");
+    expect(statusText(terminal("y", { status: "ended", exit_signal: 35 }))).toBe(
+      "killed by signal 35",
     );
     expect(statusText(AT_PROMPT)).toBe("idle");
     expect(statusText(RUNNING)).toBe("'vim' is running");
@@ -193,7 +198,7 @@ describe("the statuses of Terminals", () => {
     expect([CLOSING, STILL].map(toneOf)).toEqual(["muted", "warning"]);
     // Gone with its tmux server, what is left of it, as the CLI says it.
     expect(statusText(LEFT)).toBe("lost; 'python3' is still running");
-    const ended = { ...FAILED, noticed_at: secondsAgo(4), lost_because: "server" };
+    const ended = { ...FAILED, noticed_at: secondsAgo(4), gone_because: "server" };
     expect(statusText({ ...ended, still_running: ["python3"] })).toBe(
       "exited with status 2; 'python3' is still running",
     );
@@ -204,7 +209,7 @@ describe("the statuses of Terminals", () => {
     // Closed by itself, e.g. a shell that exited leaving a job, or Ctrl+D attached from the CLI.
     expect(statusOf(EXITED)).toBe("ended");
     expect(statusText(EXITED)).toBe("ended; 'make' is still running");
-    const ctrlD = { ...ended, lost_because: "closed", still_running: ["sleep"] };
+    const ctrlD = { ...ended, gone_because: "closed", still_running: ["sleep"] };
     expect(statusText(ctrlD)).toBe("exited with status 2; 'sleep' is still running");
     expect([EXITED, ctrlD].map(toneOf)).toEqual([undefined, undefined]);
     expect(toneOf({ ...EXITED, still_running: [] })).toBe("muted");

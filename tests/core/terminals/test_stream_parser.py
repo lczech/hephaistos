@@ -157,9 +157,12 @@ def test_ending_of_a_pane() -> None:
     assert ending("1", "", "3", "", "") is None  # dead, but not yet kept by our hook
     at = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
     stamp = str(int(at.timestamp()))
-    assert ending("1", "1", "3", "", stamp) == Ending(status=3, signal=None, at=at)
-    assert ending("1", "1", "", "15", stamp) == Ending(status=None, signal=15, at=at)
-    assert ending("1", "1", "", "", "") == Ending(status=None, signal=None, at=None)  # tmux 3.2a
+    assert ending("1", "1", "3", "", stamp) == Ending(exit_status=3, exit_signal=None, ended_at=at)
+    assert ending("1", "1", "", "15", stamp) == Ending(
+        exit_status=None, exit_signal=15, ended_at=at
+    )
+    # tmux 3.2a says neither.
+    assert ending("1", "1", "", "", "") == Ending(exit_status=None, exit_signal=None, ended_at=None)
 
 
 def test_rows_start_with_the_colours_carried_from_the_row_before() -> None:
@@ -319,7 +322,9 @@ def test_output_of_other_panes_and_during_a_capture_is_discarded() -> None:
 def test_the_end_of_the_pane_once() -> None:
     state = known(b"%0")
     changed = b"%subscription-changed hephaistos-ended $0 @0 0 - : 1:1:3::"
-    assert state.notification(changed) == [Ended(Ending(status=3, signal=None, at=None))]
+    assert state.notification(changed) == [
+        Ended(Ending(exit_status=3, exit_signal=None, ended_at=None))
+    ]
     assert state.notification(changed) == []
 
 
@@ -433,7 +438,7 @@ def test_past_its_limit_an_output_queue_discards_output_until_resumed() -> None:
         Output(b"78901"),
     ):
         queue.put(event)  # the last is past the limit
-    ended = Ended(Ending(status=0, signal=None, at=None))
+    ended = Ended(Ending(exit_status=0, exit_signal=None, ended_at=None))
     for event in (Output(b"discarded"), Resized(100, 40), ended):
         queue.put(event)
     queue.resume()
@@ -445,7 +450,7 @@ def test_past_its_limit_an_output_queue_discards_output_until_resumed() -> None:
 
 def test_a_screen_replaces_all_an_output_queue_holds_but_an_end() -> None:
     queue = OutputQueue(10)
-    ended = Ended(Ending(status=0, signal=None, at=None))
+    ended = Ended(Ending(exit_status=0, exit_signal=None, ended_at=None))
     for event in (
         Screen(b"s", 80, 24, history=0),
         Output(b"12"),
@@ -513,7 +518,7 @@ def test_an_output_queue_ended_discarding_gives_nothing_more() -> None:
     assert taken(queue) == []
 
 
-ENDED = Ended(Ending(status=0, signal=None, at=datetime(2026, 1, 1, tzinfo=UTC)))
+ENDED = Ended(Ending(exit_status=0, exit_signal=None, ended_at=datetime(2026, 1, 1, tzinfo=UTC)))
 #: What an output queue is asked to do: put an event, resume, end (discarding or not), or give one.
 QUEUE_STEPS = st.one_of(
     st.integers(0, 2 * 1024 * 1024).map(lambda size: ("put", Output(b"o" * size))),

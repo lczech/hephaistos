@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -703,8 +704,21 @@ def test_a_command_that_ended_already(tmp_path: Path) -> None:
     assert "next" not in fields  # its last screen shows how, as attach does
     data = json.loads("\n".join(ok("show", "build", "--json")))
     assert (data["status"], data["exit_status"], data["exit_signal"]) == ("ended", 3, None)
+    assert data["exit_signal_name"] is None
     assert data["ended_at"] is not None
-    assert (data["noticed_at"], data["lost_because"]) == (None, None)
+    assert (data["noticed_at"], data["gone_because"]) == (None, None)
+
+
+@pytest.mark.usefixtures("settled")
+def test_a_command_killed_by_a_signal_gives_its_name(tmp_path: Path) -> None:
+    """The name of the signal is that of this Machine, so that a client needs no table of them."""
+    ok("create", "-n", "killed", "-d", str(tmp_path), "--", "sh", "-c", "kill -TERM $$")
+    data = json.loads("\n".join(ok("show", "killed", "--json")))
+    assert (data["exit_status"], data["exit_signal"], data["exit_signal_name"]) == (
+        None,
+        signal.SIGTERM.value,
+        "SIGTERM",
+    )
 
 
 @pytest.mark.usefixtures("settled")
@@ -763,7 +777,7 @@ def test_show_says_when_and_why_a_session_went(
     )
     assert (build_json["status"], build_json["exit_status"]) == ("ended", 3)
     assert (build_json["ending_known"], api_json["ending_known"]) == (True, True)
-    assert (build_json["lost_because"], api_json["lost_because"]) == ("server", "server")
+    assert (build_json["gone_because"], api_json["gone_because"]) == ("server", "server")
     assert (api_json["status"], api_json["ended_at"]) == ("lost", None)
     assert build_json["noticed_at"] is not None
     Exec(monkeypatch)  # as if run interactively
@@ -911,7 +925,7 @@ def test_close_names_what_is_still_running(
     ok("create", "-n", "api", "-d", str(tmp_path), "--", "python3", "-c", stubborn)
 
     def pid() -> int | None:
-        return json.loads("\n".join(ok("show", "api", "--json")))["program_pid"]
+        return json.loads("\n".join(ok("show", "api", "--json")))["tpgid"]
 
     found = eventually(pid)
     assert found is not None
@@ -942,7 +956,7 @@ def test_a_lost_one_says_what_is_still_running(
     ok("create", "-n", "api", "-d", str(tmp_path), "--", "python3", "-c", stubborn)
 
     def pid() -> int | None:
-        return json.loads("\n".join(ok("show", "api", "--json")))["program_pid"]
+        return json.loads("\n".join(ok("show", "api", "--json")))["tpgid"]
 
     found = eventually(pid)
     assert found is not None
@@ -969,7 +983,7 @@ def test_kill_kills_what_a_lost_one_left_and_keeps_it(
     ok("create", "-n", "api", "-d", str(tmp_path), "--", "python3", "-c", stubborn)
 
     def pid() -> int | None:
-        return json.loads("\n".join(ok("show", "api", "--json")))["program_pid"]
+        return json.loads("\n".join(ok("show", "api", "--json")))["tpgid"]
 
     found = eventually(pid)
     assert found is not None
@@ -993,7 +1007,7 @@ def test_one_that_closed_by_itself_says_what_is_still_running(
     ok("create", "-n", "api", "-d", str(tmp_path), "--", "python3", "-c", stubborn)
 
     def pid() -> int | None:
-        return json.loads("\n".join(ok("show", "api", "--json")))["program_pid"]
+        return json.loads("\n".join(ok("show", "api", "--json")))["tpgid"]
 
     found = eventually(pid)
     assert found is not None

@@ -90,7 +90,7 @@ def test_racing_processes_leave_state_as_tmux_has_it(
         status = TerminalStatus.OPEN if found.ending is None else TerminalStatus.ENDED
         assert (row.name, row.status) == (found.name, status), f"seeds {seeds}"
         if found.ending is not None:
-            assert row.exit_status == found.ending.status, f"seeds {seeds}"
+            assert row.exit_status == found.ending.exit_status, f"seeds {seeds}"
     created = [json.loads(line) for output, _ in outputs for line in output.splitlines()]
     for made in created:
         row = rows.get(uuid.UUID(made["id"]))

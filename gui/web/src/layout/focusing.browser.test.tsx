@@ -41,7 +41,7 @@ beforeEach(() => {
     current_directory: "/home/me",
     command: null,
     program: "bash",
-    program_pid: 4242,
+    tpgid: 4242,
     at_prompt: true,
     still_running: [],
     started_at: secondsAgo(60),

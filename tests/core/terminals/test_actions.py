@@ -408,7 +408,7 @@ def test_one_closing_since_an_earlier_boot_asks_systemd_nothing(
     with write_session(set_up) as written:
         written.conn.execute(
             "UPDATE state_terminals SET status = 'closing', closed_at = noticed_at,"
-            " noticed_at = NULL, lost_because = NULL, scoped = 1, boot_id = 'before' WHERE id = ?",
+            " noticed_at = NULL, gone_because = NULL, scoped = 1, boot_id = 'before' WHERE id = ?",
             (created.id.bytes,),
         )
     assert not actions.observer.observe_closing(set_up, keeper)
@@ -516,11 +516,11 @@ def test_at_its_prompt_by_the_foreground_process(
     actions.observer.observe(set_up, keeper)
     shell = stored(set_up)["api"]
     assert shell.at_prompt
-    assert shell.program_pid == shell.pid == keeper.session("api").pid
+    assert shell.tpgid == shell.pid == keeper.session("api").pid
     tmux(keeper, "send-keys", "-t", "=api:", "sleep 60", "Enter")
     running = observed_running(set_up, keeper, "api", "sleep")
     assert not running.at_prompt
-    assert running.program_pid not in {None, running.pid}
+    assert running.tpgid not in {None, running.pid}
     tmux(keeper, "send-keys", "-t", "=api:", "C-c", "sh", "Enter")  # a shell in the shell
     nested = observed_running(set_up, keeper, "api", "sh")
     assert (nested.at_prompt, nested.pid) == (False, shell.pid)
@@ -571,7 +571,7 @@ def test_at_its_prompt_only_in_every_pane(set_up: Paths, keeper: TmuxKeeper, pro
     found = eventually(split)
     assert found is not None
     assert not found.at_prompt
-    assert (found.program, found.program_pid) == ("sh", found.pid)  # of the first pane
+    assert (found.program, found.tpgid) == ("sh", found.pid)  # of the first pane
     with pytest.raises(actions.ProgramRunningError, match=r"^'sleep' is running in api$"):
         actions.close(set_up, "api", only_at_prompt=True)
     assert keeper.session("api").panes == 2  # left running
@@ -625,7 +625,7 @@ def test_close_only_at_its_prompt_where_the_os_does_not_say(
         actions.ProgramRunningError, match=r"^cannot determine which program runs in api$"
     ):
         actions.close(set_up, "api", only_at_prompt=True)
-    assert stored(set_up)["api"].program_pid is None
+    assert stored(set_up)["api"].tpgid is None
 
 
 def test_close_only_at_its_prompt_refuses_a_command(set_up: Paths, proj: Path) -> None:
@@ -671,11 +671,11 @@ def test_close_only_at_its_prompt_closes_ended_and_lost_ones(
     ended_one(set_up, keeper, proj)
     actions.create(set_up, proj, name="api")
     observed = stored(set_up)
-    assert (observed["build"].program_pid, observed["build"].at_prompt) == (None, False)
+    assert (observed["build"].tpgid, observed["build"].at_prompt) == (None, False)
     actions.close(set_up, "build", only_at_prompt=True)
     lose_all(keeper, set_up)
     lost = stored(set_up)["api"]
-    assert (lost.pid, lost.program_pid, lost.at_prompt) == (None, None, False)
+    assert (lost.pid, lost.tpgid, lost.at_prompt) == (None, None, False)
     actions.close(set_up, "api", only_at_prompt=True)
     assert stored(set_up) == {}
 
@@ -870,7 +870,7 @@ def test_a_restored_one_says_the_machine_restarted(
             "UPDATE state_terminals SET boot_id = 'before' WHERE id = ?", (state.id.bytes,)
         )
     lose_all(keeper, set_up)
-    assert stored(set_up)["api"].lost_because == "reboot"
+    assert stored(set_up)["api"].gone_because == "reboot"
     actions.attach(set_up, "api", environment={"SHELL": "/bin/sh"})
     said = (
         "hephaistos restored this terminal as a new shell, because the machine restarted (noticed"
@@ -1242,7 +1242,7 @@ def test_a_session_killed_by_hand_with_programs_left_shows_them_at_once(
     tmux(keeper, "kill-session", "-t", "stub")
     actions.observer.observe(set_up, keeper)
     ended = stored(set_up)["stub"]
-    assert (ended.status, ended.lost_because, ended.still_running) == (
+    assert (ended.status, ended.gone_because, ended.still_running) == (
         TerminalStatus.ENDED,
         "closed",
         ("python3",),
@@ -1292,7 +1292,7 @@ def test_a_shell_that_exits_leaving_a_job_shows_it_at_once(
     eventually(lambda: not keeper.sessions())
     actions.observer.observe(set_up, keeper)
     ended = stored(set_up)["sh"]
-    assert (ended.status, ended.lost_because, ended.still_running) == (
+    assert (ended.status, ended.gone_because, ended.still_running) == (
         TerminalStatus.ENDED,
         "closed",
         ("python3",),
@@ -1439,7 +1439,7 @@ def test_what_a_lost_one_left_shows_and_is_killed_keeping_it_lost(
     assert found.pid is not None
     lose_all(keeper, set_up)
     lost = stored(set_up)["stub"]
-    assert (lost.status, lost.lost_because) == (TerminalStatus.LOST, "server")
+    assert (lost.status, lost.gone_because) == (TerminalStatus.LOST, "server")
     assert lost.still_running == ("python3",)
     assert alive(found.pid)
     assert actions.observer.observe_closing(set_up, keeper)  # looked at each second
@@ -1566,7 +1566,7 @@ def test_closing_a_lost_one_with_a_program_left_keeps_it_closing(
     assert closed.closing is not None
     closing = closed.closing
     assert (closing.status, closing.closed_at, closing.noticed_at) == ("closing", noticed, None)
-    assert (closing.lost_because, closing.still_running) == (None, ("python3",))
+    assert (closing.gone_because, closing.still_running) == (None, ("python3",))
     actions.close(set_up, "stub", keeper=keeper, force=True)
     assert stored(set_up) == {}
     assert found.pid is not None

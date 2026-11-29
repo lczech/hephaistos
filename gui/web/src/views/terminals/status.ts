@@ -52,28 +52,11 @@ export const STATUSES: Choice[] = [
   { value: "lost", label: "lost" },
 ];
 
-/** The names of the signals whose numbers Linux and macOS share, as Python's `signal` gives them,
- * which the Core names too (`ending_text` in src/hephaistos/core/state/terminals.py). */
-const SIGNALS: Record<number, string> = {
-  1: "SIGHUP",
-  2: "SIGINT",
-  3: "SIGQUIT",
-  4: "SIGILL",
-  5: "SIGTRAP",
-  6: "SIGABRT",
-  8: "SIGFPE",
-  9: "SIGKILL",
-  11: "SIGSEGV",
-  13: "SIGPIPE",
-  14: "SIGALRM",
-  15: "SIGTERM",
-};
-
-/** How a signal ended a program, as the Core says it: `killed by signal 15 (SIGTERM)`, the
- * number alone where the name is not known here, `killed by a signal` where none is given. */
-export function signalText(signal: number | null): string {
+/** How a signal ended a program, as the Core says it: `killed by signal 15 (SIGTERM)`, with the
+ * name the Machine of the Terminal gives it, the number alone where it gives none, `killed by a
+ * signal` where none is given. */
+export function signalText(signal: number | null, name: string | null): string {
   if (signal === null) return "killed by a signal";
-  const name = SIGNALS[signal];
   return `killed by signal ${signal}${name ? ` (${name})` : ""}`;
 }
 
@@ -99,7 +82,7 @@ export function killable(terminal: Terminal): boolean {
 export function leftText(terminal: Terminal): string {
   let since = "its tmux server exited";
   if (terminal.status === "closing") since = "closing";
-  else if (terminal.lost_because === "closed") since = "its session closed";
+  else if (terminal.gone_because === "closed") since = "its session closed";
   return `${stillRunningText(terminal.still_running)} after ${since}`;
 }
 
@@ -132,9 +115,9 @@ function ownText(terminal: Terminal, status: Exclude<Status, "closing">): string
     case "failed":
       return `exited with status ${terminal.exit_status}`;
     case "signalled":
-      return signalText(terminal.exit_signal);
+      return signalText(terminal.exit_signal, terminal.exit_signal_name);
     case "lost":
-      return terminal.lost_because === "reboot" ? "lost after a reboot" : "lost";
+      return terminal.gone_because === "reboot" ? "lost after a reboot" : "lost";
   }
 }
 

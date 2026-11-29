@@ -10,7 +10,7 @@ from hephaistos.core.db import raw
 from hephaistos.core.db.sessions import read_session, write_session
 from hephaistos.core.db.tables import Table
 from hephaistos.core.observers import terminals as observer
-from hephaistos.core.state.terminals import LostBecause, TerminalStatus
+from hephaistos.core.state.terminals import GoneBecause, TerminalStatus
 from hephaistos.core.terminals.keeper import KeeperError, Session
 from hephaistos.core.terminals.tmux import ID_OPTION, TmuxKeeper
 from hephaistos.core.utils import scopes
@@ -181,9 +181,9 @@ def test_an_open_one_in_a_scope_stays_open_until_systemd_answers(  # noqa: PLR09
     )
     found = stored(machine)["api"]
     if how == "closed by hand":
-        assert (found.status, found.lost_because) == (TerminalStatus.ENDED, LostBecause.CLOSED)
+        assert (found.status, found.gone_because) == (TerminalStatus.ENDED, GoneBecause.CLOSED)
     else:
-        assert (found.status, found.lost_because) == (TerminalStatus.LOST, LostBecause.SERVER)
+        assert (found.status, found.gone_because) == (TerminalStatus.LOST, GoneBecause.SERVER)
     assert found.still_running == ("sleep",)
 
 
@@ -329,8 +329,8 @@ def test_ended_ones_after_a_reboot(
     assert result.changes is not None
     assert (result.changes.lost, result.changes.closed) == (2, 0)
     build, api = stored(machine)["build"], stored(machine)["api"]
-    assert (build.status, build.exit_status, build.lost_because) == ("ended", 4, "reboot")
-    assert (api.status, api.lost_because) == ("lost", "reboot")
+    assert (build.status, build.exit_status, build.gone_because) == ("ended", 4, "reboot")
+    assert (api.status, api.gone_because) == ("lost", "reboot")
     assert build.boot_id == "boot-1"  # the boot it ran in
 
 

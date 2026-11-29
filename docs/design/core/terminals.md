@@ -128,7 +128,7 @@ The process group in the foreground of the terminal of each pane comes from the 
 procps on Linux and the ps of BSD and macOS both give `tpgid`; macOS is not checked yet.
 One `ps` takes about 25 ms on a laptop, which reading `/proc/<pid>/stat` for each pane would save, but only on Linux; one way serves every system, so that a check on macOS checks the same code.
 `pane_current_command`, the program tmux gives, names the process whose ID is that of the same group: on Linux, tmux finds the group by `tcgetpgrp` on the pty of the pane (`osdep-linux.c`).
-`program_pid` is that group for the first pane, as `program` is its program.
+`tpgid` is that group for the first pane, as `program` is its program; the name is that of `ps -o tpgid` and of `tcgetpgrp` in POSIX.
 A pane split off with a command of its own (`pane_start_command`), e.g. `split-window vim`, runs it as the process tmux started, which is then in the foreground, as a shell at its prompt is: so it counts as running that command; in the first pane, which hephaistos starts with a command, its shell too, the State tells a shell from a command.
 A dead pane has no group, as tmux before 3.8 keeps the ID of its process, which another may have by then, and the State keeps no ID for it; neither has a process gone meanwhile, nor any where ps is missing or fails, which is logged once for each way; procps exits with 1, saying nothing, where it finds none of the processes, which is no failure.
 
@@ -246,14 +246,14 @@ A pane is dead (`pane_dead`) once its program exited and its pty closed; a Termi
 A session closes, destroyed as tmux also says (`session-closed`), once its last pane closes or it is killed; its Terminal is then closed, its row gone, or closing, where processes of it are left after hephaistos closed it, or ended, where they are left after it closed by itself (below).
 Lost is no state of tmux: its server, and so the session, is gone, and the Terminal can only be restored or removed.
 
-An open one is **at its prompt** while its shell waits for a command: it is no command Terminal, and the process group in the foreground of its terminal is that of the process it started (`program_pid` is `pid`), as a shell with job control puts each command it runs in a group of its own, and itself back in the foreground after.
-A Terminal split by hand into several panes is at its prompt only while each pane alive is, as closing it ends them all: vim in a pane split off makes it running; `program` and `program_pid` stay those of the first pane, and `in_foreground` is stored for all of them.
+An open one is **at its prompt** while its shell waits for a command: it is no command Terminal, and the process group in the foreground of its terminal is that of the process it started (`tpgid` is `pid`), as a shell with job control puts each command it runs in a group of its own, and itself back in the foreground after.
+A Terminal split by hand into several panes is at its prompt only while each pane alive is, as closing it ends them all: vim in a pane split off makes it running; `program` and `tpgid` stay those of the first pane, and `in_foreground` is stored for all of them.
 No list of shells is needed: a shell started in it, e.g. `bash` typed in `bash`, `ssh` or `sudo -s`, counts as a program running, as closing it ends that shell; `exec bash` keeps the process, so it is at its prompt.
 A session started by hand with another program, e.g. `tmux new vim` on our socket, counts as a shell at its prompt, as the Keeper does not say what it started.
 Where the OS does not say, it is not at its prompt.
 Two cases count as at its prompt, though closing ends something, and are left so: a shell without job control (`set +m`) keeps what it runs in its own process group, so it counts as at its prompt while a command runs; and a job in the background, e.g. `sleep 30 &`, is never in the foreground, though closing ends it where the shell passes SIGHUP on to its jobs, as bash does (dash leaves it running).
 Looking at the children of the shell instead would count a long-lived helper of its prompt, e.g. gitstatusd of powerlevel10k, as a program running.
-Both IDs are stored while it is open, and none once it ended or is lost; an Agent observer may match the process of an Agent to its Terminal by `program_pid`, the group the Agent runs in.
+Both IDs are stored while it is open, and none once it ended or is lost; an Agent observer may match the process of an Agent to its Terminal by `tpgid`, the group the Agent runs in.
 An ended one keeps its exit status, or the signal that ended it, if tmux says which, and when it ended, or was first seen ended where tmux does not say.
 Lost ones keep their row and name, to be restored with both, or removed by closing them.
 So do ended ones whose session went with the server: they stay ended, with how, their last screen gone.

@@ -33,6 +33,8 @@ from hephaistos.core.observers import terminals as observer
 from hephaistos.core.terminals import actions as terminal_actions
 from hephaistos.core.terminals import tmux_stream
 from hephaistos.core.terminals.keeper import (
+    Ended,
+    Ending,
     Event,
     KeeperError,
     NameTakenError,
@@ -261,7 +263,7 @@ def test_a_terminal_whose_program_ignores_sighup_is_closing(
 
         def pid() -> int | None:
             observer.observe(paths)
-            return client.get(f"/api/terminals/{terminal['id']}").json()["program_pid"]
+            return client.get(f"/api/terminals/{terminal['id']}").json()["tpgid"]
 
         found = eventually(pid)
         assert found is not None
@@ -274,7 +276,7 @@ def test_a_terminal_whose_program_ignores_sighup_is_closing(
         assert woken == [True]
         with connect(client, terminal["id"]) as socket:  # no screen to show, until gone
             opened(socket, paths)
-            assert json.loads(received(socket)) == {"gone": "closing"}
+            assert json.loads(received(socket)) == {"gone": "closing", "gone_because": None}
         with pytest.MonkeyPatch.context() as unkillable:  # e.g. a process of root
             unkillable.setattr(TmuxKeeper, "kill_leftovers", kill_nothing)
             refused = client.post(f"/api/terminals/{terminal['id']}/kill")
@@ -289,7 +291,7 @@ def test_a_terminal_whose_program_ignores_sighup_is_closing(
         assert woken == [True, True]  # nothing left to look at
         with connect(client, terminal["id"]) as socket:
             opened(socket, paths)
-            assert json.loads(received(socket)) == {"gone": "closed"}
+            assert json.loads(received(socket)) == {"gone": "closed", "gone_because": None}
 
 
 def test_close_only_at_its_prompt(
@@ -297,7 +299,7 @@ def test_close_only_at_its_prompt(
 ) -> None:
     shell = created(client, tmp_path, name="api")
     path = f"/api/terminals/{shell['id']}"
-    assert (shell["at_prompt"], shell["program_pid"]) == (True, keeper.session("api").pid)
+    assert (shell["at_prompt"], shell["tpgid"]) == (True, keeper.session("api").pid)
     tmux(keeper, "send-keys", "-t", "=api:", "sleep 600", "Enter")
 
     def running() -> dict[str, Any] | None:
@@ -308,7 +310,7 @@ def test_close_only_at_its_prompt(
     found = eventually(running)
     assert found is not None
     assert found["at_prompt"] is False
-    assert found["program_pid"] not in {None, keeper.session("api").pid}
+    assert found["tpgid"] not in {None, keeper.session("api").pid}
     answer = client.post(f"{path}/close", json={"only_at_prompt": True})
     assert (answer.status_code, answer.json()) == (
         409,
@@ -506,7 +508,7 @@ def test_a_stream_shows_no_session_whose_id_is_spelled_otherwise(
     tmux(keeper, "set-option", "-t", "=web:", ID_OPTION, spelling(terminal["id"]))
     with connect(client, terminal["id"]) as socket:
         opened(socket, paths)
-        assert json.loads(until(socket, "gone")[-1]) == {"gone": "ended"}
+        assert json.loads(until(socket, "gone")[-1]) == {"gone": "ended", "gone_because": "closed"}
     assert keeper.session("web").terminal_id not in (None, uuid.UUID(terminal["id"]))
 
 
@@ -536,12 +538,20 @@ def test_a_stream_says_why_nothing_shows(
     client: TestClient, paths: Paths, keeper: TmuxKeeper, tmp_path: Path
 ) -> None:
     lost = created(client, tmp_path, name="lost")
+    ended = created(client, tmp_path, name="ended", command=["sh", "-c", "exit 3"])
+    eventually(lambda: keeper.session("ended").ending)
+    observer.observe(paths, keeper)  # ended, then its server gone: its last screen with it
     tmux(keeper, "kill-server")
     observer.observe(paths, keeper)
-    for terminal_id, why in ((str(uuid.uuid4()), "closed"), (lost["id"], "lost")):
+    gone = (
+        (str(uuid.uuid4()), {"gone": "closed", "gone_because": None}),
+        (lost["id"], {"gone": "lost", "gone_because": "server"}),
+        (ended["id"], {"gone": "ended", "gone_because": "server"}),  # its last screen gone too
+    )
+    for terminal_id, why in gone:
         with connect(client, terminal_id) as socket:
             opened(socket, paths)
-            assert json.loads(received(socket)) == {"gone": why}
+            assert json.loads(received(socket)) == why
             with pytest.raises(WebSocketDisconnect) as closed:
                 received(socket)
             assert closed.value.code == 1000
@@ -557,7 +567,7 @@ def test_a_stream_of_one_that_closed_by_itself_says_it_ended(
 
     def pid() -> int | None:
         found = client.get("/api/terminals").json()
-        return next(t["program_pid"] for t in found if t["id"] == terminal["id"])
+        return next(t["tpgid"] for t in found if t["id"] == terminal["id"])
 
     found = eventually(pid)
     assert found is not None
@@ -565,9 +575,9 @@ def test_a_stream_of_one_that_closed_by_itself_says_it_ended(
     tmux(keeper, "kill-session", "-t", f"={terminal['name']}")
     with connect(client, terminal["id"]) as socket:
         opened(socket, paths)
-        assert json.loads(received(socket)) == {"gone": "ended"}
+        assert json.loads(received(socket)) == {"gone": "ended", "gone_because": "closed"}
     listed = client.get("/api/terminals").json()
-    assert [(t["status"], t["lost_because"], t["still_running"]) for t in listed] == [
+    assert [(t["status"], t["gone_because"], t["still_running"]) for t in listed] == [
         ("ended", "closed", ["python3"])
     ]
     assert listed[0]["ending_known"] is False  # nothing says how it ended, as the Core knows
@@ -583,9 +593,10 @@ def test_a_stream_says_when_the_program_ends_and_when_the_terminal_closes(
         until(socket, "screen")
         socket.send_bytes(b"\r")
         ended = json.loads(until(socket, "ended")[-1])
-        assert ended["ended"]["status"] == 3
+        assert ended["ended"]["exit_status"] == 3
+        assert (ended["ended"]["exit_signal"], ended["ended"]["exit_signal_name"]) == (None, None)
         assert client.post(f"/api/terminals/{terminal['id']}/close").json() == {"became": "closed"}
-        assert json.loads(until(socket, "gone")[-1]) == {"gone": "closed"}
+        assert json.loads(until(socket, "gone")[-1]) == {"gone": "closed", "gone_because": None}
 
 
 def test_a_stream_closes_an_ended_terminal_on_ctrl_d_then_says_it_is_closed(
@@ -596,7 +607,7 @@ def test_a_stream_closes_an_ended_terminal_on_ctrl_d_then_says_it_is_closed(
         opened(socket, paths)
         until(socket, "ended")
         socket.send_bytes(b"\x04")
-        assert json.loads(until(socket, "gone")[-1]) == {"gone": "closed"}
+        assert json.loads(until(socket, "gone")[-1]) == {"gone": "closed", "gone_because": None}
     assert client.get(f"/api/terminals/{terminal['id']}").status_code == 404
 
 
@@ -608,7 +619,7 @@ def test_a_close_over_the_stream_closes_a_shell_at_its_prompt(
         opened(socket, paths)
         until(socket, "screen")
         socket.send_json({"close": {"only_at_prompt": True}})
-        assert json.loads(until(socket, "gone")[-1]) == {"gone": "closed"}
+        assert json.loads(until(socket, "gone")[-1]) == {"gone": "closed", "gone_because": None}
         with pytest.raises(WebSocketDisconnect) as closed:
             received(socket)
         assert closed.value.code == 1000
@@ -640,7 +651,7 @@ def test_a_close_over_the_stream_refused_shows_the_terminal_again(
             styled = ["show-options", "-p", "-t", "=api:", "window-style"]
             assert eventually(lambda: "#102030" in tmux(keeper, *styled) or None)
         socket.send_json({"close": {"only_at_prompt": False}})
-        assert json.loads(until(socket, "gone")[-1]) == {"gone": "closed"}
+        assert json.loads(until(socket, "gone")[-1]) == {"gone": "closed", "gone_because": None}
     assert client.get(f"/api/terminals/{terminal['id']}").status_code == 404
 
 
@@ -665,7 +676,7 @@ def test_a_close_over_the_stream_only_detaches_while_another_client_shows_it(
         refused = json.loads(until(second, "refused")[-1])
         assert refused == {"refused": {"message": "'sleep' is running in api", "running": True}}
         second.send_json({"close": {"only_at_prompt": False}})
-        assert json.loads(until(second, "gone")[-1]) == {"gone": "closed"}
+        assert json.loads(until(second, "gone")[-1]) == {"gone": "closed", "gone_because": None}
     assert client.get(f"/api/terminals/{terminal['id']}").status_code == 404
 
 
@@ -699,7 +710,7 @@ def test_a_stream_ends_once_its_shell_exits(
         opened(socket, paths)
         until(socket, "screen")
         socket.send_bytes(b"exit\r")
-        assert json.loads(until(socket, "gone")[-1]) == {"gone": "closed"}
+        assert json.loads(until(socket, "gone")[-1]) == {"gone": "closed", "gone_because": None}
 
 
 def test_a_stream_closes_once_the_token_is_renewed(
@@ -1260,6 +1271,45 @@ def test_bytes_acknowledged_while_they_are_sent_count(monkeypatch: pytest.Monkey
 
     asyncio.run(scenario())
     assert (fake.sent[-1][1], fake.flow.watermark) == (b"after", 0)
+
+
+ENDED_AT = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("ending", "sent"),
+    [
+        (
+            Ending(3, None, ENDED_AT),
+            {"exit_status": 3, "exit_signal": None, "exit_signal_name": None},
+        ),
+        (
+            Ending(None, 15, ENDED_AT),
+            {"exit_status": None, "exit_signal": 15, "exit_signal_name": "SIGTERM"},
+        ),
+        (
+            Ending(None, 99, None),
+            {"exit_status": None, "exit_signal": 99, "exit_signal_name": None},
+        ),
+    ],
+)
+def test_an_ended_program_is_sent_in_the_words_of_terminal_json(
+    ending: Ending, sent: dict[str, Any]
+) -> None:
+    """With the name this Machine gives the signal, if any, and when it ended, if known."""
+    stream = EventsStream(Ended(ending))
+    fake = FakeSocket()
+    sender = streams.Sender(cast("WebSocket", fake))
+
+    async def scenario() -> None:
+        flow = streams.FlowControl(stream)
+        await asyncio.wait_for(streams._send_events(sender, stream, flow), 1)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    asyncio.run(scenario())
+    ended_at = None if ending.ended_at is None else ending.ended_at.isoformat()
+    assert [json.loads(text) for _, text in fake.sent] == [
+        {"ended": {**sent, "ended_at": ended_at}}
+    ]
 
 
 def test_a_close_reason_is_cut_between_characters() -> None:

@@ -90,9 +90,9 @@ class AttachedElsewhereError(HephaistosError):
 class Ending:
     """How the program of a session ended; its pane stays, showing its last screen."""
 
-    status: int | None  # its exit status; None if a signal ended it
-    signal: int | None  # the signal that ended it; None if it exited, or the Keeper does not say
-    at: datetime | None  # when it ended; None if the Keeper does not say
+    exit_status: int | None  # None if a signal ended it
+    exit_signal: int | None  # None if it exited, or the Keeper does not say which
+    ended_at: datetime | None  # None if the Keeper does not say
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -126,7 +126,7 @@ class Session:
     # What runs in it, from the OS, only in a `Keeper.listing`. The process group in the
     # foreground of its terminal, e.g. that of vim, whose ID is that of its first process; that
     # of `pid` while a shell waits at its prompt. None once dead, or where the OS does not say.
-    program_pid: int | None = None
+    tpgid: int | None = None
     # Whether, in each pane alive, the process it started is in the foreground of its terminal,
     # as a shell waiting at its prompt is, and a command in the first pane as it runs; one split
     # off with a command runs it. False where the OS does not say for one. Else `running` names
@@ -258,7 +258,7 @@ class Keeper(Protocol):
     def sessions(self) -> list[Session]:
         """All sessions, of every Terminal; empty if none run, e.g. after a reboot.
 
-        Without what runs in them (`program_pid`, `in_foreground`, `running`), which takes asking
+        Without what runs in them (`tpgid`, `in_foreground`, `running`), which takes asking
         the OS.
         """
         ...

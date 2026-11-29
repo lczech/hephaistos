@@ -245,8 +245,8 @@ def _restore(
     anything, e.g. a deployment; and where its directory is gone, where it starts instead.
     """
     directory, moved = restored_in(lost)
-    because = lost.lost_because
-    why = "its tmux session ended" if because is None else state.LOST_TEXTS[because]
+    because = lost.gone_because
+    why = "its tmux session ended" if because is None else state.GONE_TEXTS[because]
     noticed = "" if lost.noticed_at is None else f"noticed {_time_text(lost.noticed_at)}; "
     hint = (
         f"hephaistos restored this terminal as a new shell, because {why}"
@@ -398,10 +398,10 @@ def restore(
     _observed(paths, keeper)
     with read_session(paths) as session:
         found = _looked_up(session, terminal)
-    if found.status is TerminalStatus.ENDED and found.lost_because is not None:
+    if found.status is TerminalStatus.ENDED and found.gone_because is not None:
         what = "shell" if found.command is None else "command"
         close = shlex.join(["hephaistos", "terminal", "close", found.name])
-        why = state.LOST_TEXTS[found.lost_because]
+        why = state.GONE_TEXTS[found.gone_because]
         raise HephaistosError(
             f"the {what} of terminal {escaped(found.name)} {state.ending_text(found)}, and its last"
             f" screen was lost because {why}; run `{close}` to remove it"

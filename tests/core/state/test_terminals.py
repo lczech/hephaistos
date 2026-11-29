@@ -25,8 +25,8 @@ BOOT = "boot-1"
 STARTED = datetime(2026, 11, 6, 9, 0, tzinfo=UTC)
 #: Marks a row lost, as if its server had died, by its ID.
 LOSE = (
-    "UPDATE state_terminals SET status = 'lost', noticed_at = 0, lost_because = 'server',"
-    " pid = NULL, program_pid = NULL WHERE id = ?"
+    "UPDATE state_terminals SET status = 'lost', noticed_at = 0, gone_because = 'server',"
+    " pid = NULL, tpgid = NULL WHERE id = ?"
 )
 
 
@@ -366,7 +366,7 @@ def test_commands_are_kept(machine: Paths) -> None:
         ("attached", -1),
         ("panes", 0),
         ("pid", 0),
-        ("program_pid", -1),
+        ("tpgid", -1),
         ("in_foreground", 2),
         ("id", b"short"),
     ],
@@ -432,7 +432,7 @@ def test_names_sort_numbers_as_numbers() -> None:
 # Ended ones: their program ended, their session stays until killed; and sessions gone.
 
 ENDED_AT = datetime(2026, 11, 6, 9, 30, tzinfo=UTC)
-END = Ending(status=1, signal=None, at=ENDED_AT)
+END = Ending(exit_status=1, exit_signal=None, ended_at=ENDED_AT)
 
 
 def ended(
@@ -444,12 +444,14 @@ def ended(
     at: datetime | None = ENDED_AT,
 ) -> Session:
     """A session whose program ended: by default, exited with status 1 at ENDED_AT."""
-    return session(name, terminal_id, ending=Ending(status=status, signal=signal, at=at))
+    return session(
+        name, terminal_id, ending=Ending(exit_status=status, exit_signal=signal, ended_at=at)
+    )
 
 
 def test_at_its_prompt_while_its_own_process_is_in_the_foreground(machine: Paths) -> None:
     api, job = new_id(), new_id()
-    shell = {"program_pid": 4242, "in_foreground": True}
+    shell = {"tpgid": 4242, "in_foreground": True}
     update(machine, session("api", api, **shell), session("job", job, **shell))
     with write_session(machine) as written:
         terminals.update(
@@ -461,21 +463,21 @@ def test_at_its_prompt_while_its_own_process_is_in_the_foreground(machine: Paths
             command={job: ("bash", "build.sh")},
         )
     found = stored(machine)
-    assert (found["api"].pid, found["api"].program_pid, found["api"].at_prompt) == (
+    assert (found["api"].pid, found["api"].tpgid, found["api"].at_prompt) == (
         4242,
         4242,
         True,
     )
     assert not found["job"].at_prompt  # a command, never at a prompt
-    update(machine, session("api", api, program="vim", program_pid=4250), session("job", job))
+    update(machine, session("api", api, program="vim", tpgid=4250), session("job", job))
     assert not stored(machine)["api"].at_prompt
-    update(machine, session("api", api, program_pid=None), ended("job", job))  # the OS says none
+    update(machine, session("api", api, tpgid=None), ended("job", job))  # the OS says none
     found = stored(machine)
     assert not found["api"].at_prompt
-    assert (found["job"].pid, found["job"].program_pid) == (None, None)
+    assert (found["job"].pid, found["job"].tpgid) == (None, None)
     update(machine, running=False)
     lost = stored(machine)["api"]
-    assert (lost.status, lost.pid, lost.program_pid, lost.at_prompt) == ("lost", None, None, False)
+    assert (lost.status, lost.pid, lost.tpgid, lost.at_prompt) == ("lost", None, None, False)
 
 
 def test_a_dead_pane_keeps_no_process(machine: Paths) -> None:
@@ -483,7 +485,7 @@ def test_a_dead_pane_keeps_no_process(machine: Paths) -> None:
     api = new_id()
     update(machine, session("api", api, alive=False, in_foreground=True))
     found = stored(machine)["api"]
-    assert (found.status, found.pid, found.program_pid, found.at_prompt) == (
+    assert (found.status, found.pid, found.tpgid, found.at_prompt) == (
         "open",
         None,
         None,
@@ -577,7 +579,7 @@ def test_an_ended_one_whose_session_went_stays_ended(
     assert (web_state.status, web_state.attached) == ("lost", 0)
     for state in (api_state, web_state):
         assert state.session_gone
-        assert state.lost_because == because
+        assert state.gone_because == because
         assert state.noticed_at is not None
         assert state.noticed_at.timestamp() > before.timestamp() - 1
     assert update(machine, running=running, boot=boot) == Changes(0, 0, 0, 0, 0)  # they stay
@@ -590,7 +592,7 @@ def test_one_whose_session_went_is_found_again(machine: Paths) -> None:
     update(machine, running=False)
     update(machine, session("api", api), boot="boot-2")
     state = stored(machine)["api"]
-    assert (state.status, state.noticed_at, state.lost_because, state.exit_status) == (
+    assert (state.status, state.noticed_at, state.gone_because, state.exit_status) == (
         "open",
         None,
         None,
@@ -603,6 +605,15 @@ def test_only_running_ones_count_as_open(machine: Paths) -> None:
     assert update(machine, *found).open == 1
 
 
+def test_a_signal_is_named_as_this_machine_names_it() -> None:
+    assert [terminals.signal_name(number) for number in (15, 9, None, 99)] == [
+        "SIGTERM",
+        "SIGKILL",
+        None,
+        None,
+    ]
+
+
 @pytest.mark.parametrize(
     "assignments",
     [
@@ -613,24 +624,24 @@ def test_only_running_ones_count_as_open(machine: Paths) -> None:
         "status = 'ended', ended_at = 1, exit_signal = 0",
         "status = 'lost'",  # when, missing
         "noticed_at = 1",  # why, missing
-        "lost_because = 'server'",
-        "noticed_at = 1, lost_because = 'server'",  # while open
-        "status = 'lost', noticed_at = 1, lost_because = 'moon'",
+        "gone_because = 'server'",
+        "noticed_at = 1, gone_because = 'server'",  # while open
+        "status = 'lost', noticed_at = 1, gone_because = 'moon'",
         "status = 'gone'",
         "status = 'ended', ended_at = 1, exit_status = 1",  # its processes kept
         "status = 'ended', ended_at = 1, exit_status = 1, pid = NULL, in_foreground = 1",
-        "pid = NULL, program_pid = NULL, status = 'closing'",  # when it closed, missing
-        "status = 'lost', noticed_at = 1, lost_because = 'server', closed_at = 1",  # gone
-        "status = 'lost', noticed_at = 1, lost_because = 'closed'",  # closed by itself: ended
+        "pid = NULL, tpgid = NULL, status = 'closing'",  # when it closed, missing
+        "status = 'lost', noticed_at = 1, gone_because = 'server', closed_at = 1",  # gone
+        "status = 'lost', noticed_at = 1, gone_because = 'closed'",  # closed by itself: ended
         "scoped = 2",
         "still_running = '[\"python3\"]'",  # while open
         (
-            "pid = NULL, program_pid = NULL, status = 'closing', closed_at = 1,"
+            "pid = NULL, tpgid = NULL, status = 'closing', closed_at = 1,"
             " still_running = '\"python3\"'"
         ),
         (
-            "pid = NULL, program_pid = NULL, status = 'closing', closed_at = 1, noticed_at = 1,"
-            " lost_because = 'server'"
+            "pid = NULL, tpgid = NULL, status = 'closing', closed_at = 1, noticed_at = 1,"
+            " gone_because = 'server'"
         ),
     ],
 )
@@ -643,14 +654,14 @@ def test_the_schema_refuses_endings_that_cannot_be(machine: Paths, assignments: 
 #: How a session may end, as a Keeper says it: an exit status, or a signal, maybe which; when.
 ENDINGS = st.builds(
     Ending,
-    status=st.none(),
-    signal=st.sampled_from([None, 9, 15]),
-    at=st.sampled_from([None, ENDED_AT]),
+    exit_status=st.none(),
+    exit_signal=st.sampled_from([None, 9, 15]),
+    ended_at=st.sampled_from([None, ENDED_AT]),
 ) | st.builds(
     Ending,
-    status=st.sampled_from([0, 1, 127]),
-    signal=st.none(),
-    at=st.sampled_from([None, ENDED_AT]),
+    exit_status=st.sampled_from([0, 1, 127]),
+    exit_signal=st.none(),
+    ended_at=st.sampled_from([None, ENDED_AT]),
 )
 #: What one observation finds of a Terminal: nothing, a session running, or one ended.
 FINDINGS = st.one_of(st.just("absent"), st.just("running"), ENDINGS)
@@ -695,13 +706,16 @@ def test_observations_follow_what_the_keeper_shows(
                 assert new is not None
                 ending = item.ending
                 assert new.status == ("open" if ending is None else "ended")
-                assert (new.noticed_at, new.lost_because, new.boot_id) == (None, None, boot)
+                assert (new.noticed_at, new.gone_because, new.boot_id) == (None, None, boot)
                 if ending is None:
                     assert (new.exit_status, new.exit_signal, new.ended_at) == (None, None, None)
                     continue
-                assert (new.exit_status, new.exit_signal) == (ending.status, ending.signal)
-                if ending.at is not None:
-                    assert new.ended_at == ending.at
+                assert (new.exit_status, new.exit_signal) == (
+                    ending.exit_status,
+                    ending.exit_signal,
+                )
+                if ending.ended_at is not None:
+                    assert new.ended_at == ending.ended_at
                 elif old is not None and old.status is TerminalStatus.ENDED:
                     assert new.ended_at == old.ended_at
                 else:
@@ -716,7 +730,7 @@ def test_observations_follow_what_the_keeper_shows(
                 assert new is not None
                 expected = "lost" if old.status is TerminalStatus.OPEN else "ended"
                 because = "server" if old.boot_id == boot else "reboot"
-                assert (new.status, new.lost_because, new.attached) == (expected, because, 0)
+                assert (new.status, new.gone_because, new.attached) == (expected, because, 0)
                 assert (new.exit_status, new.exit_signal, new.ended_at) == (
                     old.exit_status,
                     old.exit_signal,
@@ -806,7 +820,7 @@ def update_closing(
 
 def test_one_closed_with_programs_left_is_closing(machine: Paths) -> None:
     api = new_id()
-    update(machine, session("api", api, program_pid=4242, in_foreground=True))
+    update(machine, session("api", api, tpgid=4242, in_foreground=True))
     asked = datetime.now(UTC) - timedelta(seconds=1)
     close_asked(machine, api, asked)
     assert update_closing(machine, leftovers={api: ["python3"]}).closed == 0
@@ -814,7 +828,7 @@ def test_one_closed_with_programs_left_is_closing(machine: Paths) -> None:
     assert (closing.status, closing.still_running) == (TerminalStatus.CLOSING, ())  # not yet
     assert closing.closed_at is not None
     assert abs(closing.closed_at - asked) < timedelta(milliseconds=1)  # as asked, to the ms
-    assert (closing.pid, closing.program_pid, closing.in_foreground, closing.attached) == (
+    assert (closing.pid, closing.tpgid, closing.in_foreground, closing.attached) == (
         None,
         None,
         False,
@@ -844,7 +858,7 @@ def test_one_that_closed_by_itself_with_programs_left_is_ended(machine: Paths) -
         open=0, added=0, ended=0, closed=0, lost=1
     )
     ended = stored(machine)["api"]
-    assert (ended.status, ended.lost_because, ended.still_running) == ("ended", "closed", ("make",))
+    assert (ended.status, ended.gone_because, ended.still_running) == ("ended", "closed", ("make",))
     assert (ended.exit_status, ended.exit_signal, ended.closed_at) == (None, None, None)
     assert ended.noticed_at is not None
     assert ended.ended_at == ended.noticed_at  # as first seen so
@@ -864,7 +878,7 @@ def test_an_ended_one_that_closed_by_itself_keeps_how_it_ended(machine: Paths) -
     update_closing(machine, leftovers={api: ["sleep"]})
     ended = stored(machine)["api"]
     assert (ended.status, ended.exit_status, ended.ended_at) == ("ended", 2, ENDED_AT)
-    assert (ended.lost_because, ended.still_running) == ("closed", ("sleep",))
+    assert (ended.gone_because, ended.still_running) == ("closed", ("sleep",))
     assert terminals.ending_text(ended) == "exited with status 2"
     assert update_closing(machine, leftovers={api: []}).closed == 1  # as the Watcher finds it
     assert stored(machine) == {}
@@ -897,7 +911,7 @@ def test_a_close_not_done_is_forgotten(machine: Paths) -> None:
     assert stored(machine)["api"].closed_at is None
     update_closing(machine, leftovers={api: ["python3"]})
     ended = stored(machine)["api"]
-    assert (ended.status, ended.lost_because) == ("ended", "closed")
+    assert (ended.status, ended.gone_because) == ("ended", "closed")
 
 
 def test_a_close_that_ended_nothing_in_time_is_forgotten(machine: Paths) -> None:
@@ -925,7 +939,7 @@ def test_closing_one_that_closed_by_itself_makes_it_closing(machine: Paths) -> N
     with write_session(machine) as written:
         terminals.close_gone(written, ended)
     closing = stored(machine)["api"]
-    assert (closing.status, closing.closed_at, closing.lost_because) == (
+    assert (closing.status, closing.closed_at, closing.gone_because) == (
         "closing",
         ended.noticed_at,
         None,
@@ -1115,7 +1129,7 @@ def test_closing_one_gone_makes_it_closing_since_it_was_found_gone(machine: Path
         terminals.close_gone(written, lost)
     closing = stored(machine)["api"]
     assert (closing.status, closing.closed_at) == ("closing", lost.noticed_at)
-    assert (closing.noticed_at, closing.lost_because, closing.still_running) == (None, None, ())
+    assert (closing.noticed_at, closing.gone_because, closing.still_running) == (None, None, ())
     update_closing(machine, leftovers={api: ["python3"]}, kill_after=timedelta(0))
     assert stored(machine)["api"].still_running == ("python3",)
 

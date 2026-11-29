@@ -567,7 +567,7 @@ def test_only_a_listing_asks_the_os_what_runs(
     assert asked == []
     [listed] = keeper.listing().sessions
     assert [len(pids) for pids in asked] == [2]
-    assert (listed.panes, listed.program_pid, listed.in_foreground) == (2, listed.pid, True)
+    assert (listed.panes, listed.tpgid, listed.in_foreground) == (2, listed.pid, True)
 
 
 @pytest.mark.parametrize("meanwhile", ["closed", "nothing"])
@@ -755,12 +755,12 @@ def test_a_command_that_exits_stays_with_its_screen(
     before = time.time()
     new(keeper, "build", tmp_path, "sh", "-c", f"echo built; sleep 0.2; exit {status}")
     found = ending(keeper, "build")
-    assert (found.status, found.signal) == (status, None)
+    assert (found.exit_status, found.exit_signal) == (status, None)
     if says_signals(keeper):
-        assert found.at is not None
-        assert before - 1 <= found.at.timestamp() <= time.time() + 1
+        assert found.ended_at is not None
+        assert before - 1 <= found.ended_at.timestamp() <= time.time() + 1
     else:
-        assert found.at is None
+        assert found.ended_at is None
     assert "built" in everything(keeper, "build")
     time.sleep(0.3)
     assert keeper.session("build").ending == found  # it stays
@@ -803,7 +803,7 @@ def test_a_shell_killed_has_the_shell_as_its_program(keeper: TmuxKeeper, tmp_pat
     created = new(keeper, "api", tmp_path, SHELL="/bin/sh")
     assert created.pid is not None
     signal_own(created.pid, signal.SIGKILL)
-    assert ending(keeper, "api").signal in (signal.SIGKILL, None)  # tmux before 3.3 says none
+    assert ending(keeper, "api").exit_signal in (signal.SIGKILL, None)  # tmux before 3.3 says none
     assert keeper.session("api").program == "sh"
 
 
@@ -820,7 +820,7 @@ def test_a_command_that_ends_at_once_stays(keeper: TmuxKeeper, tmp_path: Path) -
     """Also when it ends before tmux is done creating it: e.g. a typo, whose message shows."""
     created = new(keeper, "typo", tmp_path, "no-such-program-hephaistos")
     assert created.name == "typo"
-    assert ending(keeper, "typo").status == 127
+    assert ending(keeper, "typo").exit_status == 127
     assert "no-such-program-hephaistos" in everything(keeper, "typo")
 
 
@@ -853,8 +853,8 @@ def test_one_a_signal_ended_stays(keeper: TmuxKeeper, tmp_path: Path, command: b
     assert session.pid is not None
     signal_own(session.pid, signal.SIGKILL)
     found = ending(keeper, "victim")
-    assert found.status is None
-    assert found.signal == (signal.SIGKILL if says_signals(keeper) else None)
+    assert found.exit_status is None
+    assert found.exit_signal == (signal.SIGKILL if says_signals(keeper) else None)
     time.sleep(0.3)
     assert keeper.session("victim").ending == found
 
@@ -863,7 +863,7 @@ def test_a_session_made_by_hand_counts_as_a_shell(keeper: TmuxKeeper, tmp_path: 
     new(keeper, "ours", tmp_path, "sh", "-c", "exit 1")  # our server runs, with our config
     tmux(keeper, "new-session", "-d", "-s", "mine", "sh -c 'sleep 0.2; exit 1'")
     assert closed(keeper, "mine")
-    assert ending(keeper, "ours").status == 1
+    assert ending(keeper, "ours").exit_status == 1
 
 
 def test_a_pane_split_by_hand_closes_alone(keeper: TmuxKeeper, tmp_path: Path) -> None:
@@ -879,7 +879,7 @@ def test_a_command_split_by_hand_keeps_the_first_pane(keeper: TmuxKeeper, tmp_pa
     """The first pane counts: one of a command that ended stays so beside a pane added by hand."""
     new(keeper, "build", tmp_path, "sh", "-c", "sleep 0.5; exit 2")
     tmux(keeper, "split-window", "-t", "=build:", "sleep 600")
-    assert ending(keeper, "build").status == 2
+    assert ending(keeper, "build").exit_status == 2
     assert keeper.session("build").panes == 2
 
 
@@ -907,7 +907,7 @@ def test_kill_with_force_of_an_ended_one_ends_what_it_left(
     script = f"setsid sleep 1002 & echo $! > {tmp_path}/pid; exit 4"
     new(keeper, "left", tmp_path, "sh", "-c", script)
     reaped.append(int(written(tmp_path / "pid")))
-    assert ending(keeper, "left").status == 4
+    assert ending(keeper, "left").exit_status == 4
     keeper.kill(keeper.session("left"), force=True)
     assert keeper.sessions() == []
 
@@ -1009,8 +1009,8 @@ def test_the_date_on_the_line_is_that_of_the_end(keeper: TmuxKeeper, tmp_path: P
         pytest.skip("tmux before 3.3 shows its own line")
     new(keeper, "build", tmp_path, "sh", "-c", "exit 3")
     found = ending(keeper, "build")
-    assert found.at is not None
-    expected = found.at.astimezone().strftime("%Y-%m-%d %H:%M")
+    assert found.ended_at is not None
+    expected = found.ended_at.astimezone().strftime("%Y-%m-%d %H:%M")
     assert f" at {expected};" in last_line(keeper, "build")
 
 
@@ -1029,7 +1029,7 @@ def test_a_server_started_by_hand_keeps_ended_commands_once_ours_is_loaded(
     assert option(keeper, "remain-on-exit") == "on"
     assert "kill-pane" in " ".join(ctrl_d())  # Ctrl+D closes them
     new(keeper, "build", tmp_path, "sh", "-c", "exit 6")
-    assert ending(keeper, "build").status == 6
+    assert ending(keeper, "build").exit_status == 6
 
 
 def test_ended_and_running_ones_list_together(keeper: TmuxKeeper, tmp_path: Path) -> None:
@@ -1038,7 +1038,9 @@ def test_ended_and_running_ones_list_together(keeper: TmuxKeeper, tmp_path: Path
     eventually(lambda: sum(s.ending is not None for s in keeper.sessions()) == 5)
     listing = keeper.listing()
     assert listing.unreadable == {}
-    statuses = {s.name: None if s.ending is None else s.ending.status for s in listing.sessions}
+    statuses = {
+        s.name: None if s.ending is None else s.ending.exit_status for s in listing.sessions
+    }
     assert statuses == {f"t{n}": n if n % 2 else None for n in range(10)}
 
 

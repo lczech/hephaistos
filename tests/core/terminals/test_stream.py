@@ -822,7 +822,7 @@ def test_a_command_that_ends_says_how(keeper: TmuxKeeper, tmp_path: Path) -> Non
 
     ended = run(scenario())[-1]
     assert isinstance(ended, Ended)
-    assert ended.ending.status == 3
+    assert ended.ending.exit_status == 3
 
 
 def test_a_program_a_signal_ended_says_so(keeper: TmuxKeeper, tmp_path: Path) -> None:
@@ -836,8 +836,8 @@ def test_a_program_a_signal_ended_says_so(keeper: TmuxKeeper, tmp_path: Path) ->
 
     ended = run(scenario())[-1]
     assert isinstance(ended, Ended)
-    assert ended.ending.status is None
-    assert ended.ending.signal in (signal.SIGTERM, None)  # tmux 3.2a does not name it
+    assert ended.ending.exit_status is None
+    assert ended.ending.exit_signal in (signal.SIGTERM, None)  # tmux 3.2a does not name it
 
 
 def test_an_ended_terminal_says_so_after_its_screen(keeper: TmuxKeeper, tmp_path: Path) -> None:
@@ -852,7 +852,7 @@ def test_an_ended_terminal_says_so_after_its_screen(keeper: TmuxKeeper, tmp_path
     assert isinstance(screen, Screen)
     assert b"bye" in screen.data
     assert isinstance(ended, Ended)
-    assert ended.ending.status == 4
+    assert ended.ending.exit_status == 4
 
 
 def test_ctrl_d_closes_an_ended_terminal_as_attached_from_the_cli(
@@ -967,8 +967,8 @@ def test_another_pane_ending_leaves_the_stream_on(keeper: TmuxKeeper, tmp_path: 
     assert not any(isinstance(event, Ended) for event in others)
     ended = own[-1]
     assert isinstance(ended, Ended)
-    assert ended.ending.status is None
-    assert ended.ending.signal in (signal.SIGTERM, None)  # tmux 3.2a does not name it
+    assert ended.ending.exit_status is None
+    assert ended.ending.exit_signal in (signal.SIGTERM, None)  # tmux 3.2a does not name it
 
 
 def test_the_events_end_once_the_pane_shown_is_killed(keeper: TmuxKeeper, tmp_path: Path) -> None:

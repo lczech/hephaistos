@@ -23,7 +23,7 @@ const TERMINAL = {
   current_directory: "/home/me",
   command: null,
   program: "bash",
-  program_pid: 4242,
+  tpgid: 4242,
   at_prompt: true,
   still_running: [] as string[],
   started_at: secondsAgo(60),
@@ -110,7 +110,7 @@ describe("the right-click menu of a Terminal View", () => {
 describe("the note of a Terminal View", () => {
   it("stays one line, as high with Kill processes as without, cut short where too long", async () => {
     // python3 and others ignore SIGHUP: its session went, the Terminal stays, closing.
-    let listed = { ...TERMINAL, status: "closing", program_pid: null, at_prompt: false };
+    let listed = { ...TERMINAL, status: "closing", tpgid: null, at_prompt: false };
     serveListing(() => listed);
     const client = new QueryClient(QUERY_DEFAULTS);
     await renderTerminalRight(client);
@@ -121,7 +121,7 @@ describe("the note of a Terminal View", () => {
         for (const socket of FakeStreamSocket.opened.filter((each) => !answered.has(each))) {
           answered.add(socket);
           socket.open();
-          socket.json({ gone: "closing" });
+          socket.json({ gone: "closing", gone_because: null });
           socket.drop(1000);
         }
       });

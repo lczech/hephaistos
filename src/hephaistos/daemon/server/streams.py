@@ -36,7 +36,7 @@ from pydantic import Discriminator, Field, Tag, TypeAdapter, ValidationError
 from hephaistos.core.db.sessions import read_session
 from hephaistos.core.observers import terminals as observer
 from hephaistos.core.state import terminals
-from hephaistos.core.state.terminals import LostBecause, NoSuchTerminalError, TerminalStatus
+from hephaistos.core.state.terminals import GoneBecause, NoSuchTerminalError, TerminalStatus
 from hephaistos.core.terminals import actions
 from hephaistos.core.terminals.keeper import (
     AttachedElsewhereError,
@@ -191,11 +191,16 @@ class StreamDroppedJson(TypedDict):
 
 
 class EndingJson(TypedDict):
-    """How the program of a Terminal ended: its status, or the signal, if tmux says, and when."""
+    """How the program of a Terminal ended, in the words of `TerminalJson`.
 
-    status: int | None
-    signal: int | None
-    at: str | None
+    Its exit status, or the signal, if tmux says, with its name on this Machine, if it has one;
+    and when.
+    """
+
+    exit_status: int | None
+    exit_signal: int | None
+    exit_signal_name: str | None
+    ended_at: str | None
 
 
 class StreamEndedJson(TypedDict):
@@ -206,16 +211,21 @@ class StreamEndedJson(TypedDict):
 
 #: Why a Terminal shows nothing, as the Core knows it: closed, by hephaistos or by itself, with
 #: nothing of it left, or never there; closing, closed by hephaistos while processes of it are
-#: left, which the Terminals name, until none is; ended, its session closed by itself while
-#: processes of it are left, its row kept until none is; lost, until restored; ended earlier,
-#: its last screen gone with its server.
-Gone = Literal["closed", "closing", "ended", "lost", "screen"]
+#: left, which the Terminals name, until none is; ended, with its session gone; lost, until
+#: restored.
+Gone = Literal["closed", "closing", "ended", "lost"]
 
 
 class StreamGoneJson(TypedDict):
-    """The Terminal shows nothing, and why; the connection closes."""
+    """The Terminal shows nothing, and why; the connection closes.
+
+    With `gone_because` of `TerminalJson` once its session is gone: an ended one whose session
+    closed by itself while processes of it are left (`closed`), or whose last screen went with
+    its server (`server`, `reboot`).
+    """
 
     gone: Gone
+    gone_because: str | None
 
 
 class StreamDetachedJson(TypedDict):
@@ -439,7 +449,7 @@ class Streams:
             shown, left, asked = await self._pump(websocket, sender, stream, token, given)
             if asked is not None:
                 answer = await asyncio.to_thread(self._close, keeper, terminal_id, asked)
-                if isinstance(answer, str):
+                if "gone" in answer:
                     found = answer
                     break
                 with contextlib.suppress(WebSocketDisconnect, RuntimeError):
@@ -460,12 +470,12 @@ class Streams:
                     await websocket.close(AGAIN, "the stream ended; connect again")
                 return
         with contextlib.suppress(WebSocketDisconnect, RuntimeError):  # the client left first
-            await sender.text(StreamGoneJson(gone=found))
+            await sender.text(found)
             await websocket.close()
 
     def _close(
         self, keeper: TmuxKeeper, terminal_id: uuid.UUID, asked: CloseJson
-    ) -> StreamDetachedJson | StreamRefusedJson | Gone:
+    ) -> StreamDetachedJson | StreamRefusedJson | StreamGoneJson:
         """Closes a Terminal as its client asked, once that detached: what became of it.
 
         Why it shows nothing now, as for a stream of it (`closed`, or `closing` while processes
@@ -482,13 +492,13 @@ class Streams:
         except AttachedElsewhereError:
             return StreamDetachedJson(detached=True)
         except NoSuchTerminalError:
-            return "closed"  # closed meanwhile: as asked
+            return _gone("closed")  # closed meanwhile: as asked
         except ProgramRunningError as error:
             return StreamRefusedJson(refused=RefusalJson(message=str(error), running=True))
         except HephaistosError as error:  # e.g. the systemd user manager not answering
             log.info("terminal stream of %s: close refused: %s", terminal_id, error)
             return StreamRefusedJson(refused=RefusalJson(message=str(error), running=False))
-        return "closed" if closed.closing is None else "closing"
+        return _gone("closed" if closed.closing is None else "closing")
 
     async def _pump(
         self, websocket: WebSocket, sender: Sender, stream: TmuxStream, token: str, given: Given
@@ -569,7 +579,7 @@ def close_reason(text: str) -> str:
     return cut.decode(errors="ignore")  # only the end may be a part of one
 
 
-def _find(paths: Paths, keeper: TmuxKeeper, terminal_id: uuid.UUID) -> Session | Gone:
+def _find(paths: Paths, keeper: TmuxKeeper, terminal_id: uuid.UUID) -> Session | StreamGoneJson:
     """The session of a Terminal, or why it has none to show.
 
     Usually one listing of tmux, of this Terminal alone, each command within the tmux deadline:
@@ -583,23 +593,26 @@ def _find(paths: Paths, keeper: TmuxKeeper, terminal_id: uuid.UUID) -> Session |
     if (why := _why(paths, terminal_id)) is not None:
         return why
     listed = [item for item in keeper.sessions() if item.terminal_id == terminal_id]
-    return listed[0] if listed else "closed"  # closed since it was observed
+    return listed[0] if listed else _gone("closed")  # closed since it was observed
 
 
-def _why(paths: Paths, terminal_id: uuid.UUID) -> Gone | None:
+def _gone(gone: Gone, because: GoneBecause | None = None) -> StreamGoneJson:
+    """The message that a Terminal shows nothing, and why."""
+    return StreamGoneJson(gone=gone, gone_because=None if because is None else because.value)
+
+
+def _why(paths: Paths, terminal_id: uuid.UUID) -> StreamGoneJson | None:
     """Why a Terminal has no session to show, as its row stored says; None if it has one."""
     with read_session(paths) as session:
         found = terminals.by_id(session, terminal_id)
     if found is None:
-        return "closed"
+        return _gone("closed")
     if found.status is TerminalStatus.CLOSING:
-        return "closing"
+        return _gone("closing", found.gone_because)
     if found.status is TerminalStatus.LOST:
-        return "lost"
-    if found.lost_because is LostBecause.CLOSED:
-        return "ended"
+        return _gone("lost", found.gone_because)
     if found.session_gone:
-        return "screen"
+        return _gone("ended", found.gone_because)
     return None
 
 
@@ -670,8 +683,12 @@ async def _send_events(sender: Sender, stream: Stream, flow: FlowControl) -> Non
                 await sender.text(StreamDroppedJson(dropped=True))
                 flow.discarded()
             case Ended(ending=ending):
-                at = iso_text(ending.at)
-                ended = EndingJson(status=ending.status, signal=ending.signal, at=at)
+                ended = EndingJson(
+                    exit_status=ending.exit_status,
+                    exit_signal=ending.exit_signal,
+                    exit_signal_name=terminals.signal_name(ending.exit_signal),
+                    ended_at=iso_text(ending.ended_at),
+                )
                 await sender.text(StreamEndedJson(ended=ended))
 
 

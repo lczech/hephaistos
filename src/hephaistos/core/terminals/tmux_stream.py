@@ -179,9 +179,9 @@ def ending(dead: str, kept: str, status: str, signal: str, at: str) -> Ending | 
     if dead != "1" or kept != "1":
         return None
     return Ending(
-        status=int(status) if status else None,
-        signal=int(signal) if signal and not status else None,
-        at=tmux_time(at) if at else None,
+        exit_status=int(status) if status else None,
+        exit_signal=int(signal) if signal and not status else None,
+        ended_at=tmux_time(at) if at else None,
     )
 
 

@@ -12,9 +12,10 @@ export type ScreenSize = Schemas["ScreenJson"];
 export type Ending = Schemas["EndingJson"];
 export type Colours = Schemas["ColoursJson"];
 /** Why a Terminal shows nothing, as the Core says: closed, nothing of it left; closing, closed
- * while programs of it are left; ended, its session closed by itself while programs of it are
- * left; lost (to restore first); or ended, its last screen gone. */
-export type Gone = Schemas["StreamGoneJson"]["gone"];
+ * while programs of it are left; ended, with its session gone; or lost (to restore first). Once
+ * its session is gone, `gone_because` says why: for one ended, its session closed by itself while
+ * programs of it are left (`closed`), or its last screen went with its server. */
+export type Gone = Schemas["StreamGoneJson"];
 export type StreamState = "connecting" | "live" | "reconnecting" | "refused" | "stopped";
 /** Why a close was refused, as the Core says it, e.g. "'vim' is running in api", and whether as a
  * program runs. */
@@ -22,7 +23,7 @@ export type Refusal = Schemas["RefusalJson"];
 /** What became of a close asked over the stream: its Terminal closed, as its stream says why it
  * shows nothing then; only detached, as another client shows it; refused, the Terminal shown
  * again; or unanswered, as the connection went first. */
-export type CloseAnswer = { gone: Gone } | { detached: true } | { refused: Refusal } | "unanswered";
+export type CloseAnswer = Gone | { detached: true } | { refused: Refusal } | "unanswered";
 
 /**
  * What a stream shows, in the order it comes: a write resolves once its terminal emulator has
@@ -228,9 +229,9 @@ export class TerminalStream {
     else if ("ended" in message) this.shownThen(() => this.shown.ended(message.ended as Ending));
     else if ("gone" in message) {
       this.finished = true;
-      const why = message.gone as Gone;
+      const why = message as Gone;
       const asked = this.closing !== null;
-      this.answered({ gone: why }); // at once: the connection closes next
+      this.answered(why); // at once: the connection closes next
       this.shownThen(() => this.shown.gone(why, asked));
     } else if ("detached" in message) {
       this.finished = true; // the Terminal stays for another client

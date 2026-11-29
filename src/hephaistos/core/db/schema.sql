@@ -132,7 +132,7 @@ CREATE TABLE state_terminals (
     current_directory TEXT,  -- of its foreground process; NULL if unknown
     program           TEXT NOT NULL,  -- in its foreground, e.g. bash; last known while lost
     pid               INTEGER CHECK (pid > 0),  -- of the process it started; NULL unless open
-    program_pid       INTEGER CHECK (program_pid > 0),  -- its foreground process group; likewise
+    tpgid             INTEGER CHECK (tpgid > 0),  -- its foreground process group; likewise
     -- 1 while in each pane the process started there is in the foreground, as `pid` of the first
     in_foreground     INTEGER NOT NULL DEFAULT 0 CHECK (in_foreground IN (0, 1)),
     -- 1 once its process ran in a scope of its own, `<socket>-terminal-<id>.scope`, with systemd
@@ -144,7 +144,7 @@ CREATE TABLE state_terminals (
     ended_at          INTEGER,  -- milliseconds since 1970: when it ended, or was first seen so
     noticed_at        INTEGER,  -- likewise: when its session was found gone; NULL while it has one
     -- 'closed' where it closed by itself, e.g. its shell exited, with processes left: then ended
-    lost_because      TEXT CHECK (lost_because IN ('reboot', 'server', 'closed')),
+    gone_because      TEXT CHECK (gone_because IN ('reboot', 'server', 'closed')),
     -- Milliseconds since 1970: when hephaistos was asked to close it, from before its session
     -- ends, while it has one; while closing, since when
     closed_at         INTEGER,
@@ -158,13 +158,13 @@ CREATE TABLE state_terminals (
     CHECK ((status = 'ended') = (ended_at IS NOT NULL)),
     CHECK (status = 'ended' OR (exit_status IS NULL AND exit_signal IS NULL)),
     CHECK (exit_status IS NULL OR exit_signal IS NULL),
-    CHECK ((noticed_at IS NULL) = (lost_because IS NULL)),
+    CHECK ((noticed_at IS NULL) = (gone_because IS NULL)),
     CHECK (status <> 'lost' OR noticed_at IS NOT NULL),
     CHECK (status <> 'open' OR noticed_at IS NULL),
-    CHECK (status = 'open' OR (pid IS NULL AND program_pid IS NULL AND in_foreground = 0)),
+    CHECK (status = 'open' OR (pid IS NULL AND tpgid IS NULL AND in_foreground = 0)),
     CHECK (status <> 'closing' OR closed_at IS NOT NULL),
     CHECK (noticed_at IS NULL OR closed_at IS NULL),
-    CHECK (lost_because IS NOT 'closed' OR status = 'ended'),
+    CHECK (gone_because IS NOT 'closed' OR status = 'ended'),
     CHECK (status <> 'closing' OR noticed_at IS NULL),
     CHECK (status = 'closing' OR noticed_at IS NOT NULL OR still_running = '[]')
 ) STRICT;

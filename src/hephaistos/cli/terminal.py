@@ -90,13 +90,13 @@ def _status_text(state: TerminalState) -> str:
     left = terminals.still_running_text(state.still_running) if state.still_running else ""
     if state.status is terminals.TerminalStatus.CLOSING and left:
         return f"closing ({left})"
-    if state.status is terminals.TerminalStatus.LOST and state.lost_because is not None:
-        why = terminals.LOST_TEXTS[state.lost_because].removeprefix("the ")
+    if state.status is terminals.TerminalStatus.LOST and state.gone_because is not None:
+        why = terminals.GONE_TEXTS[state.gone_because].removeprefix("the ")
         return f"lost ({why}{f'; {left}' if left else ''})"
     if state.status is not terminals.TerminalStatus.ENDED:
         return state.status.value
     gone = ""
-    if state.lost_because is terminals.LostBecause.CLOSED:
+    if state.gone_because is terminals.GoneBecause.CLOSED:
         gone = "session closed"
     elif state.session_gone:
         gone = "screen gone"

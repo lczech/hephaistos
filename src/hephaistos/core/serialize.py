@@ -50,7 +50,7 @@ class ApiVersion(NamedTuple):
     minor: int
 
 
-API_VERSION = ApiVersion(0, 39)
+API_VERSION = ApiVersion(0, 40)
 
 
 class Ref(TypedDict):
@@ -197,7 +197,7 @@ class TerminalJson(TypedDict):
     program: str
     # The process group in the foreground of its terminal, e.g. that of vim, while open; None
     # where the OS does not say. At its prompt, that of its shell.
-    program_pid: int | None
+    tpgid: int | None
     at_prompt: bool  # open, a shell waiting for a command; never for a command Terminal
     command: list[str] | None  # None for a shell
     attached: int
@@ -208,6 +208,7 @@ class TerminalJson(TypedDict):
     # or when first seen ended.
     exit_status: int | None
     exit_signal: int | None
+    exit_signal_name: str | None  # e.g. SIGTERM, as this Machine names it; None if unnamed
     ended_at: str | None
     # Whether an ended one was seen ended, so that the Keeper said how: false for one whose
     # session closed while it ran, e.g. a shell that exited, which nothing says how it ended.
@@ -216,7 +217,7 @@ class TerminalJson(TypedDict):
     # ended with its last screen gone too; `closed` for one ended that closed by itself, e.g. a
     # shell that exited, with processes of it left.
     noticed_at: str | None
-    lost_because: str | None
+    gone_because: str | None
     # When hephaistos was asked to close it, from before its session ends; while closing, as
     # processes of it are left, since when. Once `terminals.kill_after_seconds` passed since, the
     # programs still running, which a kill ends. Once its session is gone otherwise, e.g. lost as
@@ -298,7 +299,7 @@ def terminal_json(
         directory=str(state.directory),
         current_directory=None if current is None else str(current),
         program=state.program,
-        program_pid=state.program_pid,
+        tpgid=state.tpgid,
         at_prompt=state.at_prompt,
         command=None if state.command is None else list(state.command),
         attached=state.attached,
@@ -307,10 +308,11 @@ def terminal_json(
         active_at=state.active_at.isoformat(),
         exit_status=state.exit_status,
         exit_signal=state.exit_signal,
+        exit_signal_name=terminal_states.signal_name(state.exit_signal),
         ended_at=iso_text(state.ended_at),
         ending_known=state.ending_known,
         noticed_at=iso_text(state.noticed_at),
-        lost_because=None if state.lost_because is None else state.lost_because.value,
+        gone_because=None if state.gone_because is None else state.gone_because.value,
         closed_at=iso_text(state.closed_at),
         still_running=list(state.still_running),
         observed_at=state.observed_at.datetime.isoformat(),

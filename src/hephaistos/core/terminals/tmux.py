@@ -330,7 +330,7 @@ def _with_programs(
     that command in the foreground of its terminal, as a shell at its prompt would be, so it
     counts as running; in the first pane, which hephaistos starts with one, the State tells a
     shell from a command.
-    `program_pid` is that of the first pane; `in_foreground` and `running` count every pane, as
+    `tpgid` is that of the first pane; `in_foreground` and `running` count every pane, as
     closing ends them all. A dead pane has no group, as its process is gone: tmux before 3.8
     keeps its ID, which another may have by then. `scoped` is that of the first pane, from its
     cgroup, as a scope of a Terminal on `socket`.
@@ -355,7 +355,7 @@ def _with_programs(
                 running = pane.program
         found[key] = dataclasses.replace(
             first,
-            program_pid=groups.get(first.pid) if first.alive and first.pid else None,
+            tpgid=groups.get(first.pid) if first.alive and first.pid else None,
             in_foreground=bool(waiting) and all(waiting),
             running=running,
             scoped=_own_scope(socket, first),

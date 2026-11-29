@@ -69,7 +69,7 @@ DECODERS = {
     "current_directory": values.plain,
     "program": values.plain,
     "pid": values.plain,
-    "program_pid": values.plain,
+    "tpgid": values.plain,
     "in_foreground": values.plain,
     "scoped": values.plain,
     "attached": values.plain,
@@ -78,7 +78,7 @@ DECODERS = {
     "exit_signal": values.plain,
     "ended_at": values.milliseconds,
     "noticed_at": values.milliseconds,
-    "lost_because": values.plain,
+    "gone_because": values.plain,
     "closed_at": values.milliseconds,
     "still_running": values.json_text,
     "observed_at": values.clock,
@@ -96,7 +96,7 @@ class TerminalStatus(StrEnum):
     LOST = "lost"  # its session is gone, but it was never ended: restorable
 
 
-class LostBecause(StrEnum):
+class GoneBecause(StrEnum):
     """Why the session of a Terminal is gone, though hephaistos never closed it."""
 
     REBOOT = "reboot"  # the Machine started again
@@ -128,7 +128,7 @@ class TerminalState:
     # of its terminal, e.g. that of vim, which is that of `pid` while the shell waits at its
     # prompt; None where the OS does not say. Both of its first pane, as `program`.
     pid: int | None = None
-    program_pid: int | None = None
+    tpgid: int | None = None
     # While open: whether, in each of its panes, the process started there is in the foreground
     # of its terminal (`Session.in_foreground`); False where the OS does not say.
     in_foreground: bool = False
@@ -141,7 +141,7 @@ class TerminalState:
     ended_at: datetime | None = None  # when, or when first seen ended, if the Keeper does not say
     # When its session was found gone, and why: while lost, or ended with its last screen gone.
     noticed_at: datetime | None = None
-    lost_because: LostBecause | None = None
+    gone_because: GoneBecause | None = None
     # When hephaistos was asked to close it, recorded before its session is ended, so that an
     # observation finding the session gone knows; while closing, since when it closes: then, or
     # when its session was found gone, if gone before. Once `terminals.kill_after_seconds`
@@ -169,7 +169,7 @@ class TerminalState:
         so too, as that says no more.
         """
         return not (
-            self.lost_because is LostBecause.CLOSED
+            self.gone_because is GoneBecause.CLOSED
             and self.exit_status is None
             and self.exit_signal is None
         )
@@ -197,7 +197,7 @@ class TerminalState:
             ),
             program=row["program"],
             pid=row["pid"],
-            program_pid=row["program_pid"],
+            tpgid=row["tpgid"],
             in_foreground=bool(row["in_foreground"]),
             scoped=bool(row["scoped"]),
             attached=row["attached"],
@@ -208,14 +208,16 @@ class TerminalState:
             exit_signal=row["exit_signal"],
             ended_at=_optional_datetime(row["ended_at"]),
             noticed_at=_optional_datetime(row["noticed_at"]),
-            lost_because=None if row["lost_because"] is None else LostBecause(row["lost_because"]),
+            gone_because=None if row["gone_because"] is None else GoneBecause(row["gone_because"]),
             closed_at=_optional_datetime(row["closed_at"]),
             still_running=tuple(json.loads(row["still_running"])),
         )
 
 
-def _signal_name(number: int) -> str | None:
-    """The name of a signal, e.g. `SIGTERM`; None for a number that names none."""
+def signal_name(number: int | None) -> str | None:
+    """The name of a signal on this Machine, e.g. `SIGTERM`; None for none, or a number unnamed."""
+    if number is None:
+        return None
     try:
         return signal.Signals(number).name
     except ValueError:
@@ -237,7 +239,7 @@ def ending_text(state: TerminalState) -> str:
         return f"exited with status {state.exit_status}"
     if state.exit_signal is None:
         return "was killed by a signal"
-    name = _signal_name(state.exit_signal)
+    name = signal_name(state.exit_signal)
     return f"was killed by signal {state.exit_signal}" + ("" if name is None else f" ({name})")
 
 
@@ -254,7 +256,7 @@ def ending_brief(state: TerminalState) -> str:
         return f"status {state.exit_status}"
     if state.exit_signal is None:
         return "signal"
-    name = _signal_name(state.exit_signal)
+    name = signal_name(state.exit_signal)
     return f"signal {state.exit_signal}" + ("" if name is None else f", {name}")
 
 
@@ -266,10 +268,10 @@ def still_running_text(programs: Sequence[str]) -> str:
 
 
 #: Why the session of a Terminal is gone, as said after "because": `because the machine restarted`.
-LOST_TEXTS = {
-    LostBecause.REBOOT: "the machine restarted",
-    LostBecause.SERVER: "the tmux server exited",
-    LostBecause.CLOSED: "its session closed",
+GONE_TEXTS = {
+    GoneBecause.REBOOT: "the machine restarted",
+    GoneBecause.SERVER: "the tmux server exited",
+    GoneBecause.CLOSED: "its session closed",
 }
 
 
@@ -361,7 +363,7 @@ def _write(session: WriteSession, state: TerminalState) -> None:
         else utf8(str(state.current_directory)),
         "program": utf8(state.program),
         "pid": state.pid,
-        "program_pid": state.program_pid,
+        "tpgid": state.tpgid,
         "in_foreground": state.in_foreground,
         "scoped": state.scoped,
         "attached": state.attached,
@@ -370,7 +372,7 @@ def _write(session: WriteSession, state: TerminalState) -> None:
         "exit_signal": state.exit_signal,
         "ended_at": _optional_ms(state.ended_at),
         "noticed_at": _optional_ms(state.noticed_at),
-        "lost_because": None if state.lost_because is None else state.lost_because.value,
+        "gone_because": None if state.gone_because is None else state.gone_because.value,
         "closed_at": _optional_ms(state.closed_at),
         "still_running": json.dumps(list(state.still_running)),
         "observed_at": state.observed_at,
@@ -468,7 +470,7 @@ def close_gone(session: WriteSession, state: TerminalState) -> None:
     # SQLite evaluates each expression of a SET with the row as it was before.
     session.conn.execute(
         "UPDATE state_terminals SET status = ?, closed_at = noticed_at, noticed_at = NULL,"
-        " lost_because = NULL, still_running = '[]', exit_status = NULL, exit_signal = NULL,"
+        " gone_because = NULL, still_running = '[]', exit_status = NULL, exit_signal = NULL,"
         " ended_at = NULL, observed_at = ?"
         " WHERE id = ? AND noticed_at IS NOT NULL",
         (TerminalStatus.CLOSING.value, session.tick(), state.id),
@@ -530,13 +532,13 @@ def _closing(state: TerminalState, programs: Sequence[str], closing: Closing) ->
         still_running=tuple(programs) if closing.now - since >= closing.kill_after else (),
         attached=0,
         pid=None,
-        program_pid=None,
+        tpgid=None,
         in_foreground=False,
         exit_status=None,
         exit_signal=None,
         ended_at=None,
         noticed_at=None,
-        lost_because=None,
+        gone_because=None,
     )
 
 
@@ -574,7 +576,7 @@ def _leftovers_of_gone(
     One that closed by itself goes once nothing of it is left, as one closed does; one lost, or
     ended as its server ended, stays.
     """
-    if not programs and state.lost_because is LostBecause.CLOSED:
+    if not programs and state.gone_because is GoneBecause.CLOSED:
         _delete(session, state.id)
         return True
     if programs != state.still_running:
@@ -583,7 +585,7 @@ def _leftovers_of_gone(
 
 
 def _gone(
-    state: TerminalState, because: LostBecause, programs: tuple[str, ...], observed_at: Timestamp
+    state: TerminalState, because: GoneBecause, programs: tuple[str, ...], observed_at: Timestamp
 ) -> TerminalState:
     """`state` with its session found gone, and why, with the programs left of it.
 
@@ -592,7 +594,7 @@ def _gone(
     """
     status = state.status
     if status is TerminalStatus.OPEN:
-        status = TerminalStatus.ENDED if because is LostBecause.CLOSED else TerminalStatus.LOST
+        status = TerminalStatus.ENDED if because is GoneBecause.CLOSED else TerminalStatus.LOST
     ended_at = state.ended_at
     if status is TerminalStatus.ENDED and ended_at is None:
         ended_at = observed_at.datetime  # as first seen so
@@ -601,11 +603,11 @@ def _gone(
         status=status,
         attached=0,
         pid=None,
-        program_pid=None,
+        tpgid=None,
         in_foreground=False,
         ended_at=ended_at,
         noticed_at=observed_at.datetime,
-        lost_because=because,
+        gone_because=because,
         closed_at=None,
         still_running=programs,
         observed_at=observed_at,
@@ -685,13 +687,13 @@ def _close_or_lose(  # noqa: PLR0913 - keyword-only after the first two: what on
             closed.add(state.id)
             continue
         if same_boot:
-            because = LostBecause.CLOSED
+            because = GoneBecause.CLOSED
             by_itself += 1
         else:
-            because = LostBecause.REBOOT if state.boot_id != boot_id else LostBecause.SERVER
+            because = GoneBecause.REBOOT if state.boot_id != boot_id else GoneBecause.SERVER
         _write(session, _gone(state, because, programs, observed_at))
         lost += 1
-        rebooted += because is LostBecause.REBOOT
+        rebooted += because is GoneBecause.REBOOT
     if rebooted:
         log.info("%s lost after a reboot", number_text(rebooted, "terminal"))
     if unexpected := lost - rebooted - by_itself:  # in the same boot
@@ -884,7 +886,7 @@ def _found(  # noqa: PLR0913 - keyword-only after the first two: what one observ
     program, current = item.program, item.current_directory
     if ending is not None:
         before = old.ended_at if old is not None and old.status is TerminalStatus.ENDED else None
-        ended_at = ending.at or before or observed_at.datetime
+        ended_at = ending.ended_at or before or observed_at.datetime
         if old is not None and not old.session_gone:
             program, current = old.program or program, old.current_directory
         if not program and run:
@@ -902,7 +904,7 @@ def _found(  # noqa: PLR0913 - keyword-only after the first two: what one observ
         program=program,
         # None for a dead pane, even before its ending reads: its process is gone.
         pid=item.pid if running else None,
-        program_pid=item.program_pid if running else None,
+        tpgid=item.tpgid if running else None,
         in_foreground=item.in_foreground and running,
         # Its process runs in a scope, or did, if it ended since: what it left runs in it.
         scoped=item.scoped if running else old is not None and not old.session_gone and old.scoped,
@@ -911,7 +913,7 @@ def _found(  # noqa: PLR0913 - keyword-only after the first two: what one observ
         panes=item.panes,
         observed_at=observed_at,
         observed_by=observed_by,
-        exit_status=None if ending is None else ending.status,
-        exit_signal=None if ending is None else ending.signal,
+        exit_status=None if ending is None else ending.exit_status,
+        exit_signal=None if ending is None else ending.exit_signal,
         ended_at=ended_at,
     )

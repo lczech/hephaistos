@@ -1,7 +1,7 @@
 {
   "api": {
     "major": 0,
-    "minor": 39
+    "minor": 40
   },
   "shapes": {
     "components": {
@@ -1145,9 +1145,9 @@
           "type": "object"
         },
         "EndingJson": {
-          "description": "How the program of a Terminal ended: its status, or the signal, if tmux says, and when.",
+          "description": "How the program of a Terminal ended, in the words of `TerminalJson`.\n\nIts exit status, or the signal, if tmux says, with its name on this Machine, if it has one;\nand when.",
           "properties": {
-            "at": {
+            "ended_at": {
               "anyOf": [
                 {
                   "type": "string"
@@ -1156,9 +1156,9 @@
                   "type": "null"
                 }
               ],
-              "title": "At"
+              "title": "Ended At"
             },
-            "signal": {
+            "exit_signal": {
               "anyOf": [
                 {
                   "type": "integer"
@@ -1167,9 +1167,20 @@
                   "type": "null"
                 }
               ],
-              "title": "Signal"
+              "title": "Exit Signal"
             },
-            "status": {
+            "exit_signal_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exit Signal Name"
+            },
+            "exit_status": {
               "anyOf": [
                 {
                   "type": "integer"
@@ -1178,13 +1189,14 @@
                   "type": "null"
                 }
               ],
-              "title": "Status"
+              "title": "Exit Status"
             }
           },
           "required": [
-            "status",
-            "signal",
-            "at"
+            "exit_status",
+            "exit_signal",
+            "exit_signal_name",
+            "ended_at"
           ],
           "title": "EndingJson",
           "type": "object"
@@ -3054,22 +3066,33 @@
           "type": "object"
         },
         "StreamGoneJson": {
-          "description": "The Terminal shows nothing, and why; the connection closes.",
+          "description": "The Terminal shows nothing, and why; the connection closes.\n\nWith `gone_because` of `TerminalJson` once its session is gone: an ended one whose session\nclosed by itself while processes of it are left (`closed`), or whose last screen went with\nits server (`server`, `reboot`).",
           "properties": {
             "gone": {
               "enum": [
                 "closed",
                 "closing",
                 "ended",
-                "lost",
-                "screen"
+                "lost"
               ],
               "title": "Gone",
               "type": "string"
+            },
+            "gone_because": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gone Because"
             }
           },
           "required": [
-            "gone"
+            "gone",
+            "gone_because"
           ],
           "title": "StreamGoneJson",
           "type": "object"
@@ -3448,6 +3471,17 @@
               ],
               "title": "Exit Signal"
             },
+            "exit_signal_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exit Signal Name"
+            },
             "exit_status": {
               "anyOf": [
                 {
@@ -3459,11 +3493,7 @@
               ],
               "title": "Exit Status"
             },
-            "id": {
-              "title": "Id",
-              "type": "string"
-            },
-            "lost_because": {
+            "gone_because": {
               "anyOf": [
                 {
                   "type": "string"
@@ -3472,7 +3502,11 @@
                   "type": "null"
                 }
               ],
-              "title": "Lost Because"
+              "title": "Gone Because"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
             },
             "name": {
               "title": "Name",
@@ -3504,17 +3538,6 @@
               "title": "Program",
               "type": "string"
             },
-            "program_pid": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Program Pid"
-            },
             "started_at": {
               "title": "Started At",
               "type": "string"
@@ -3529,6 +3552,17 @@
               },
               "title": "Still Running",
               "type": "array"
+            },
+            "tpgid": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tpgid"
             }
           },
           "required": [
@@ -3538,7 +3572,7 @@
             "directory",
             "current_directory",
             "program",
-            "program_pid",
+            "tpgid",
             "at_prompt",
             "command",
             "attached",
@@ -3547,10 +3581,11 @@
             "active_at",
             "exit_status",
             "exit_signal",
+            "exit_signal_name",
             "ended_at",
             "ending_known",
             "noticed_at",
-            "lost_because",
+            "gone_because",
             "closed_at",
             "still_running",
             "observed_at",

@@ -178,7 +178,7 @@ function serveTerminal({
     status: "open",
     command: null,
     program: "bash",
-    program_pid: 4242,
+    tpgid: 4242,
     at_prompt: true,
     still_running: [],
     active_at: secondsAgo(1),
@@ -274,7 +274,11 @@ describe("the Terminal View", () => {
     await connecting();
     act(() => last().open());
     await listedFirst();
-    act(() => last().json({ ended: { status: 3, signal: null, at: null } }));
+    act(() =>
+      last().json({
+        ended: { exit_status: 3, exit_signal: null, exit_signal_name: null, ended_at: null },
+      }),
+    );
     expect(
       await screen.findByText("Its program exited with status 3; Ctrl+D closes it."),
     ).toBeInTheDocument();
@@ -282,7 +286,7 @@ describe("the Terminal View", () => {
     expect(new TextDecoder().decode(last().sent.at(-1) as Uint8Array)).toBe("\x04");
     expect(closed).not.toHaveBeenCalled(); // the Core closes it, as tmux does when attached
     act(() => {
-      last().json({ gone: "closed" });
+      last().json({ gone: "closed", gone_because: null });
       last().drop(1000);
     });
     await waitFor(() => expect(closed).toHaveBeenCalledOnce());
@@ -297,10 +301,35 @@ describe("the Terminal View", () => {
     await connecting();
     act(() => last().open());
     await listedFirst();
-    act(() => last().json({ ended: { status: 0, signal: null, at: null } }));
+    act(() =>
+      last().json({
+        ended: { exit_status: 0, exit_signal: null, exit_signal_name: null, ended_at: null },
+      }),
+    );
     await screen.findByText(/Ctrl\+D closes it/);
     expect(container.querySelector("header")).toBeNull();
     expect(screen.queryAllByRole("button")).toEqual([]);
+  });
+
+  it("names the signal that ended its program, and says that its last screen went", async () => {
+    serveTerminal();
+    renderWithQueries(<InPanel view={TerminalView} kind="terminal" params={{ id: ID }} />);
+    await connecting();
+    act(() => last().open());
+    await listedFirst();
+    // SIGUSR1 as macOS numbers it, where Linux has SIGPWR: as the Machine of the Terminal names it.
+    const killed = { exit_status: null, exit_signal: 30, exit_signal_name: "SIGUSR1" };
+    act(() => last().json({ ended: { ...killed, ended_at: null } }));
+    expect(
+      await screen.findByText("Its program was killed by signal 30 (SIGUSR1); Ctrl+D closes it."),
+    ).toBeInTheDocument();
+    act(() => {
+      last().json({ gone: "ended", gone_because: "server" }); // its tmux server went
+      last().drop(1000);
+    });
+    expect(
+      await screen.findByText("Its program ended, and its last screen was lost."),
+    ).toBeInTheDocument();
   });
 
   it("connects at once as the user types or clicks in it while it waits to", async () => {
@@ -337,7 +366,7 @@ describe("the Terminal View", () => {
     act(() => last().open());
     await listedFirst();
     act(() => {
-      last().json({ gone: "closed" });
+      last().json({ gone: "closed", gone_because: null });
       last().drop(1000);
     });
     await waitFor(() => expect(closed).toHaveBeenCalledOnce());
@@ -358,7 +387,7 @@ describe("the Terminal View", () => {
       answers: {
         "GET /api/terminals": () => json([listed]),
         [`POST /api/terminals/${ID}/restore`]: () => {
-          listed = { ...open, program_pid: 4242, at_prompt: true, active_at: secondsAgo(0) };
+          listed = { ...open, tpgid: 4242, at_prompt: true, active_at: secondsAgo(0) };
           return json(listed);
         },
       },
@@ -368,7 +397,7 @@ describe("the Terminal View", () => {
     act(() => last().open());
     await listedFirst();
     act(() => {
-      last().json({ gone: "lost" });
+      last().json({ gone: "lost", gone_because: "server" });
       last().drop(1000);
     });
     expect(await screen.findByText(/This terminal is lost/)).toBeInTheDocument();
@@ -386,7 +415,7 @@ describe("the Terminal View", () => {
     act(() => last().open());
     await listedFirst();
     act(() => {
-      last().json({ gone: "lost" });
+      last().json({ gone: "lost", gone_because: "server" });
       last().drop(1000);
     });
     await screen.findByText(/This terminal is lost/);
@@ -405,7 +434,7 @@ describe("the Terminal View", () => {
       status: "open",
       command: null,
       program: "bash",
-      program_pid: 4242,
+      tpgid: 4242,
       at_prompt: true,
       still_running: [],
       started_at: secondsAgo(60),
@@ -420,17 +449,17 @@ describe("the Terminal View", () => {
     act(() => last().open());
     await listedFirst();
     act(() => {
-      last().json({ gone: "lost" }); // before the Terminals say so
+      last().json({ gone: "lost", gone_because: "server" }); // before the Terminals say so
       last().drop(1000);
     });
     await screen.findByText(/This terminal is lost/);
     // The Terminals follow: changed, so its stream is asked again, which says the same.
-    listed = { ...open, status: "lost", program_pid: null, at_prompt: false };
+    listed = { ...open, status: "lost", tpgid: null, at_prompt: false };
     await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2));
     act(() => last().open());
     act(() => {
-      last().json({ gone: "lost" });
+      last().json({ gone: "lost", gone_because: "server" });
       last().drop(1000);
     });
     await screen.findByText(/This terminal is lost/);
@@ -438,7 +467,7 @@ describe("the Terminal View", () => {
     await expectSettled(); // drawn with it, as a live hint would come a while before the next
     expect(FakeStreamSocket.opened).toHaveLength(2); // unchanged: not asked again
     // Restored from the Terminals View, the CLI or another GUI, which a live hint tells.
-    listed = { ...open, program_pid: 4343, started_at: secondsAgo(0) };
+    listed = { ...open, tpgid: 4343, started_at: secondsAgo(0) };
     await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(3));
     expect(screen.queryByText(/This terminal is lost/)).toBeNull();
@@ -459,7 +488,7 @@ describe("the Terminal View", () => {
       status: "open",
       command: null,
       program: "bash",
-      program_pid: 4242,
+      tpgid: 4242,
       at_prompt: true,
       still_running: [],
       started_at: secondsAgo(60),
@@ -474,7 +503,7 @@ describe("the Terminal View", () => {
     act(() => last().open());
     await listedFirst();
     act(() => {
-      last().json({ gone: "lost" }); // its tmux server went, which the Terminals do not say yet
+      last().json({ gone: "lost", gone_because: "server" }); // its tmux server went, which the Terminals do not say yet
       last().drop(1000);
     });
     await screen.findByText(/This terminal is lost/);
@@ -483,7 +512,7 @@ describe("the Terminal View", () => {
     await expectSettled();
     expect(FakeStreamSocket.opened).toHaveLength(1);
     // Restored meanwhile, e.g. as the GUI opened, before the Terminals said it was lost.
-    listed = { ...open, program_pid: 4343, started_at: secondsAgo(0) };
+    listed = { ...open, tpgid: 4343, started_at: secondsAgo(0) };
     await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2));
     expect(screen.queryByText(/This terminal is lost/)).toBeNull();
@@ -498,7 +527,7 @@ describe("the Terminal View", () => {
       status: "open",
       command: null,
       program: "bash",
-      program_pid: 4242,
+      tpgid: 4242,
       at_prompt: true,
       still_running: [],
       started_at: secondsAgo(60),
@@ -514,11 +543,11 @@ describe("the Terminal View", () => {
     await listedFirst();
     // Lost as the Server looked, then restored elsewhere, which the Terminals say before the
     // stream does.
-    listed = { ...open, program_pid: 4343, started_at: secondsAgo(0) };
+    listed = { ...open, tpgid: 4343, started_at: secondsAgo(0) };
     await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
     await expectSettled();
     act(() => {
-      last().json({ gone: "lost" });
+      last().json({ gone: "lost", gone_because: "server" });
       last().drop(1000);
     });
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2));
@@ -538,7 +567,7 @@ describe("the Terminal View", () => {
         exit_status: null,
         exit_signal: null,
         ending_known: false,
-        lost_because: "closed",
+        gone_because: "closed",
         still_running: ["make"],
         active_at: secondsAgo(1),
       },
@@ -555,13 +584,13 @@ describe("the Terminal View", () => {
     await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
     await expectSettled();
     act(() => {
-      last().json({ gone: "ended" });
+      last().json({ gone: "ended", gone_because: "closed" });
       last().drop(1000);
     });
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2));
     act(() => last().open());
     act(() => {
-      last().json({ gone: "closed" });
+      last().json({ gone: "closed", gone_because: null });
       last().drop(1000);
     });
     await waitFor(() => expect(closed).toHaveBeenCalledOnce());
@@ -589,7 +618,7 @@ describe("the Terminal View", () => {
     act(() => void loss?.closing().then((answer) => (found = answer)));
     expect(last().messages.at(-1)).toEqual({ close: { only_at_prompt: true } });
     act(() => {
-      last().json({ gone: "closed" });
+      last().json({ gone: "closed", gone_because: null });
       last().drop(1000);
     });
     await waitFor(() => expect(found).toBe("closed"));
@@ -607,7 +636,7 @@ describe("the Terminal View", () => {
       command: null,
       program: "bash",
       still_running: [],
-      program_pid: 4242,
+      tpgid: 4242,
       at_prompt: true,
       started_at: secondsAgo(60),
       active_at: secondsAgo(1),
@@ -637,9 +666,9 @@ describe("the Terminal View", () => {
           .then((answer) => (found = answer)),
     );
     // python3 ignores SIGHUP: its session went, the Terminal stays, closing.
-    listed = { ...open, status: "closing", program_pid: null, still_running: ["python3"] };
+    listed = { ...open, status: "closing", tpgid: null, still_running: ["python3"] };
     act(() => {
-      last().json({ gone: "closing" });
+      last().json({ gone: "closing", gone_because: null });
       last().drop(1000);
     });
     await waitFor(() => expect(found).toBe("kept")); // its Panel stays, showing what is left
@@ -647,7 +676,7 @@ describe("the Terminal View", () => {
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2));
     act(() => last().open());
     act(() => {
-      last().json({ gone: "closing" });
+      last().json({ gone: "closing", gone_because: null });
       last().drop(1000);
     });
     expect(await screen.findByText("'python3' is still running")).toBeInTheDocument();
@@ -658,7 +687,7 @@ describe("the Terminal View", () => {
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(3));
     act(() => last().open());
     act(() => {
-      last().json({ gone: "closed" });
+      last().json({ gone: "closed", gone_because: null });
       last().drop(1000);
     });
     await waitFor(() => expect(closed).toHaveBeenCalledOnce());
@@ -899,13 +928,13 @@ describe("the Terminal View", () => {
       command: null,
       program: "bash",
       still_running: [],
-      program_pid: 4242,
+      tpgid: 4242,
       at_prompt: true,
       started_at: secondsAgo(60),
       active_at: secondsAgo(1),
     };
     // python3 ignores SIGHUP: its session went, the Terminal stays, closing.
-    const closing = { ...open, status: "closing", program_pid: null, at_prompt: false };
+    const closing = { ...open, status: "closing", tpgid: null, at_prompt: false };
     let listed: object | null = open;
     serveTerminal({
       answers: {
@@ -925,7 +954,7 @@ describe("the Terminal View", () => {
     await listedFirst();
     listed = closing; // closed elsewhere, e.g. from the Terminals View
     act(() => {
-      last().json({ gone: "closing" });
+      last().json({ gone: "closing", gone_because: null });
       last().drop(1000);
     });
     await act(() => client.invalidateQueries({ queryKey: KEYS.terminals })); // by a live hint
@@ -933,7 +962,7 @@ describe("the Terminal View", () => {
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2));
     act(() => last().open());
     act(() => {
-      last().json({ gone: "closing" });
+      last().json({ gone: "closing", gone_because: null });
       last().drop(1000);
     });
     expect(await screen.findByText("closing…")).toBeInTheDocument();
@@ -949,7 +978,7 @@ describe("the Terminal View", () => {
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(3)); // its row went
     act(() => last().open());
     act(() => {
-      last().json({ gone: "closed" });
+      last().json({ gone: "closed", gone_because: null });
       last().drop(1000);
     });
     await waitFor(() => expect(closed).toHaveBeenCalledOnce());
@@ -966,7 +995,7 @@ describe("the Terminal View", () => {
       exit_status: null,
       exit_signal: null,
       ending_known: false,
-      lost_because: "closed",
+      gone_because: "closed",
       still_running: ["make"],
       active_at: secondsAgo(1),
     };
@@ -979,7 +1008,7 @@ describe("the Terminal View", () => {
     act(() => last().open());
     await listedFirst();
     act(() => {
-      last().json({ gone: "ended" });
+      last().json({ gone: "ended", gone_because: "closed" });
       last().drop(1000);
     });
     expect(
@@ -998,7 +1027,7 @@ describe("the Terminal View", () => {
     const lost = { id: ID, name: "api", status: "lost", command: null, program: "bash" };
     let listed: object | null = {
       ...lost,
-      lost_because: "server",
+      gone_because: "server",
       still_running: ["python3"], // which ignored the SIGHUP of the server
       active_at: secondsAgo(1),
     };
@@ -1019,7 +1048,7 @@ describe("the Terminal View", () => {
     act(() => last().open());
     await listedFirst();
     act(() => {
-      last().json({ gone: "lost" });
+      last().json({ gone: "lost", gone_because: "server" });
       last().drop(1000);
     });
     expect(
@@ -1096,7 +1125,7 @@ describe("the Terminal View", () => {
     let closedIt: boolean | undefined;
     act(() => void again.answer("close").then((done) => (closedIt = done)));
     expect(socket.messages.at(-1)).toEqual({ close: { only_at_prompt: false } });
-    act(() => socket.json({ gone: "closed" }));
+    act(() => socket.json({ gone: "closed", gone_because: null }));
     await waitFor(() => expect(closedIt).toBe(true));
     expect(FakeStreamSocket.opened).toHaveLength(1);
   });
@@ -1175,7 +1204,7 @@ describe("the Terminal View", () => {
     act(() => last().open());
     await listedFirst();
     act(() => {
-      last().json({ gone: "lost" });
+      last().json({ gone: "lost", gone_because: "server" });
       last().drop(1000);
     });
     await screen.findByText(/This terminal is lost/);
