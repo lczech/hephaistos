@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import random
 import subprocess
@@ -25,7 +26,14 @@ PROCESSES = 4
 OPERATIONS = 15  # each
 
 
-def settled(paths: Paths, keeper: TmuxKeeper) -> dict[uuid.UUID | None, Session] | None:
+@dataclasses.dataclass(frozen=True)
+class Settled:
+    """The sessions `settled` found; true for `eventually` also where there are none."""
+
+    sessions: dict[uuid.UUID | None, Session]
+
+
+def settled(paths: Paths, keeper: TmuxKeeper) -> Settled | None:
     """The sessions, once one observation passed while none of them ended, nor closed: some
     commands end soon after they start. Those listed right after it, not listed again, as one may
     end meanwhile."""
@@ -39,7 +47,7 @@ def settled(paths: Paths, keeper: TmuxKeeper) -> dict[uuid.UUID | None, Session]
     before = ends(listed())
     observer.observe(paths, keeper)
     after = listed()
-    return after if ends(after) == before else None
+    return Settled(after) if ends(after) == before else None
 
 
 def test_racing_processes_leave_state_as_tmux_has_it(
@@ -80,8 +88,7 @@ def test_racing_processes_leave_state_as_tmux_has_it(
         assert worker.returncode == 0, f"seeds {seeds}:\n{errors}"
     assert failures == [], f"seeds {seeds}"
 
-    sessions = eventually(lambda: settled(paths, keeper))
-    assert sessions is not None
+    sessions = eventually(lambda: settled(paths, keeper)).sessions
     with read_session(paths) as session:
         rows = {state.id: state for state in terminals.on_this_machine(session)}
     assert set(rows) == set(sessions), f"seeds {seeds}"
@@ -97,3 +104,9 @@ def test_racing_processes_leave_state_as_tmux_has_it(
         if row is not None:  # not killed since
             expected = None if made["command"] is None else tuple(made["command"])
             assert row.command == expected, f"seeds {seeds}: {row.name}"
+
+
+def test_no_terminals_left_is_settled(paths: Paths, keeper: TmuxKeeper) -> None:
+    """The racing processes may close every Terminal they created."""
+    machines.set_up(paths, "laptop")
+    assert eventually(lambda: settled(paths, keeper), timeout=1).sessions == {}
