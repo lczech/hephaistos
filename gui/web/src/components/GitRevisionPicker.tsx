@@ -75,7 +75,7 @@ const MORE = "more:"; // a row leading to a tab, `more:<tab>:<section>`: an ID n
 
 /** Whose commits are offered: those of HEAD, of every branch and tag, or of the walk of a graph,
  * in its order, as it lists them. */
-export type CommitsFrom = "head" | "everywhere" | Pick<HistoryQuery, "branches" | "hide" | "order">;
+export type CommitsFrom = "head" | "all" | Pick<HistoryQuery, "branches" | "hide" | "order">;
 
 /** A Revision picked: as named to git, the commit it is at where known, and as shown. */
 export interface Picked {
@@ -189,8 +189,8 @@ function RevisionList({
   const [searched, searchNow] = useDebounced(typed, SEARCH_DELAY);
   const searching = tabs.includes("commits"); // else the history only for its refs
   const words = searching ? searchWords(searched) : [];
-  let from: Pick<HistoryQuery, "everywhere" | "branches" | "hide" | "order"> = {};
-  if (commitsFrom === "everywhere") from = { everywhere: true };
+  let from: Pick<HistoryQuery, "all" | "branches" | "hide" | "order"> = {};
+  if (commitsFrom === "all") from = { all: true };
   else if (commitsFrom !== "head") from = commitsFrom;
   const query: HistoryQuery = {
     ...checkout,

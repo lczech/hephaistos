@@ -21,6 +21,7 @@ from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.utils import commit_graph, files, logs
 from hephaistos.core.utils.errors import DatabaseBusyError
 from hephaistos.core.utils.paths import Paths, short_path
+from hephaistos.daemon import unit
 from hephaistos.daemon.server import token, web
 from hephaistos.daemon.server.app import create_app
 from hephaistos.daemon.server.guard import Counts
@@ -582,18 +583,18 @@ def test_history_in_pages_with_the_refs(client: TestClient, repo: Path) -> None:
     assert named["commits"] == []
     assert (named["found"]["commit"]["hash"], named["found"]["where"]) == (aside, "refs")
     assert [ref["name"] for ref in named["found"]["refs"]] == ["other"]
-    asked = {"clone": clone["id"], "everywhere": True, "limit": 1}
-    everywhere = client.get("/api/history", params=asked).json()
-    assert everywhere["next"] == {"start": None, "path": None, "skip": 1}
+    asked = {"clone": clone["id"], "all": True, "limit": 1}
+    walked = client.get("/api/history", params=asked).json()
+    assert walked["next"] == {"start": None, "path": None, "skip": 1}
     rest = client.get("/api/history", params={**asked, "skip": 1}).json()
-    newest = [commit["hash"] for commit in everywhere["commits"] + rest["commits"]]
+    newest = [commit["hash"] for commit in walked["commits"] + rest["commits"]]
     assert sorted(newest) == sorted([aside, head])  # by date: in either order within a second
     refused = client.get("/api/history", params={"clone": clone["id"], "skip": 1})
     assert (refused.status_code, refused.json()["error"]) == (
         400,
-        "start is required unless everywhere or branches is set",
+        "start is required unless all or branches is set",
     )
-    ordered = {"clone": clone["id"], "everywhere": True, "order": "topo"}
+    ordered = {"clone": clone["id"], "all": True, "order": "topo"}
     topological = client.get("/api/history", params=ordered).json()["commits"]
     listed = [commit["hash"] for commit in topological]
     assert listed.index(aside) < listed.index(git(repo, "rev-parse", "main~1"))  # its parent
@@ -664,8 +665,12 @@ def test_lines_of_a_graph_as_its_history_lays_them_out(client: TestClient, repo:
         (commit["hash"], commit["parents"]) for commit in listed
     ]
     assert [line["refs"] for line in lines] == [commit["refs"] for commit in listed]
-    until = client.get("/api/graph/lines", params={**asked, "limit": 100, "until": [aside]})
+    until = client.get("/api/graph/lines", params={**asked, "limit": 100, "until_commit": [aside]})
     assert until.json()["commits"][-1]["hash"] == aside
+    # Repeated: until each has come, the one the walk meets last too, though given first.
+    first, later = listed[0]["hash"], listed[-2]["hash"]
+    both = {**asked, "limit": 100, "until_commit": [later, first]}
+    assert client.get("/api/graph/lines", params=both).json()["commits"][-1]["hash"] == later
     hidden = {**asked, "limit": 100, "hide": ["side"]}
     assert aside not in {
         line["hash"] for line in client.get("/api/graph/lines", params=hidden).json()["commits"]
@@ -840,6 +845,30 @@ def test_daemon_is_what_status_prints(client: TestClient, monkeypatch: pytest.Mo
     assert client.get("/api/daemon").json() == json.loads(result.output)
 
 
+@pytest.mark.parametrize("active_state", ["active", "failed"])
+def test_the_unit_says_its_active_state(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, active_state: str
+) -> None:
+    """In the words of systemd (`ActiveState`), in the API and the CLI alike."""
+    exit_code = 1 if active_state == "failed" else None
+    state = unit.UnitState(
+        installed=True, enabled=True, active_state=active_state, exit_code=exit_code
+    )
+    monkeypatch.setattr(unit, "unit_state", lambda: state)
+    monkeypatch.setattr(unit, "installed_text", lambda: unit.MARKER)
+    monkeypatch.setattr(unit, "has_linger", lambda: True)
+    printed = json.loads(runner.invoke(cli, ["daemon", "status", "--json"]).output)
+    served = client.get("/api/daemon").json()
+    assert served == printed
+    assert served["unit"] == {
+        "installed": True,
+        "enabled": True,
+        "active_state": active_state,
+        "exit_code": exit_code,
+        "linger": True,
+    }
+
+
 def test_status_is_what_status_prints_and_is_recorded(
     paths: Paths, repo: Path, counts: Counts, watcher: FakeWatcher, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -878,14 +907,14 @@ def test_no_docs_but_the_schema_with_the_token(client: TestClient) -> None:
         {"ref": "--output=X", "search": "x"},
         {"branches": "local", "hide": ["--output=X"]},
         {"branches": "local", "tips": "true", "keep": ["--output=X"]},
-        {"branches": "local", "order": "topo", "until": ["--output=X"], "limit": 10},
+        {"branches": "local", "order": "topo", "until_commit": ["--output=X"], "limit": 10},
     ],
 )
 def test_revisions_that_look_like_options_reach_git_as_revisions(
     client: TestClient, repo: Path, asked: dict[str, Any]
 ) -> None:
     [clone] = cli_json("clone", "list")
-    where = "/api/graph/lines" if "until" in asked else "/api/history"
+    where = "/api/graph/lines" if "until_commit" in asked else "/api/history"
     response = client.get(where, params={"clone": clone["id"], **asked})
     assert response.status_code != 500, response.text
     assert not (repo / "X").exists()

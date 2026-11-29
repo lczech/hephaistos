@@ -206,7 +206,7 @@ def _unit_text(found: Report) -> str:
         return "systemd not available"
     if found.installed is None:
         return "not installed"
-    active = state.active
+    active = state.active_state
     if active == "failed" and state.exit_code:
         active += f" (exit code {state.exit_code})"
     enabled = "enabled" if state.enabled else "disabled"

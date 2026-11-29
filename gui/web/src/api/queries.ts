@@ -422,7 +422,7 @@ export function useHistory(query: HistoryQuery | undefined) {
       const asked = query as HistoryQuery;
       const after = pageParam && {
         skip: pageParam.skip,
-        ...(pageParam.start === null ? {} : { start: pageParam.start }), // none: everywhere
+        ...(pageParam.start === null ? {} : { start: pageParam.start }), // none: from all refs (`all`)
         ...(pageParam.path === null ? {} : { path: pageParam.path }),
       };
       const page = unwrap(
@@ -461,7 +461,8 @@ export type GraphLinesQuery = NonNullable<paths["/api/graph/lines"]["get"]["para
 
 /**
  * The commits of the walk of a graph as it lays them out, hashes, parents and refs only: up to
- * `limit`, until each of `until` has come. Asked again with the other queries of the graph.
+ * `limit`, until each commit of `until_commit` has come. Asked again with the other queries of
+ * the graph.
  */
 export function useGraphLines(query: GraphLinesQuery | undefined) {
   return useQuery({

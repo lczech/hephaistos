@@ -139,12 +139,12 @@ def test_a_search_follows_renames_it_leaves_out(repo: Path) -> None:
     assert [commit.subject for commit in found.commits] == ["one"]
 
 
-def test_everywhere_walks_all_branches_and_tags(repo: Path) -> None:
+def test_all_refs_walks_all_branches_and_tags(repo: Path) -> None:
     git(repo, "switch", "--quiet", "--create", "side", "HEAD~1")
     _commit(repo, "aside")
     git(repo, "switch", "--quiet", "--detach", "HEAD~1")
     _commit(repo, "detached")
-    found = history(repo, everywhere=True, limit=100)
+    found = history(repo, all_refs=True, limit=100)
     assert sorted(commit.subject for commit in found.commits) == [
         "aside",
         "detached",
@@ -152,13 +152,13 @@ def test_everywhere_walks_all_branches_and_tags(repo: Path) -> None:
         "three",
         "two",
     ]
-    first = history(repo, everywhere=True, search="a", limit=1)  # aside, detached
+    first = history(repo, all_refs=True, search="a", limit=1)  # aside, detached
     assert first.next == Next(None, None, 1)
-    rest = history(repo, everywhere=True, search="a", after=first.next, limit=10)
+    rest = history(repo, all_refs=True, search="a", after=first.next, limit=10)
     assert {commit.subject for commit in first.commits + rest.commits} == {"aside", "detached"}
-    with pytest.raises(HistoryError, match="give a ref, everywhere or starts, not more than one"):
-        history(repo, "main", everywhere=True, limit=10)
-    assert history(create(repo.parent / "empty", commits=0), everywhere=True, limit=10) == History(
+    with pytest.raises(HistoryError, match="give a ref, all refs or starts, not more than one"):
+        history(repo, "main", all_refs=True, limit=10)
+    assert history(create(repo.parent / "empty", commits=0), all_refs=True, limit=10) == History(
         (), None
     )
 
@@ -167,7 +167,7 @@ def test_a_full_sha256_hash_finds_its_commit(tmp_path: Path) -> None:
     repo = create(tmp_path / "repo", commits=2, object_format="sha256")
     head = git(repo, "rev-parse", "HEAD")
     assert len(head) == 64
-    found = by_hash(repo, head, None, None, everywhere=False)
+    found = by_hash(repo, head, None, None, all_refs=False)
     assert found is not None
     assert (found.commit.hash, found.where) == (head, "listed")
 
@@ -181,9 +181,9 @@ def test_a_hash_and_where_its_commit_is(repo: Path) -> None:
     git(repo, "commit", "--quiet", "--amend", "--message", "three, amended")
 
     def where(
-        search: str, ref: str | None = None, path: str | None = None, *, everywhere: bool = False
+        search: str, ref: str | None = None, path: str | None = None, *, all_refs: bool = False
     ) -> tuple[str, str, tuple[str, ...]] | None:
-        found = by_hash(repo, search, ref, path, everywhere=everywhere)
+        found = by_hash(repo, search, ref, path, all_refs=all_refs)
         if found is None:
             return None
         return found.commit.hash, found.where, tuple(ref.name for ref in found.refs)
@@ -193,9 +193,9 @@ def test_a_hash_and_where_its_commit_is(repo: Path) -> None:
     assert where(one[:7], path="b.txt") == (one, "path", ())
     assert where(aside[:7]) == (aside, "refs", ("side", "v2"))
     assert where(aside[:7], ref="side") == (aside, "listed", ())
-    assert where(aside[:7], everywhere=True) == (aside, "listed", ())
+    assert where(aside[:7], all_refs=True) == (aside, "listed", ())
     assert where(three[:7]) == (three, "none", ())
-    assert where(three[:7], everywhere=True) == (three, "none", ())
+    assert where(three[:7], all_refs=True) == (three, "none", ())
     for search in ("two", "abc", f"{two[:7]} two", "0000000", ""):
         assert where(search) is None
     hex_like = next(word for word in ("beef", "cafe", "dead") if not two.startswith(word))
@@ -300,15 +300,15 @@ def forked(tmp_path: Path) -> Path:
 
 
 def _ordered(
-    repo: Path, order: history_module.Order | None, *, everywhere: bool = False
+    repo: Path, order: history_module.Order | None, *, all_refs: bool = False
 ) -> list[str]:
-    found = history(repo, everywhere=everywhere, order=order, limit=100)
+    found = history(repo, all_refs=all_refs, order=order, limit=100)
     return [commit.subject for commit in found.commits]
 
 
 def _children_first(repo: Path, subjects: list[str]) -> bool:
     """Whether every commit listed comes after all its children listed."""
-    found = history(repo, everywhere=True, limit=100).commits
+    found = history(repo, all_refs=True, limit=100).commits
     by_subject = {commit.subject: commit for commit in found}
     hashes = {by_subject[subject].hash: at for at, subject in enumerate(subjects)}
     return all(
@@ -341,10 +341,10 @@ def test_orders_list_children_before_parents_even_with_clocks_apart(tmp_path: Pa
     b = _dated(repo, "B", [c], 1500)
     git(repo, "update-ref", "refs/heads/main", a)
     git(repo, "update-ref", "refs/heads/other", b)
-    own = _ordered(repo, None, everywhere=True)
+    own = _ordered(repo, None, all_refs=True)
     assert own.index("P") < own.index("C")  # what the graph cannot draw
     for order in ("date", "topo"):
-        listed = _ordered(repo, order, everywhere=True)
+        listed = _ordered(repo, order, all_refs=True)
         assert listed.index("C") < listed.index("P"), order
         assert _children_first(repo, listed), order
 
@@ -364,7 +364,7 @@ def _hashes(repo: Path, order: history_module.Order) -> list[str]:
 def test_lines_walk_as_the_history_of_the_same_starts(forked: Path) -> None:
     starts = ["refs/heads/main", "refs/heads/side"]
     for order in ("date", "topo"):
-        found = history_module.lines(forked, starts, order=order, until=(), limit=100)
+        found = history_module.lines(forked, starts, order=order, until_commits=(), limit=100)
         assert [line.hash for line in found] == _hashes(forked, order), order
         whole = history(forked, starts=starts, order=order, limit=100).commits
         assert [line.parents for line in found] == [commit.parents for commit in whole]
@@ -396,7 +396,9 @@ def test_lines_without_signatures_whatever_git_is_set_to_show(forked: Path, tmp_
         "signed",
     )
     git(forked, "config", "log.showSignature", "true")  # "No signature" among the commits
-    found = history_module.lines(forked, ["refs/heads/main"], order="date", until=(), limit=100)
+    found = history_module.lines(
+        forked, ["refs/heads/main"], order="date", until_commits=(), limit=100
+    )
     assert [line.hash for line in found] == git(
         forked, "log", "--no-show-signature", "--format=%H", "main"
     ).split()
@@ -406,10 +408,12 @@ def test_lines_end_once_each_commit_wanted_has_come_or_at_the_limit(forked: Path
     starts = ["refs/heads/main", "refs/heads/side"]
     whole = _hashes(forked, "date")  # merge, s2, m2, s1, m1, base
     until = (whole[3], whole[1])
-    found = history_module.lines(forked, starts, order="date", until=until, limit=100)
+    found = history_module.lines(forked, starts, order="date", until_commits=until, limit=100)
     assert [line.hash for line in found] == whole[:4]
-    capped = history_module.lines(forked, starts, order="date", until=until, limit=2)
+    capped = history_module.lines(forked, starts, order="date", until_commits=until, limit=2)
     assert [line.hash for line in capped] == whole[:2]
-    elsewhere = history_module.lines(forked, starts, order="date", until=["0" * 40], limit=100)
+    elsewhere = history_module.lines(
+        forked, starts, order="date", until_commits=["0" * 40], limit=100
+    )
     assert [line.hash for line in elsewhere] == whole  # not on the walk: all of it
-    assert history_module.lines(forked, [], order="date", until=(), limit=100) == ()
+    assert history_module.lines(forked, [], order="date", until_commits=(), limit=100) == ()

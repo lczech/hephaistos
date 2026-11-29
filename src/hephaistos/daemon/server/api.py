@@ -705,7 +705,7 @@ def history_show(  # noqa: PLR0913 - one parameter per choice
     ref: str | None = None,
     path: str | None = None,
     search: str | None = None,
-    everywhere: bool = False,
+    all_refs: Annotated[bool, Query(alias="all")] = False,
     branches: graph.Branches | None = None,
     hide: Annotated[list[str] | None, Query()] = None,
     order: history.Order | None = None,
@@ -717,16 +717,15 @@ def history_show(  # noqa: PLR0913 - one parameter per choice
 ) -> HistoryJson:
     """The commits of a Clone or Worktree, newest first, as `git log` walks back from HEAD.
 
-    Or from `ref`, or `everywhere`: from all branches and tags; or from `branches`, as a graph of
-    the Clone walks: all local ones (`local`) or those of its Checkouts and the default branch
-    (`worktrees`), with the HEADs of all, detached ones too, less the branches in `hide`. With
-    HEAD and the refs there are to walk from instead. In `order`, by date or topologically, each
-    commit comes only after all its children, as a graph needs; else in the order of `git log`.
+    Or from `ref`, or `all`: from all branches and tags, as `git log --all`; or from `branches`, as
+    a graph of the Clone walks: all local ones (`local`) or those of its Checkouts and the default
+    branch (`worktrees`), with the HEADs of all, detached ones too, less the branches in `hide`.
+    With HEAD and the refs there are to walk from instead. In `order`, by date or topologically,
+    each commit comes only after all its children, as a graph needs; else in the order of `git log`.
     `path` keeps those that changed a file or directory, following the renames of a file; `search`,
     those whose message has all of its words. A search for one hash (4 to 40 hex digits) also finds
     its commit, wherever it is, on the first page. The `next` of a page gives `start`, `path` and
-    `skip` to go on where it ended, with the same `search`, `everywhere`, `branches`, `hide` and
-    `order`.
+    `skip` to go on where it ended, with the same `search`, `all`, `branches`, `hide` and `order`.
 
     With `tips` and `branches`, branch tips only, in one page: the commits where something happens
     (tips, HEADs, where lines part or join, the first commits), and in `lines` those between them,
@@ -747,8 +746,8 @@ def history_show(  # noqa: PLR0913 - one parameter per choice
         found = history.History(kept.commits, None)
         return serialize.history_json(known, found, lines=kept.lines)
     first = start is None and skip == 0
-    if not first and start is None and not everywhere and branches is None:
-        raise HTTPException(400, "start is required unless everywhere or branches is set")
+    if not first and start is None and not all_refs and branches is None:
+        raise HTTPException(400, "start is required unless all or branches is set")
     after = None if first else history.Next(start, path, skip)
     starts = (
         None if branches is None else graph.starts(top, branches, hide or (), history.refs(top))
@@ -760,14 +759,14 @@ def history_show(  # noqa: PLR0913 - one parameter per choice
         ref,
         path,
         search=search,
-        everywhere=everywhere,
+        all_refs=all_refs,
         starts=starts,
         order=order,
         after=after,
         limit=limit,
     )
-    everywhere = everywhere or starts is not None  # a hash searched for: where it is, anywhere
-    named = history.by_hash(top, search, ref, path, everywhere=everywhere) if first else None
+    anywhere = all_refs or starts is not None  # a hash searched for: where it is, anywhere
+    named = history.by_hash(top, search, ref, path, all_refs=anywhere) if first else None
     return serialize.history_json(history.refs(top), found, named)
 
 
@@ -804,19 +803,19 @@ def graph_lines(  # noqa: PLR0913 - one parameter per choice
     branches: graph.Branches,
     hide: Annotated[list[str] | None, Query()] = None,
     order: history.Order,
-    until: Annotated[list[str] | None, Query()] = None,
+    until_commit: Annotated[list[str] | None, Query()] = None,
     limit: Annotated[int, Query(ge=1)],
 ) -> GraphLinesJson:
     """The commits of the walk of a graph as it lays them out: hashes, parents and refs only.
 
     The walk of `/api/history` with the same `branches`, `hide` and `order`, so that its graph is
-    the same; up to `limit` commits, and only until each commit of `until` has come, e.g. the
+    the same; up to `limit` commits, and only until each `until_commit` has come, e.g. the
     HEADs of the Checkouts, to know their lines before their pages are listed.
     """
     top = _working_tree(paths, clone, worktree, bare=True)
     starts = graph.starts(top, branches, hide or (), history.refs(top))
     commit_graph.refresh_soon(top)
-    found = history.lines(top, starts, order=order, until=until or (), limit=limit)
+    found = history.lines(top, starts, order=order, until_commits=until_commit or (), limit=limit)
     return serialize.graph_lines_json(found)
 
 

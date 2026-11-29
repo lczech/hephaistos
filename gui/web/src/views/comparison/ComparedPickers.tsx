@@ -32,7 +32,7 @@ export function ComparedPickers({ checkout, compared, onChange, known }: Props) 
       onChange={(revision) => onChange({ ...compared, [side]: revision })}
       rows={ROWS}
       tabs={["branches", "tags", "commits"]}
-      commitsFrom="everywhere"
+      commitsFrom="all"
       known={known}
     />
   );

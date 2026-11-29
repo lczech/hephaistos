@@ -253,13 +253,13 @@ def _first(  # noqa: PLR0913 - all the choices of a walk
     path: str | None,
     known: Refs,
     *,
-    everywhere: bool,
+    all_refs: bool,
     starts: Sequence[str] | None,
 ) -> Next | None:
     """Where the first page of a walk starts; None if it has no commits."""
     if starts is not None:
         return Next(None, path, 0) if starts else None
-    if everywhere:
+    if all_refs:
         return Next(None, path, 0) if known.head is not None or known.refs else None
     start = _start(top, ref)
     return None if start is None else Next(start, path, 0)
@@ -271,7 +271,7 @@ def history(  # noqa: PLR0913 - the optional ones are keyword-only
     path: str | None = None,
     *,
     search: str | None = None,
-    everywhere: bool = False,
+    all_refs: bool = False,
     starts: Sequence[str] | None = None,
     order: Order | None = None,
     after: Next | None = None,
@@ -279,18 +279,19 @@ def history(  # noqa: PLR0913 - the optional ones are keyword-only
 ) -> History:
     """Up to `limit` commits of the Checkout at `top`, from `ref` (or HEAD) back.
 
-    Or, `everywhere`, from all branches, remote-tracking branches and tags; or from `starts`,
-    full ref names and commits, e.g. the branches a graph shows (`graph.starts`). In the order of
-    `git log`, or `order`: by date or topologically, each commit only after all its children; only
-    those that changed `path`, if given, following the renames of a file, and whose message has
-    the words of `search`. `after` goes on where a page ended, for the same search and order.
+    Or, `all_refs`, from all branches, remote-tracking branches and tags, as `git log --all`; or
+    from `starts`, full ref names and commits, e.g. the branches a graph shows (`graph.starts`). In
+    the order of `git log`, or `order`: by date or topologically, each commit only after all its
+    children; only those that changed `path`, if given, following the renames of a file, and whose
+    message has the words of `search`. `after` goes on where a page ended, for the same search and
+    order.
     """
-    if sum((ref is not None, everywhere, starts is not None)) > 1:
-        raise HistoryError("give a ref, everywhere or starts, not more than one")
+    if sum((ref is not None, all_refs, starts is not None)) > 1:
+        raise HistoryError("give a ref, all refs or starts, not more than one")
     if starts is not None and not starts:
         return History((), None)  # nothing to walk from: on any page, not walking HEAD instead
     known = refs(top)
-    after = after or _first(top, ref, path, known, everywhere=everywhere, starts=starts)
+    after = after or _first(top, ref, path, known, all_refs=all_refs, starts=starts)
     if after is None:
         return History((), None)
     changes.pathspec_for(after.path)  # checked before git runs
@@ -335,11 +336,11 @@ class Line:
 
 
 def lines(
-    top: Path, starts: Sequence[str], *, order: Order, until: Collection[str], limit: int
+    top: Path, starts: Sequence[str], *, order: Order, until_commits: Collection[str], limit: int
 ) -> tuple[Line, ...]:
     """The commits of a walk from `starts` in `order`, as a graph lays them out, newest first.
 
-    Up to `limit`, and only until each commit of `until` has come, e.g. the HEADs of Checkouts
+    Up to `limit`, and only until each of `until_commits` has come, e.g. the HEADs of Checkouts
     whose place in the graph is wanted: all of the walk if one of them is not on it. For many
     commits at once: their hashes and parents only, from the commit-graph file of git where
     written, read as git writes them, so that git stops as soon as they have come.
@@ -361,14 +362,14 @@ def lines(
         "--end-of-options",
         *starts,
     )
-    left = set(until)
+    left = set(until_commits)
     found: list[Line] = []
     with contextlib.closing(walk):  # git stopped once all have come, not walking on to `limit`
         for line in walk:
             hash_, *parents = line.split()
             found.append(Line(hash_, tuple(parents), tuple(at.get(hash_, ()))))
             left.discard(hash_)
-            if until and not left:
+            if until_commits and not left:
                 break
     return tuple(found)
 
@@ -467,12 +468,12 @@ def by_hash(
     ref: str | None = None,
     path: str | None = None,
     *,
-    everywhere: bool = False,
+    all_refs: bool = False,
 ) -> Found | None:
     """The commit whose hash starts with `search`, if that is one word of 4 to 64 hex digits.
 
     Where it is, against the commits `history` walks with the same `ref`, `path` and
-    `everywhere`. None if no commit, or several, have such a hash.
+    `all_refs`. None if no commit, or several, have such a hash.
     """
     words = search.split() if search else []
     if len(words) != 1 or not _HASH.fullmatch(words[0]):
@@ -482,7 +483,7 @@ def by_hash(
     found = _read(top, prefix, known)
     if found is None or not found.hash.startswith(prefix):  # none, or a branch of that name
         return None
-    if everywhere:
+    if all_refs:
         walked = _ancestor(top, found.hash, known.head) or bool(
             _leading(top, found.hash, known, count=1)
         )

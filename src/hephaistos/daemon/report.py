@@ -42,7 +42,7 @@ class Report:
         state, found = self.unit, self.status
         return (
             state is not None
-            and state.active == "active"
+            and state.active_state == "active"
             and found is not None
             and state.main_pid == found.pid
         )
@@ -94,7 +94,7 @@ class UnitJson(TypedDict):
 
     installed: bool
     enabled: bool
-    active: str  # `active`, `inactive`, `failed`, …
+    active_state: str  # ActiveState of systemd: `active`, `inactive`, `failed`, …
     exit_code: int | None  # of its last run, if it ended
     linger: bool
 
@@ -202,7 +202,7 @@ def report_json(found: Report, now: datetime) -> DaemonJson:
         else UnitJson(
             installed=found.installed is not None,
             enabled=state.enabled,
-            active=state.active,
+            active_state=state.active_state,
             exit_code=state.exit_code,
             linger=found.linger,
         ),

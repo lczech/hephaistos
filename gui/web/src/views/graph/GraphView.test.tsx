@@ -193,7 +193,7 @@ function serveGraph({
     "GET /api/graph/lines": async (request) => {
       if (holdLines) await holdLines;
       const asked = new URL(request.url).searchParams;
-      const left = new Set(asked.getAll("until"));
+      const left = new Set(asked.getAll("until_commit"));
       const lines = [];
       for (const { hash: at, parents, refs } of walked(asked.getAll("hide")).flat()) {
         lines.push({ hash: at, parents, refs });
@@ -216,7 +216,7 @@ const asked = (requests: Request[], path: string) =>
 const untils = (requests: Request[]) =>
   requests.flatMap((request) => {
     const url = new URL(request.url);
-    return url.pathname === "/api/graph/lines" ? [url.searchParams.getAll("until")] : [];
+    return url.pathname === "/api/graph/lines" ? [url.searchParams.getAll("until_commit")] : [];
   });
 
 /** Where in the walk each page asked for after the first starts. */
@@ -505,7 +505,7 @@ describe("the Checkouts in the Graph View", () => {
     expect(colour(chip("Worktree feature"))).not.toBe("");
     expect(colour(chip("Clone proj"))).toBe("var(--accent)");
     const lines = asked(requests, "/api/graph/lines");
-    expect(lines.getAll("until").sort()).toEqual([hash("f"), hash("m")]);
+    expect(lines.getAll("until_commit").sort()).toEqual([hash("f"), hash("m")]);
     expect([lines.get("branches"), lines.get("order"), lines.get("limit")]).toEqual([
       "local",
       "topo",
@@ -756,7 +756,7 @@ describe("the Checkouts in the Graph View", () => {
     await drawn();
     await expectSettled();
     // The HEAD of feature on no line walked: waited for, the lines would be walked to their limit
-    expect(asked(requests, "/api/graph/lines").getAll("until")).toEqual([hash("m")]);
+    expect(asked(requests, "/api/graph/lines").getAll("until_commit")).toEqual([hash("m")]);
   });
 
   it("pins the default branch where the rows have it, before the branches say it moved", async () => {
@@ -1003,7 +1003,7 @@ describe("going to a branch, tag or commit in the Graph View", () => {
     // Its commits are searched for in the walk of the Graph; remote-tracking branches not offered.
     const searched = requests
       .map((request) => new URL(request.url))
-      .filter((url) => url.pathname === "/api/history" && url.searchParams.has("everywhere"));
+      .filter((url) => url.pathname === "/api/history" && url.searchParams.has("all"));
     expect(searched).toEqual([]);
   });
 

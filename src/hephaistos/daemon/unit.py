@@ -48,7 +48,7 @@ class UnitState:
 
     installed: bool
     enabled: bool
-    active: str  # `active`, `inactive`, `failed`, `activating`, …
+    active_state: str  # ActiveState: `active`, `inactive`, `failed`, `activating`, …
     exit_code: int | None  # of the last run, if it ended
     main_pid: int | None = None  # of the Daemon it runs, while it runs
 
@@ -239,14 +239,14 @@ def unit_state() -> UnitState | None:
     for line in lines:
         key, _, value = line.partition("=")
         values[key] = value
-    active = values.get("ActiveState", "")
+    active_state = values.get("ActiveState", "")
     code = values.get("ExecMainStatus", "")
     pid = values.get("MainPID", "")
     return UnitState(
         installed=values.get("LoadState") == "loaded",
         enabled=values.get("UnitFileState") == "enabled",
-        active=active,
-        exit_code=int(code) if code.isdecimal() and active != "active" else None,
+        active_state=active_state,
+        exit_code=int(code) if code.isdecimal() and active_state != "active" else None,
         main_pid=int(pid) if pid.isdecimal() and pid != "0" else None,
     )
 
@@ -284,7 +284,7 @@ def install(executable: Path, env: Mapping[str, str]) -> Installed:
         path.write_text(new)
         _systemctl("daemon-reload")
         state = unit_state()
-        if old is not None and state is not None and state.active == "active":
+        if old is not None and state is not None and state.active_state == "active":
             _systemctl("restart", UNIT_NAME)
             restarted = True
     _systemctl("enable", "--now", UNIT_NAME)
@@ -316,7 +316,7 @@ def _refuse_daemon_without_systemd(paths: Paths) -> None:
     state = unit_state()
     if state is None:
         raise SystemdError(NOT_AVAILABLE)
-    if state.active != "active" and status.is_running(paths.state_dir):
+    if state.active_state != "active" and status.is_running(paths.state_dir):
         pid = _running_pid(paths.state_dir)
         running = f"a daemon is already running (pid {pid})" if pid else "a daemon is running"
         raise SystemdError(
@@ -332,7 +332,7 @@ def wait_started(paths: Paths, previous: int | None = None) -> int:
         if pid is not None and pid != previous:
             return pid
         state = unit_state()
-        if state is not None and state.active in {"failed", "inactive"}:
+        if state is not None and state.active_state in {"failed", "inactive"}:
             code = f" (exit code {state.exit_code})" if state.exit_code else ""
             raise SystemdError(
                 f"the daemon did not start{code}; see `hephaistos log show --process daemon`"
@@ -382,7 +382,7 @@ def stop(paths: Paths) -> int | None:
     """Stops the Daemon, through systemd if it runs under it; returns its pid if one ran."""
     pid = _running_pid(paths.state_dir)
     state = unit_state()
-    if state is not None and state.active in {"active", "activating"}:
+    if state is not None and state.active_state in {"active", "activating"}:
         _systemctl("stop", UNIT_NAME)
         return pid
     if not status.is_running(paths.state_dir):

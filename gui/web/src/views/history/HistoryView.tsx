@@ -122,7 +122,7 @@ export function HistoryView({ params, setParams, endTyping, setTitle }: ViewProp
             }
             rows={[HEAD]}
             tabs={["branches", "tags", "commits"]}
-            commitsFrom="everywhere"
+            commitsFrom="all"
             known={first}
           />
         )}

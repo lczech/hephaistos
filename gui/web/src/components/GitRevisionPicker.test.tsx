@@ -68,7 +68,7 @@ function Picker({
         onChange={setValue}
         rows={rows}
         tabs={tabs}
-        commitsFrom="everywhere"
+        commitsFrom="all"
       />
     </>
   );
@@ -213,7 +213,7 @@ describe("GitRevisionPicker", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/^refs\/tags\/v7$/);
   });
 
-  it("searches commits on the server, everywhere, a hash's commit on top", async () => {
+  it("searches commits on the server, from all refs, a hash's commit on top", async () => {
     const aside = commit(7, "Aside");
     const requests = serveHistory((url) =>
       url.searchParams.get("search") === "fix"
@@ -223,7 +223,7 @@ describe("GitRevisionPicker", () => {
     renderWithQueries(<Picker rows={[]} tabs={["commits"]} />);
     const field = await openPicker();
     await waitFor(() => expect(options()).toEqual(["ccccccc Commit 3"]));
-    expect(new URL(requests[0]?.url ?? "").searchParams.get("everywhere")).toBe("true");
+    expect(new URL(requests[0]?.url ?? "").searchParams.get("all")).toBe("true");
     await userEvent.type(field, "fix");
     await waitFor(() => expect(options()).toEqual(["ccccccc Aside", "ccccccc Fix it"]));
     expect(screen.getByText("Top match")).toBeInTheDocument();

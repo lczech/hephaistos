@@ -159,7 +159,7 @@ export function GraphView({ params, setParams, setTitle }: ViewProps) {
   // asked for, also while those rows load.
   const lines = useGraphLines(
     walk && known && !tipsOnly && !tips
-      ? { ...walk, until: walkedHeads, limit: LINES_LIMIT }
+      ? { ...walk, until_commit: walkedHeads, limit: LINES_LIMIT }
       : undefined,
   );
   const laid = tips
@@ -204,7 +204,7 @@ export function GraphView({ params, setParams, setTitle }: ViewProps) {
   };
   const reaching =
     walk && towards && !laid?.rows.has(towards.commit)
-      ? { ...walk, until: [towards.commit], limit: LINES_LIMIT }
+      ? { ...walk, until_commit: [towards.commit], limit: LINES_LIMIT }
       : undefined;
   const reach = useGraphLines(reaching);
   const reachKnown = reach.data !== undefined && !reach.isPlaceholderData;
