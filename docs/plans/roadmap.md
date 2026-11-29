@@ -13,7 +13,7 @@ Git history, the ADRs and the design docs hold the details.
 
 ## Now
 
-- tmux events, on the tmux-events branch (2026-11-29): the live status and what the same client gives, in [terminals](../ideas/terminals.md#from-tmux), with memory and CPU per Terminal from its scope (the user asked, 2026-11-29); the stress drivers of the night of the terminal-view branch become one script there, as this step needs the same stress.
+- tmux events, on the tmux-events branch (2026-11-29): the live status and what the same client gives, in [terminals](../ideas/terminals.md#from-tmux), with memory and CPU per Terminal from its scope (the user asked, 2026-11-29); the stress drivers of the night of the terminal-view branch stay in the scratch of the main checkout, for the runs of this step only.
 - Then the other steps owed after the terminal-view branch, below: native ways, the sweep of the docs.
 
 ## Owed
