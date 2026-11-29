@@ -117,7 +117,7 @@ class Session:
     panes: int  # more than 1 if someone split it outside hephaistos; the first one counts
     # The lines it keeps above its screen, at most, as its own limit, which a first Screen
     # takes the time of; 0 where the Keeper does not say.
-    history: int = 0
+    history_limit: int = 0
     # The title its program set last, e.g. `lucas@laptop:~/api` as a shell sets it; empty where
     # none did, or it is the host name, which tmux gives a pane as it makes it.
     title: str = ""
@@ -151,7 +151,7 @@ class Screen:
     data: bytes
     columns: int
     rows: int
-    history: int  # the lines the session keeps above its screen, at most, as its own limit
+    history_limit: int  # the lines the session keeps above its screen, at most, as its own limit
 
 
 @dataclass(frozen=True)
@@ -170,8 +170,12 @@ class Resized:
 
 
 @dataclass(frozen=True)
-class Dropped:
-    """The stream dropped output while the reader lagged: `Stream.repaint` gives a Screen."""
+class Discarded:
+    """The stream discarded output while the reader lagged: `Stream.repaint` gives a Screen.
+
+    Discarded, as tmux says of the output of a client in control mode that lags
+    (`control_discard_pane`).
+    """
 
 
 @dataclass(frozen=True)
@@ -182,14 +186,14 @@ class Ended:
 
 
 #: What a stream gives: first a Screen, then the others as they come.
-Event = Screen | Output | Resized | Dropped | Ended
+Event = Screen | Output | Resized | Discarded | Ended
 
 
 class Stream(Protocol):
     """A session shown in a terminal emulator, e.g. a Terminal View: its output, and keys to it.
 
     Its events come as the reader takes them: while it takes none, the stream holds some of the
-    output, then drops it, saying so (`Dropped`); the program never waits for the reader.
+    output, then discards it, saying so (`Discarded`); the program never waits for the reader.
     """
 
     def events(self) -> AsyncIterator[Event]:
@@ -217,7 +221,7 @@ class Stream(Protocol):
         ...
 
     def repaint(self) -> None:
-        """Asks for a Screen, e.g. after `Dropped`; it comes among the events, in its place.
+        """Asks for a Screen, e.g. after `Discarded`; it comes among the events, in its place.
 
         A Screen holds the history too, so may be large: ask once the reader has passed on what
         it took, else on a slow connection it may never catch up.

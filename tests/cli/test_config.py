@@ -56,7 +56,7 @@ def test_show(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ("watcher.interval", "60.0", "default"),
         ("server.enabled", "true", "default"),
         ("server.port", "8264", "default"),
-        ("terminals.history", "10000", "default"),
+        ("terminals.history_limit", "10000", "default"),
         ("terminals.forget_after_days", "30", "default"),
         ("terminals.kill_after_seconds", "5.0", "default"),
         ("terminals.tmux.path", "tmux", "default"),

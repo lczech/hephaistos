@@ -189,7 +189,7 @@ describe("the Events View", () => {
     expect(await screen.findByText("Older events load as you scroll.")).toBeInTheDocument();
     act(() => scrolledToEnd());
     expect(await screen.findByText("Loading older events…")).toBeInTheDocument();
-    await act(() => client.invalidateQueries()); // e.g. a live hint: cancels that ask
+    await act(() => client.invalidateQueries()); // e.g. a live invalidation: cancels that ask
     act(() => answer());
     expect(await screen.findByText("Commit number 1 (abc1)")).toBeInTheDocument();
   });
@@ -329,7 +329,7 @@ describe("the Events View's filters", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Clear all filters" }));
     expect(address()).toBe("events");
-    // Unfiltered, as first asked for: kept current by hints, so not asked again.
+    // Unfiltered, as first asked for: kept current by invalidations, so not asked again.
     expect(await screen.findByText("Commit number 1 (abc1)")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Clear all filters" })).not.toBeInTheDocument();
   });

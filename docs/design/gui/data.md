@@ -4,15 +4,15 @@ How the GUI gets the Server's answers, keeps them current, and what it keeps in 
 
 ## Live updates
 
-The GUI asks the Server again only when its live connection hints at a change, never on a timer (`api/live.ts`).
-`api/live.ts` maps each hint to the queries it covers, by the names in `KEYS`.
-The versions of a file are asked again only after its patch, which they follow, so a hint asks for them once: their key (`VERSIONS_KEY`) is not among `KEYS`, so that no hint, focus nor connecting names them.
-A query still loading anew when a hint, focus or connecting asks again is not cut short, but asked again once it ends, once for all that came meanwhile: hints come up to once a second, and a list of many pages may take longer, which would then never end, nor load its next page.
-Connecting asks again for everything shown, as hints may have been missed meanwhile; the rest is asked again once shown.
+The GUI asks the Server again only when its live connection invalidates what it shows, never on a timer (`api/live.ts`).
+`api/live.ts` maps each invalidation to the queries it covers, by the names in `KEYS`.
+The versions of a file are asked again only after its patch, which they follow, so an invalidation asks for them once: their key (`VERSIONS_KEY`) is not among `KEYS`, so that no invalidation, focus nor connecting names them.
+A query still loading anew when an invalidation, focus or connecting asks again is not cut short, but asked again once it ends, once for all that came meanwhile: invalidations come up to once a second, and a list of many pages may take longer, which would then never end, nor load its next page.
+Connecting asks again for everything shown, as invalidations may have been missed meanwhile; the rest is asked again once shown.
 Each time the page gains focus, it asks again for what changes by hand: the settings, and the working trees of Checkouts (their changes, Diffs and files), as editing a file changes no State.
-At most every 10 s, it also asks for a pass, and again for commits, as the History and Graph Views show them: they change only with git activity, which the pass finds and hints at too.
+At most every 10 s, it also asks for a pass, and again for commits, as the History and Graph Views show them: they change only with git activity, which the pass finds and invalidates too.
 Focus is TanStack's `focusManager`, for which the page's window gaining it counts too, e.g. back from the editor.
-Answers stay current while a View shows them, until a hint, focus or connecting asks again (`staleTime: Infinity`).
+Answers stay current while a View shows them, until an invalidation, focus or connecting asks again (`staleTime: Infinity`).
 One that no View has used for 5 minutes is dropped (the default `gcTime` of TanStack), and asked again once shown.
 
 ## While the next answer loads
@@ -23,7 +23,7 @@ Its bar and title show what was asked at once; what the answer shows is all of t
 - a message about an empty list says that it is loading, or names what was answered, never the filters asked for next;
 - finding in a diff waits for the diff of the file asked for.
 
-A refetch with the same parameters, e.g. on a live hint, keeps what shows, the current match of Find included ([interaction](interaction.md#find)).
+A refetch with the same parameters, e.g. on a live invalidation, keeps what shows, the current match of Find included ([interaction](interaction.md#find)).
 
 ## Connection
 

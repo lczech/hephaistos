@@ -7,7 +7,7 @@ import { renderWithQueries, serve } from "../test/server";
 import { takeTokenFromUrl, token } from "../token";
 import {
   FOCUS_GAP,
-  HINTED,
+  INVALIDATED,
   ON_CONNECT,
   ON_FOCUS,
   ON_FOCUS_GAP,
@@ -70,7 +70,7 @@ describe("the live connection", () => {
     expect(connection()).toEqual({ state: "live", since: Date.now() });
   });
 
-  it("asks again on connecting as hints do, cutting short nothing loading", async () => {
+  it("asks again on connecting as invalidations do, cutting short nothing loading", async () => {
     let asked = 0;
     const waiting: (() => void)[] = [];
     const aborted: boolean[] = [];
@@ -101,22 +101,22 @@ describe("the live connection", () => {
     expect([asked, aborted]).toEqual([3, []]); // once more, for what was missed meanwhile
   });
 
-  it("asks again for what each hint names, and only that", () => {
+  it("asks again for what each invalidation names, and only that", () => {
     const { invalidated } = start();
     act(() => lastSocket().open());
     invalidated.mockClear();
-    act(() => lastSocket().receive({ hints: ["daemon", "log"] }));
+    act(() => lastSocket().receive({ invalidate: ["daemon", "log"] }));
     expect(invalidated.mock.calls).toEqual(keysOf(["daemon", "log"]));
     invalidated.mockClear();
     act(() => lastSocket().receive({ heartbeat: new Date().toISOString() }));
     expect(invalidated).not.toHaveBeenCalled();
   });
 
-  it("asks again on a data hint for what State and Events show, written out", () => {
+  it("asks again on a data invalidation for what State and Events show, written out", () => {
     const { invalidated } = start();
     act(() => lastSocket().open());
     invalidated.mockClear();
-    act(() => lastSocket().receive({ hints: ["data"] }));
+    act(() => lastSocket().receive({ invalidate: ["data"] }));
     expect(invalidated.mock.calls).toEqual(
       keysOf([
         "repositories",
@@ -133,7 +133,7 @@ describe("the live connection", () => {
     );
   });
 
-  it("lets what loads anew end, then asks again once for the hints meanwhile", async () => {
+  it("lets what loads anew end, then asks again once for the invalidations meanwhile", async () => {
     let asked = 0;
     const waiting: (() => void)[] = [];
     const aborted: boolean[] = [];
@@ -157,11 +157,11 @@ describe("the live connection", () => {
     };
     while (client.isFetching() > 0) await answer();
     const before = asked;
-    act(() => lastSocket().receive({ hints: ["data"] }));
+    act(() => lastSocket().receive({ invalidate: ["data"] }));
     expect(asked).toBe(before + 1);
-    // Loading anew, taking longer than the hints a second: not cut short, nor started over.
-    act(() => lastSocket().receive({ hints: ["data"] }));
-    act(() => lastSocket().receive({ hints: ["data"] }));
+    // Loading anew, taking longer than the invalidations a second: not cut short, nor started over.
+    act(() => lastSocket().receive({ invalidate: ["data"] }));
+    act(() => lastSocket().receive({ invalidate: ["data"] }));
     expect([asked, aborted]).toEqual([before + 1, []]);
     await answer();
     expect(asked).toBe(before + 2); // once more, for what changed meanwhile
@@ -311,7 +311,7 @@ describe("the live connection", () => {
     expect(lastSocket().sent).toEqual([JSON.stringify({ token: "renewed" })]);
   });
 
-  it("asks again on focus for what no hint covers", () => {
+  it("asks again on focus for what no invalidation covers", () => {
     const { invalidated } = start();
     invalidated.mockClear();
     wait(60_000); // past the gap since the page opened
@@ -357,7 +357,7 @@ describe("the live connection", () => {
     expect(asked).toHaveBeenCalledTimes(1);
   });
 
-  it("asks again on each focus for what no hint covers, and for commits and a pass only after the gap", async () => {
+  it("asks again on each focus for what no invalidation covers, and for commits and a pass only after the gap", async () => {
     // Passes asked for, as sent: their answers may come later than the timers here run.
     const requests = serve({ "POST /api/observe": () => new Response(null, { status: 204 }) });
     const passes = () => requests.filter((request) => request.method === "POST").length;
@@ -407,7 +407,7 @@ describe("the live connection", () => {
 
   it("keeps every query current somehow", () => {
     const covered = new Set([
-      ...Object.values(HINTED).flat(),
+      ...Object.values(INVALIDATED).flat(),
       ...ON_FOCUS,
       ...ON_FOCUS_GAP,
       ...ON_CONNECT,

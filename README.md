@@ -58,4 +58,4 @@ Set `HEPHAISTOS_HOME` to a scratch directory to keep experiments away from your 
 
 `scripts/worktree_gui.sh start` opens a worktree's GUI in a Desktop window of its own, from a scratch Daemon on a copy of your data ([how](docs/development.md#a-worktrees-gui)).
 
-`uv run scripts/watch_live.py` prints the hints and heartbeats that the Server sends to GUIs (`--port` for another Server).
+`uv run scripts/watch_live.py` prints the invalidations and heartbeats that the Server sends to GUIs (`--port` for another Server).

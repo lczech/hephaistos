@@ -90,7 +90,7 @@ def test_layers_override_key_by_key(tmp_path: Path) -> None:
         "watcher.interval": config.DEFAULT,
         "server.enabled": config.DEFAULT,
         "server.port": config.DEFAULT,
-        "terminals.history": config.DEFAULT,
+        "terminals.history_limit": config.DEFAULT,
         "terminals.forget_after_days": config.DEFAULT,
         "terminals.kill_after_seconds": config.DEFAULT,
         "terminals.tmux.path": config.DEFAULT,

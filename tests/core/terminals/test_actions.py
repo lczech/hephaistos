@@ -1601,7 +1601,7 @@ keeper = TmuxKeeper(
     binary="tmux",
     socket="unused",
     config_file=Path("/nonexistent"),
-    history=0,
+    history_limit=0,
     detect_user_manager=scopes.detect if scoped else lambda: None,
 )
 leftovers = keeper.leftovers(uuid.UUID(os.environ["HEPHAISTOS_TERMINAL"]), scoped=scoped)

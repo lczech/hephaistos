@@ -57,7 +57,7 @@ An open Terminal is at its prompt, shown as idle, as the Core last observed it (
 An ended one is ended, exited with another status, or killed by a signal (`killed by signal 15 (SIGTERM)`, named by the Server, `exit_signal_name`), as the Core says how (`exit_status`, `exit_signal`); one whose ending the Core does not know (`ending_known`), e.g. a shell that exited leaving a job, is ended, as the GUI shows what the Core decides.
 Its bar makes a new Terminal, in the home directory; the Terminals listed are as last observed, so Refresh asks for a pass, which observes them too, and for them again.
 The menu of a row renames it, in a dialog that stays with why a name is refused; restores a lost one; and closes it only at its prompt, as the Core finds it right then: where a program runs, the Server refuses with 409, naming it, and a dialog asks with its message, then what its button does ("'vim' is running in api (lucas@laptop:~/api)." and `"Close terminal" ends what is running in it.`), "Close terminal" closing it then.
-What ignores SIGHUP keeps it closing, as the Core says ([terminals](../core/terminals.md#observing)), with no timer of the GUI: "closing…" for `terminals.kill_after_seconds`, without actions, then the programs the Core names ("'python3' is still running"), the row marked as a warning, and its menu offers only Kill processes; it goes once nothing of it is left, as live hints tell.
+What ignores SIGHUP keeps it closing, as the Core says ([terminals](../core/terminals.md#observing)), with no timer of the GUI: "closing…" for `terminals.kill_after_seconds`, without actions, then the programs the Core names ("'python3' is still running"), the row marked as a warning, and its menu offers only Kill processes; it goes once nothing of it is left, as live invalidations tell.
 Of one whose session went otherwise, with its tmux server, lost or ended, or by itself, ended, e.g. a shell that exited leaving a job started with `nohup`, the programs left of it show at once, as the Core names them so: "lost; 'python3' is still running", "ended; 'make' is still running", "exited with status 2; 'sleep' is still running".
 Such a row is in the tone of open ones, not dimmed, nor a warning, which only a close asked of hephaistos earns, past its grace; its menu offers Kill processes instead of Close terminal, which kills them, then removes it, but a lost one stays lost, offering Restore.
 An action that fails says so in the bar until the next one is done, naming the action, and the Terminal once, in the words of the Core, which names it where the failure is about it, as the notice of one not restored as the GUI opens does: "Could not restore a terminal: 'make' is still running in terminal api; kill it first, or open a new terminal", "Could not close a terminal: tmux timed out after 10 s".
@@ -83,7 +83,7 @@ It connects at once too as the user types or clicks in it while it waits; the ke
 It says why a Restore, close or Kill failed, in the words of the Core: "Could not restore it: 'make' is still running in terminal api; kill it first, or open a new terminal".
 While it connects, it says so; an ended one says how, and that Ctrl+D closes it, which the stream of the Core does, as tmux does for `terminal attach` ([streaming](../core/terminals.md#streaming)).
 Its stream says why it shows nothing, as the Core knows it ([Server](../daemon/server.md#terminals)), and the View shows that, deciding nothing itself: one closed, by the CLI, the Terminals View or another GUI, or by itself, e.g. its shell exited or Ctrl+D closed it, closes its Panel (`close` of its `ViewProps`, the `close` of dockview for its Panel), as a terminal emulator closes a tab, once nothing of it is left; one closing, as hephaistos closed it while programs of it are left, keeps its Panel until none is, and so does one that closed by itself with programs of it left, ended, saying what is left, with Kill; a lost one offers Restore, then shows it; one ended with its last screen gone says so.
-While it shows nothing, a change of its Terminal in the Terminals the GUI knows (`useTerminals`), as live hints tell, has it ask its stream again, as after its own Restore, by one new stream however it learns of it: whether its Terminal is listed, its status, and when its session started, as a restore starts another.
+While it shows nothing, a change of its Terminal in the Terminals the GUI knows (`useTerminals`), as live invalidations tell, has it ask its stream again, as after its own Restore, by one new stream however it learns of it: whether its Terminal is listed, its status, and when its session started, as a restore starts another.
 A change counts from the Terminals as its stream was asked, or as they first came before it said why, not as it said why: so a change that came meanwhile, e.g. a restore elsewhere after the Server found it lost, has it ask once more, and so do Terminals that came only after.
 So it shows its Terminal again once restored, e.g. as the GUI opened, or from the Terminals View, the CLI or another GUI, and closes its Panel once its Terminal closed, e.g. closing or ended with programs left, once nothing of it is left, or killed; the Terminals may still say what they said before its stream went, not having followed yet, which costs one stream more.
 Closing its Panel closes its Terminal, as closing the tab of a terminal emulator does, by every way of closing a Panel or showing another View in its place ([layout](layout.md#closing)).
@@ -144,7 +144,7 @@ The Status View shows the setup of this Machine, its Daemon and what runs, as `h
 - About lists the versions and the system; "Copy Setup and About" copies both as Markdown, every check included without what to do, the home directory as `~` where it starts a path.
 - Paths lists where the Daemon keeps its files ([status](../daemon/status.md#paths)), the home directory as `~`, each followed by a button that copies it in full; below it, what it holds, and its size.
   Copy Setup and About leaves them out, as they name the user.
-- Running shows the Daemon, its process, Watcher and Server, all from one answer: that of `/api/daemon`, which live hints keep current, else the one in the setup.
+- Running shows the Daemon, its process, Watcher and Server, all from one answer: that of `/api/daemon`, which live invalidations keep current, else the one in the setup.
   What to check when the Server cannot be reached is shown above all sections.
 - Against a Daemon older than the GUI, the View still shows, so that it can say to restart the Daemon; that is all it promises of older APIs.
   Where `/api/status` fails, e.g. before API 0.32, or a check raised, Setup says why, and About, Paths and Log say "Not loaded; see Setup"; so does Paths before API 0.35.
@@ -199,7 +199,7 @@ A diff that cannot come offers "Since HEAD" beside the error, as a stack offers 
 ### Stacks
 
 Each file is as high as its lines are likely to be until it comes near the scrolled area; then it is asked for and shown with its versions.
-Asked for again, e.g. on focus or a live hint, a new patch shows once its versions came too; unchanged ones leave it as it is.
+Asked for again, e.g. on focus or a live invalidation, a new patch shows once its versions came too; unchanged ones leave it as it is.
 It is held as high as its patch's rows and separators make it until drawn, so that it changes height once, if at all (`components/diff/height.ts`).
 Once asked for, it is kept however far it is scrolled.
 Files show under their directories' headers, nested in their parents' as Changes nests them; the headers stay in view above the file's header and line up with it.
@@ -323,7 +323,7 @@ Ignored entries show quieter, as does `.git`, git's own, so that the colour says
 A column shows the letter, or a dot for changes below a directory; its tooltip spells out what is staged and what is not.
 A file's size shows its amount, then its unit; a directory's, its number of entries, as GNOME's Files shows it, then `items`; either in a box as wide as the widest, so that all numbers line up.
 The size and the time last modified are columns hidden until shown, as each costs a `stat` per entry: what a directory holds is asked for twice, its names and kinds to show at once, then git's letters and the shown columns' fields to fill in; showing another column keeps the fields shown until its answer comes.
-On a hint or focus, only the second is asked again, as it holds the names too.
+On an invalidation or focus, only the second is asked again, as it holds the names too.
 Icons say what an entry is: a directory, open or not; a Checkout's top, registered; a symlink, to a file or a directory, or pointing nowhere, in the problem colour; a directory this user may not list (403); else a file's kind.
 A file's kind comes from its name: exact names first, ours then GitHub's Linguist's (`CMakeLists.txt`), but for locks and configs, which our extensions say better than Linguist's formats (`uv.lock`); then extensions, our own table first, for binary files and some we show otherwise, then Linguist's, by the language's type or, for a few, the language (`components/files/kinds.ts`).
 Extensions Linguist leaves undecided, as languages of different types claim them, are listed in a test, so that an update leaving more fails there.
@@ -332,7 +332,7 @@ Pointing at a row shows its links after its name: a new Terminal in a directory;
 Its menu has them too, after going into a directory, then copying its absolute path, and its path in its Checkout.
 What was copied shows in the status bar for a while (`notice.ts`).
 A file's row is marked while a Diff of it comparing the working tree, either way, is shown in any Group, from wherever it was opened: it is about the file as the Explorer shows it, on disk; a commit's changes or the staged ones are not.
-It is asked again on a hint, on focus and by its reload button.
+It is asked again on an invalidation, on focus and by its reload button.
 The Explorer opens from the row of a Checkout in Repositories, limited to it (`root`), and from the View menu, at the home directory.
 Its menu has the new Terminal, "Terminal", after going into a directory.
 
@@ -340,7 +340,7 @@ Its menu has the new Terminal, "Terminal", after going into a directory.
 
 The Explorer finds files and directories below its Directory by name, in the find row ([interaction](interaction.md#find)), opened by its bar's button or Ctrl+F.
 It matches names as typed, or, where what is typed has a `/`, paths below the Directory: `explorer/col`.
-The Server lists every path below once as the row opens (`/api/files/paths`), and the find row's worker matches them, so typing asks for nothing; the list is asked again on focus and by the reload button, not on hints, as listing all may take seconds.
+The Server lists every path below once as the row opens (`/api/files/paths`), and the find row's worker matches them, so typing asks for nothing; the list is asked again on focus and by the reload button, not on invalidations, as listing all may take seconds.
 It finds what the tree would show: hidden entries only while they show; what git ignores only with the row's own toggle (`ignored` in the fragment), as ignored directories such as `node_modules` would drown the rest.
 The tree shows only the matches, in the directories holding them, each directory its own row, not joined, as each may be a match; a directory matched that holds no other match opens to all it holds.
 It shows the first 1,000 paths matched, in the order listed, and the row says so, as it says when listing stopped at `files.max_paths` or after `files.search_seconds`; its limit counts paths, not matches, as a name may match many times.

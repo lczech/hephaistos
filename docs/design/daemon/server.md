@@ -141,7 +141,7 @@ It streams only the Terminals of its own Machine, and never relays the stream of
 It is admitted as a live connection is, its first message giving the size of the View besides the token, else it closes with 1008; a renewed token closes it within a second, as it does live connections.
 It receives and checks the token from the start, also while the stream starts, so that a View that leaves, or a renewed token, ends the stream before its first Screen; what the View sends meanwhile, e.g. its colours, is held and passed to the stream once it started, in order; past 64 messages, the Server reads no more until then, so that nothing is dropped.
 A first Screen that does not come within the time the stream gives it closes the connection with 1011 ([streaming](../core/terminals.md#streaming)).
-The View sends keys as binary messages, and its size, its colours, acknowledgements and a close as JSON; the Server sends output as binary messages, a Screen as JSON with its size, the history limit of its pane (`history`) and its `length`, followed by its bytes in binary messages of at most 64 KiB (`SCREEN_PART`), and new sizes, output dropped, the end of the program and what became of a close as JSON.
+The View sends keys as binary messages, and its size, its colours, acknowledgements and a close as JSON; the Server sends output as binary messages, a Screen as JSON with its size, the history limit of its pane (`history_limit`) and its `length`, followed by its bytes in binary messages of at most 64 KiB (`SCREEN_PART`), and new sizes, output discarded (`{"discarded": true}`), the end of the program and what became of a close as JSON.
 The Server checks the JSON of the View strictly, by the schema of each message, which its first key names (`ack`, `resize`, `colours`, `close`, in that order; other keys beside mean nothing): a count of bytes is an integer from 0, a size from 2 to 1000 columns and rows, a colour `#rrggbb`, and `only_at_prompt` a boolean, so `true` is no count; it logs a message it cannot read, and passes it over.
 A WebSocket delivers only whole messages, so a large Screen in one would bring nothing on a slow link for longer than the View waits for a message, which then connects again and again ([connection](../gui/data.md#connection)); the View gathers the parts, then shows the Screen.
 The Server finds the session to show by one listing of tmux, of the panes of that Terminal alone (`list-panes -f`), each command of which has the deadline of tmux commands, where tmux lists one session alone holding the ID, and the row stored for the Terminal has a session too.
@@ -180,18 +180,18 @@ The schema declares this shape as every endpoint's `default` answer.
 
 ## Live
 
-`/api/live` is a WebSocket over which the Server hints at what changed, e.g. `{"hints": ["data", "daemon", "log"]}`.
-Hints never carry the data; GUIs ask the endpoints again.
+`/api/live` is a WebSocket over which the Server invalidates what changed, e.g. `{"invalidate": ["data", "daemon", "log"]}`.
+Invalidations never carry the data; GUIs ask the endpoints again.
 While any connection is open, one loop looks every second, and at once after `POST /api/observe`.
 It looks at the `data_version` of the database, at the status of the Daemon except its counts (which asking again changes), and at the size of the log.
 It reads the database in a thread of its own, as SQLite requires, and closes it there once no connection is open, also when cancelled, e.g. as the Server stops.
-A `data` hint also has the Daemon look at the Terminals that close ([daemon](daemon.md#running)), as another process, e.g. `terminal close`, may have left one closing; a hint does not say what changed, and a look that finds none closing only reads.
+A `data` invalidation also has the Daemon look at the Terminals that close ([daemon](daemon.md#running)), as another process, e.g. `terminal close`, may have left one closing; an invalidation does not say what changed, and a look that finds none closing only reads.
 A heartbeat every 10 s lets GUIs notice a Server that hangs, or a connection that stalls without closing, e.g. half open after a suspend; streams send it too.
-With each heartbeat, the loop checks that the clock did not move without a `data` hint; it logs a change it missed, and hints it.
-A client that falls behind is closed, rather than sent fewer hints.
+With each heartbeat, the loop checks that the clock did not move without a `data` invalidation; it logs a change it missed, and invalidates it.
+A client that falls behind is closed, rather than sent fewer invalidations.
 Renewing the token closes all connections.
 Browsers let any page open WebSockets to localhost, so a connection with an `Origin` must come from the page of the Server.
-Each endpoint names what keeps it current (`KEPT_CURRENT`): a hint, the GUI gaining focus, or reconnecting.
+Each endpoint names what keeps it current (`KEPT_CURRENT`): an invalidation, the GUI gaining focus, or reconnecting.
 A test holds these names to the endpoints.
 The messages are in the OpenAPI schema.
 

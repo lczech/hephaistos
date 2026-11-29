@@ -27,7 +27,7 @@ from hypothesis import strategies as st
 import support
 from hephaistos.core.terminals import tmux_stream
 from hephaistos.core.terminals.keeper import (
-    Dropped,
+    Discarded,
     Ended,
     Event,
     KeeperError,
@@ -294,7 +294,7 @@ def replayed(keeper: TmuxKeeper, tmp_path: Path, data: bytes, size: tuple[int, i
 
 #: A program that writes until the file `stop` appears, then a title, `done`, after its last step.
 WRITERS = {
-    "history": """
+    "history_limit": """
         import os, sys, time
         for i in range(300):
             line = f"\\x1b[3{i % 8}mline {i}\\x1b[0m of the history, with words to wrap "
@@ -645,9 +645,9 @@ def test_the_first_screen_gives_no_title_if_none_was_set(
 def test_the_first_screen_says_the_history_limit_of_the_pane(
     keeper: TmuxKeeper, tmp_path: Path
 ) -> None:
-    """As tmux has it: `terminals.history` as the pane was made; before tmux 3.7, it keeps that
-    one, and from 3.7 it takes another `history-limit` set later."""
-    other = keeper_like(keeper, history=1234)
+    """As tmux has it: `terminals.history_limit` as the pane was made; before tmux 3.7, it keeps
+    that one, and from 3.7 it takes another `history-limit` set later."""
+    other = keeper_like(keeper, history_limit=1234)
     session = new(other, tmp_path, None)
 
     async def scenario() -> Screen:
@@ -657,13 +657,13 @@ def test_the_first_screen_says_the_history_limit_of_the_pane(
                 return event
         raise AssertionError
 
-    assert run(scenario()).history == 1234
+    assert run(scenario()).history_limit == 1234
     tmux(keeper, "set-option", "-g", "history-limit", "50")
     keeper.check()
     assert keeper.version is not None
     limit = tmux(keeper, "display-message", "-p", "-t", session.key, "#{history_limit}")
     assert int(limit) == (50 if keeper.version >= (3, 7) else 1234)
-    assert run(scenario()).history == int(limit)
+    assert run(scenario()).history_limit == int(limit)
 
 
 # Keys.
@@ -1152,7 +1152,7 @@ def test_a_cancelled_close_still_detaches(keeper: TmuxKeeper, tmp_path: Path, af
 
 
 def silent_stream(
-    tmp_path: Path, *, ignoring_sigterm: bool = False, history: int = 0
+    tmp_path: Path, *, ignoring_sigterm: bool = False, history_limit: int = 0
 ) -> tmux_stream.TmuxStream:
     """A stream whose client never answers; its process ID is in `tmp_path / "pid"` once it runs.
 
@@ -1171,7 +1171,7 @@ def silent_stream(
         created_at=datetime.now(UTC),
         active_at=datetime.now(UTC),
         panes=1,
-        history=history,
+        history_limit=history_limit,
     )
     command = silent_client(tmp_path / "pid", ignoring_sigterm=ignoring_sigterm)
     return tmux_stream.TmuxStream(command, (3, 4), session, SIZE)
@@ -1269,7 +1269,7 @@ def test_the_first_screen_may_take_longer_for_a_longer_history(
     assert tmux_stream.first_timeout(1_000_000) == pytest.approx(110.0)
     monkeypatch.setattr(tmux_stream, "FIRST_TIMEOUT", 0.5)
     monkeypatch.setattr(tmux_stream, "CLOSE_TIMEOUT", 0.3)
-    stream = silent_stream(tmp_path, history=5000)
+    stream = silent_stream(tmp_path, history_limit=5000)
 
     async def scenario() -> float:
         start = asyncio.get_running_loop().time()
@@ -1376,7 +1376,7 @@ def test_a_stream_not_read_discards_output_says_so_and_repaints(
                 return "tick" in tmux(keeper, "capture-pane", "-p", "-t", session.key)
 
             await asyncio.to_thread(eventually, written)
-            events = await collect(stream, lambda found: isinstance(found[-1], Dropped))
+            events = await collect(stream, lambda found: isinstance(found[-1], Discarded))
             stream.repaint()
             repainted = await collect(stream, lambda found: isinstance(found[-1], Screen))
             after = await collect(stream, lambda found: b"tick" in output(found))
@@ -1387,7 +1387,7 @@ def test_a_stream_not_read_discards_output_says_so_and_repaints(
     before, after = run(scenario())
     kinds = [type(event) for event in before]
     assert kinds[0] is Screen
-    assert Dropped in kinds
+    assert Discarded in kinds
     screen = before[-1]
     assert isinstance(screen, Screen)
     assert b"300000" in screen.data

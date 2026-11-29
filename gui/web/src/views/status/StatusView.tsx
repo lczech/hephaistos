@@ -183,7 +183,7 @@ const ADDRESS = { kind: "status", params: {} };
 /**
  * The setup of this Machine, its Daemon, and what runs, as `hephaistos status` shows them: the
  * setup as the Daemon checks it while this shows, and how the Daemon is doing, kept current by
- * live hints. Refresh also asks for a pass, which the last pass shows.
+ * live invalidations. Refresh also asks for a pass, which the last pass shows.
  */
 export function StatusView() {
   const status = useStatus(useIsShown()(ADDRESS));

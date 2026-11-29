@@ -1,11 +1,12 @@
-"""Live connections: a WebSocket per GUI, over which the Server hints at what changed.
+"""Live connections: a WebSocket per GUI, over which the Server invalidates what changed.
 
-Hints carry no data: a GUI asks the API again for what they name. One loop looks for changes
-every second while any connection is open, and sends a heartbeat every ten, so that GUIs notice
-a Server that hangs. A change to the database also has the Daemon look at the Terminals that
-close, as one may be closed by another process, e.g. the CLI. A client that falls behind is
-closed rather than sent fewer hints, so that none goes missing: a GUI that reconnects asks again
-for everything.
+Invalidations carry no data: a GUI asks the API again for what they name, as with the
+invalidations of client-side caching in Redis and `invalidateQueries` of TanStack Query. One
+loop looks for changes every second while any connection is open, and sends a heartbeat every
+ten, so that GUIs notice a Server that hangs. A change to the database also has the Daemon look
+at the Terminals that close, as one may be closed by another process, e.g. the CLI. A client
+that falls behind is closed rather than sent fewer invalidations, so that none goes missing: a
+GUI that reconnects asks again for everything.
 """
 
 import asyncio
@@ -50,7 +51,7 @@ RENEWED = "the token was renewed; see `hephaistos daemon token`"
 
 log = logging.getLogger(__name__)
 
-Hint = Literal["data", "daemon", "log"]  # what changed: the database, the Daemon, the log
+Invalidation = Literal["data", "daemon", "log"]  # what changed: the database, the Daemon, the log
 
 
 class LiveTokenJson(TypedDict):
@@ -59,10 +60,10 @@ class LiveTokenJson(TypedDict):
     token: str
 
 
-class LiveHintsJson(TypedDict):
+class LiveInvalidateJson(TypedDict):
     """What changed; the client asks the API again for what shows it."""
 
-    hints: list[Hint]
+    invalidate: list[Invalidation]
 
 
 class HeartbeatJson(TypedDict):
@@ -76,10 +77,10 @@ def heartbeat() -> HeartbeatJson:
     return HeartbeatJson(heartbeat=_now().isoformat())
 
 
-type Message = LiveHintsJson | HeartbeatJson
+type Message = LiveInvalidateJson | HeartbeatJson
 
 #: The messages, for the API's schema, which describes only what HTTP endpoints use.
-MESSAGES = (LiveTokenJson, LiveHintsJson, HeartbeatJson)
+MESSAGES = (LiveTokenJson, LiveInvalidateJson, HeartbeatJson)
 
 
 @dataclass(frozen=True)
@@ -127,34 +128,34 @@ class Looker:
         self._inode: int | None = None  # of the database file, while open
         self._sessions = contextlib.ExitStack()
         self._failure: str | None = None  # why the database cannot be read, once logged
-        self._seen: dict[Hint, object] | None = None
-        self._hinted_clock: Timestamp | None = None  # the clock when data was last hinted
+        self._seen: dict[Invalidation, object] | None = None
+        self._invalidated_clock: Timestamp | None = None  # the clock when data was last invalidated
 
-    def detectors(self) -> dict[Hint, Callable[[], object]]:
-        """How each hint's subject looks now; a hint is due when that changes."""
+    def detectors(self) -> dict[Invalidation, Callable[[], object]]:
+        """How each invalidation's subject looks now; an invalidation is due when that changes."""
         return {"data": self._data, "daemon": self._daemon, "log": self._log}
 
-    def changes(self, *, check: bool = False) -> list[Hint]:
-        """The hints due since last time; none the first time.
+    def changes(self, *, check: bool = False) -> list[Invalidation]:
+        """The invalidations due since last time; none the first time.
 
-        With `check`, also checks that the clock did not move without a `data` hint, which
-        would mean that a change went unnoticed: it is logged, and hinted.
+        With `check`, also checks that the clock did not move without a `data` invalidation, which
+        would mean that a change went unnoticed: it is logged, and invalidated.
         """
         clock = self._clock() if check else None
-        now: dict[Hint, object] = {hint: look() for hint, look in self.detectors().items()}
+        now: dict[Invalidation, object] = {name: look() for name, look in self.detectors().items()}
         seen, self._seen = self._seen, now
         if seen is None:
-            self._hinted_clock = self._clock()
+            self._invalidated_clock = self._clock()
             return []
-        changed: list[Hint] = [hint for hint, value in now.items() if value != seen[hint]]
+        changed: list[Invalidation] = [name for name, value in now.items() if value != seen[name]]
         if "data" in changed:
-            self._hinted_clock = self._clock()
-        elif clock is not None and clock != self._hinted_clock:
+            self._invalidated_clock = self._clock()
+        elif clock is not None and clock != self._invalidated_clock:
             log.warning(
-                "missed a database change; sending a hint now",
-                extra={"clock": clock, "hinted_clock": self._hinted_clock},
+                "missed a database change; sending an invalidation now",
+                extra={"clock": clock, "invalidated_clock": self._invalidated_clock},
             )
-            self._hinted_clock = clock
+            self._invalidated_clock = clock
             changed.insert(0, "data")
         return changed
 
@@ -174,7 +175,7 @@ class Looker:
         except (OSError, HephaistosError, sqlite3.Error) as error:
             self.close()
             if str(error) != self._failure:
-                log.warning("live hints cannot read the database: %s", error)
+                log.warning("live invalidations cannot read the database: %s", error)
                 self._failure = str(error)
             return None
         self._failure = None
@@ -192,7 +193,7 @@ class Looker:
     def _daemon(self) -> object:
         """The Daemon's status as the GUI shows it, but for the Server's counts.
 
-        The counts change with every request, so a hint for them would bring the next one.
+        The counts change with every request, so an invalidation for them would bring the next one.
         """
         found = status.read(self._paths.state_dir)
         if found is None:
@@ -223,7 +224,7 @@ def _now() -> datetime:
 
 
 class Live:
-    """The live connections, and the loop that hints at what changed while any are open."""
+    """The live connections, and the loop that invalidates what changed while any are open."""
 
     def __init__(
         self,
@@ -233,10 +234,11 @@ class Live:
         *,
         closing: Callable[[], None] | None = None,
     ) -> None:
-        """Hints at changes in `paths`, counting connections in `counts`, admitted by `guard`.
+        """Invalidates what changed in `paths`, with the connections in `counts`, by `guard`.
 
         `closing`, if given, has the Daemon look at the Terminals that close, after each `data`
-        hint: a hint does not say what changed, and a look finding none closing only reads.
+        invalidation: an invalidation does not say what changed, and a look finding none closing
+        only reads.
         """
         self._paths = paths
         self._counts = counts
@@ -251,7 +253,7 @@ class Live:
         self._woken.set()
 
     async def serve(self, websocket: WebSocket) -> None:
-        """A live connection: refused, or sent hints and heartbeats until either side closes."""
+        """A live connection: refused, or sent invalidations and heartbeats until it closes."""
         where = websocket.client.host if websocket.client else "?"
         if (reason := self._guard.socket_refusal(websocket)) is not None:
             self._guard.refused("live connection", where, reason)
@@ -299,7 +301,7 @@ class Live:
                 client.close(REFUSED, RENEWED)
 
     async def _run(self) -> None:
-        """Hints at changes while any client is connected; on failure, closes them all."""
+        """Invalidates what changed while any client is connected; on failure, closes them all."""
         loop = asyncio.get_running_loop()
         looker = Looker(self._paths)
         with ThreadPoolExecutor(1, thread_name_prefix="live") as thread:
@@ -312,19 +314,19 @@ class Live:
                     self._woken.clear()  # before looking, so that a wake meanwhile counts
                     beat = time.monotonic() >= next_heartbeat
                     look = functools.partial(looker.changes, check=beat)
-                    hints = await loop.run_in_executor(thread, look)
+                    invalidations = await loop.run_in_executor(thread, look)
                     self._close_renewed()
-                    if hints:
-                        self._send(LiveHintsJson(hints=hints))
-                    if "data" in hints and self._closing is not None:
+                    if invalidations:
+                        self._send(LiveInvalidateJson(invalidate=invalidations))
+                    if "data" in invalidations and self._closing is not None:
                         self._closing()
                     if beat:
                         self._send(heartbeat())
                         next_heartbeat = time.monotonic() + HEARTBEAT
             except Exception:
-                log.exception("live hints failed")
+                log.exception("live invalidations failed")
                 for client in list(self._clients):
-                    client.close(FAILED, "live hints failed; see the log")
+                    client.close(FAILED, "live invalidations failed; see the log")
             finally:
                 # Before the next await: a client joining while this one closes starts its own.
                 self._loop = None

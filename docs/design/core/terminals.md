@@ -40,7 +40,7 @@ On top, only what the server needs:
 - extended keys (e.g. Shift+Enter) and focus events;
 - a short escape time, so Esc does not lag;
 - the server staying after its last session, so that no server means it crashed or was killed;
-- `history-limit` from `terminals.history`, which a pane takes as it is made, and from tmux 3.7 also once it changes (the manual of tmux before 3.7 says so; a test checks both);
+- `history-limit` from `terminals.history_limit`, which a pane takes as it is made, and from tmux 3.7 also once it changes (the manual of tmux before 3.7 says so; a test checks both);
 - `update-environment` with the variables of a desktop session, see below;
 - `remain-on-exit`, and a hook for panes that end, see below.
 
@@ -158,7 +158,7 @@ Closing an ended Terminal closes its pane; killing it also ends what its command
 ### Streaming
 
 A stream shows a session in a terminal emulator, e.g. a Terminal View, until it closes, which detaches and leaves the session running.
-It gives events, as the reader takes them: first a Screen, all the session shows, then the output of its program, its new size, output discarded (`Dropped`), its end; it takes keys, sizes and colours.
+It gives events, as the reader takes them: first a Screen, all the session shows, then the output of its program, its new size, output discarded (`Discarded`), its end; it takes keys, sizes and colours.
 A **Screen** (`keeper.Screen`) is the bytes that bring a fresh terminal emulator of its size to show all the session shows, with that size and the history limit of the pane.
 It holds more than the screen of tmux and xterm.js, which is the visible rows alone: the title, the history above them, the normal screen under the alternate one, the cursor, the scroll region, the modes and an incomplete escape sequence, as below.
 It knows nothing of tmux, so that another Keeper gives the same.

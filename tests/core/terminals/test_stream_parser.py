@@ -12,7 +12,7 @@ from hypothesis import strategies as st
 
 from hephaistos.core.terminals import tmux_stream
 from hephaistos.core.terminals.keeper import (
-    Dropped,
+    Discarded,
     Ended,
     Ending,
     Event,
@@ -363,7 +363,7 @@ def test_output_blocks_go_to_their_command_list_also_after_a_failure() -> None:
     def done(name: str):  # noqa: ANN202
         def handler(blocks: list[OutputBlock]) -> list[Event]:
             got.append((name, [block.ok for block in blocks]))
-            return [Screen(name.encode(), 1, 1, history=0)]
+            return [Screen(name.encode(), 1, 1, history_limit=0)]
 
         return handler
 
@@ -379,10 +379,10 @@ def test_output_blocks_go_to_their_command_list_also_after_a_failure() -> None:
     ]
     assert events == [
         [],
-        [Screen(b"failing at the second", 1, 1, history=0)],
-        [Screen(b"not parsed", 1, 1, history=0)],
+        [Screen(b"failing at the second", 1, 1, history_limit=0)],
+        [Screen(b"not parsed", 1, 1, history_limit=0)],
         [],
-        [Screen(b"fine", 1, 1, history=0)],
+        [Screen(b"fine", 1, 1, history_limit=0)],
     ]
 
 
@@ -418,7 +418,7 @@ def taken(queue: OutputQueue) -> list[Event]:
 def test_an_output_queue_holds_events_in_order() -> None:
     queue = OutputQueue(10)
     events: list[Event] = [
-        Screen(b"s", 80, 24, history=0),
+        Screen(b"s", 80, 24, history_limit=0),
         Output(b"12345"),
         Resized(90, 30),
         Output(b"678"),
@@ -432,7 +432,7 @@ def test_an_output_queue_holds_events_in_order() -> None:
 def test_past_its_limit_an_output_queue_discards_output_until_resumed() -> None:
     queue = OutputQueue(10)
     for event in (
-        Screen(b"s", 80, 24, history=0),
+        Screen(b"s", 80, 24, history_limit=0),
         Output(b"123456"),
         Resized(90, 30),
         Output(b"78901"),
@@ -442,47 +442,47 @@ def test_past_its_limit_an_output_queue_discards_output_until_resumed() -> None:
     for event in (Output(b"discarded"), Resized(100, 40), ended):
         queue.put(event)
     queue.resume()
-    queue.put(Screen(b"again", 100, 40, history=0))
+    queue.put(Screen(b"again", 100, 40, history_limit=0))
     queue.put(Output(b"after"))
     queue.end()
-    assert taken(queue) == [Screen(b"again", 100, 40, history=0), ended, Output(b"after")]
+    assert taken(queue) == [Screen(b"again", 100, 40, history_limit=0), ended, Output(b"after")]
 
 
 def test_a_screen_replaces_all_an_output_queue_holds_but_an_end() -> None:
     queue = OutputQueue(10)
     ended = Ended(Ending(exit_status=0, exit_signal=None, ended_at=None))
     for event in (
-        Screen(b"s", 80, 24, history=0),
+        Screen(b"s", 80, 24, history_limit=0),
         Output(b"12"),
         Resized(90, 30),
-        Dropped(),
+        Discarded(),
         ended,
     ):
         queue.put(event)
-    queue.put(Screen(b"again", 90, 30, history=0))
+    queue.put(Screen(b"again", 90, 30, history_limit=0))
     queue.end()
-    assert taken(queue) == [Screen(b"again", 90, 30, history=0), ended]
+    assert taken(queue) == [Screen(b"again", 90, 30, history_limit=0), ended]
 
 
 def test_an_output_queue_holds_at_least_twice_the_last_screen() -> None:
     async def scenario() -> list[list[Event | None]]:
         queue, taken = OutputQueue(10), list[list[Event | None]]()
-        queue.put(Screen(b"s" * 20, 80, 24, history=0))
+        queue.put(Screen(b"s" * 20, 80, 24, history_limit=0))
         queue.put(Output(b"x" * 40))  # fits: twice the Screen
         taken.append([await queue.take(), await queue.take()])
         queue.put(Output(b"x" * 41))  # past it
         taken.append([await queue.take()])
         queue.resume()
-        queue.put(Screen(b"s", 80, 24, history=0))  # smaller: the least again
+        queue.put(Screen(b"s", 80, 24, history_limit=0))  # smaller: the least again
         queue.put(Output(b"z" * 11))
         queue.end()
         taken.append([*await until_end(queue)])
         return taken
 
     assert asyncio.run(scenario()) == [
-        [Screen(b"s" * 20, 80, 24, history=0), Output(b"x" * 40)],
-        [Dropped()],
-        [Screen(b"s", 80, 24, history=0), Dropped()],
+        [Screen(b"s" * 20, 80, 24, history_limit=0), Output(b"x" * 40)],
+        [Discarded()],
+        [Screen(b"s", 80, 24, history_limit=0), Discarded()],
     ]
 
 
@@ -522,7 +522,9 @@ ENDED = Ended(Ending(exit_status=0, exit_signal=None, ended_at=datetime(2026, 1,
 #: What an output queue is asked to do: put an event, resume, end (discarding or not), or give one.
 QUEUE_STEPS = st.one_of(
     st.integers(0, 2 * 1024 * 1024).map(lambda size: ("put", Output(b"o" * size))),
-    st.integers(0, 1024 * 1024).map(lambda size: ("put", Screen(b"s" * size, 80, 24, history=0))),
+    st.integers(0, 1024 * 1024).map(
+        lambda size: ("put", Screen(b"s" * size, 80, 24, history_limit=0))
+    ),
     st.just(("put", Resized(80, 24))),
     st.just(("put", ENDED)),
     st.just(("resume", None)),
@@ -541,7 +543,7 @@ def held(queue: OutputQueue) -> list[Event]:
 def test_an_output_queue_keeps_its_limit_and_its_end_whatever_it_is_asked(
     steps: list[tuple[str, Event | bool | None]], least: int
 ) -> None:
-    """It counts the output it holds, within its limit; holds at most one Dropped, and a Screen
+    """It counts the output it holds, within its limit; holds at most one Discarded, and a Screen
     only first; and loses no Ended put until taken or ended discarding."""
 
     async def scenario() -> None:
@@ -563,7 +565,7 @@ def test_an_output_queue_keeps_its_limit_and_its_end_whatever_it_is_asked(
             events = held(queue)
             output = sum(len(event.data) for event in events if isinstance(event, Output))
             assert queue._bytes == output <= queue.limit  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-            assert sum(isinstance(event, Dropped) for event in events) <= 1
+            assert sum(isinstance(event, Discarded) for event in events) <= 1
             assert not ending_held or any(isinstance(event, Ended) for event in events)
             assert [i for i, event in enumerate(events) if isinstance(event, Screen)] in ([], [0])
         queue.end()

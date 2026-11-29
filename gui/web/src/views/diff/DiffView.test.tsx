@@ -291,7 +291,7 @@ describe("the Diff View", () => {
     }
   });
 
-  it("asks again on a hint for the versions once, after the patch", async () => {
+  it("asks again on an invalidation for the versions once, after the patch", async () => {
     exactRequests(); // counts what it asks
     const requests = serve({
       ...ASIDE,
@@ -315,7 +315,7 @@ describe("the Diff View", () => {
     const versions = () =>
       requests.filter((request) => new URL(request.url).pathname === "/api/diff/files").length;
     const before = versions();
-    act(() => lastSocket().receive({ hints: ["data"] }));
+    act(() => lastSocket().receive({ invalidate: ["data"] }));
     await waitFor(() => expect(versions()).toBe(before + 1));
     await expectSettled();
     expect(versions()).toBe(before + 1);

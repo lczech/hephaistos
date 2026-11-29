@@ -142,7 +142,7 @@ def _ports(found: list[Paths]) -> frozenset[int]:
 
 def _keeper(socket: str) -> TmuxKeeper:
     """A Keeper on `socket`, for where it is: one that runs nothing."""
-    return TmuxKeeper(binary="tmux", socket=socket, config_file=Path(os.devnull), history=0)
+    return TmuxKeeper(binary="tmux", socket=socket, config_file=Path(os.devnull), history_limit=0)
 
 
 def real_places() -> Places:

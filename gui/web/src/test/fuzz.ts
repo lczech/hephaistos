@@ -1,8 +1,8 @@
-// Fuzzed tests: the same tests, with the stand-in for the Server answering after random delays,
-// so in any order, and every query refetched at random moments, as live hints and reconnects do.
-// Off unless a seed is given (`scripts/test_gui_fuzzed.sh`): each test then draws from a
-// generator of its own, seeded by that seed and its name, so a failure replays with its seed,
-// as far as the order of its requests does not depend on time itself.
+// Fuzzed tests: the same tests, with the stand-in for the Server answering after random delays, so
+// in any order, and every query refetched at random moments, as live invalidations and reconnects
+// do. Off unless a seed is given (`scripts/test_gui_fuzzed.sh`): each test then draws from a
+// generator of its own, seeded by that seed and its name, so a failure replays with its seed, as
+// far as the order of its requests does not depend on time itself.
 
 import type { QueryClient } from "@tanstack/react-query";
 import { inject } from "vitest";
@@ -20,7 +20,7 @@ const MAX_DELAY = 200;
 /** How long between refetches at random, in ms: at least, and at most, from when the last one
  * has settled, so that they come less often where answers take longer, e.g. under load. Each
  * cancels what is being fetched, so more often than a few answers take would starve a list of
- * several pages, which live hints, seconds apart, never do. */
+ * several pages, which live invalidations, seconds apart, never do. */
 const REFETCH_EVERY = [300, 1500] as const;
 /** How long a test waits for what it finds, in ms, when fuzzed: answers come later. */
 export const FUZZED_WAIT = 3000;

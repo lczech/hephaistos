@@ -252,7 +252,7 @@ describe("the Terminal View", () => {
     act(() => last().open());
     expect(last().messages).toEqual([{ token: "secret", columns: 100, rows: 30 }]);
     act(() => {
-      last().screen({ columns: 100, rows: 30, history: 10_000 }, "$ ");
+      last().screen({ columns: 100, rows: 30, history_limit: 10_000 }, "$ ");
       last().bytes("ls\r\n");
     });
     await waitFor(() => expect(xterm.written).toEqual(["(reset)", "$ ", "ls\r\n"]));
@@ -464,9 +464,10 @@ describe("the Terminal View", () => {
     });
     await screen.findByText(/This terminal is lost/);
     await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
-    await expectSettled(); // drawn with it, as a live hint would come a while before the next
+    // Drawn with it, as a live invalidation would come a while before the next.
+    await expectSettled();
     expect(FakeStreamSocket.opened).toHaveLength(2); // unchanged: not asked again
-    // Restored from the Terminals View, the CLI or another GUI, which a live hint tells.
+    // Restored from the Terminals View, the CLI or another GUI, which a live invalidation tells.
     listed = { ...open, tpgid: 4343, started_at: secondsAgo(0) };
     await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(3));
@@ -474,7 +475,7 @@ describe("the Terminal View", () => {
     expect(screen.queryByRole("button", { name: "Restore" })).toBeNull();
     act(() => last().open());
     act(() => {
-      last().screen({ columns: 100, rows: 30, history: 10_000 }, "$ ");
+      last().screen({ columns: 100, rows: 30, history_limit: 10_000 }, "$ ");
     });
     await waitFor(() => expect(xterm.written.at(-1)).toBe("$ "));
     await expectSettled();
@@ -672,7 +673,7 @@ describe("the Terminal View", () => {
       last().drop(1000);
     });
     await waitFor(() => expect(found).toBe("kept")); // its Panel stays, showing what is left
-    await act(() => client.invalidateQueries({ queryKey: KEYS.terminals })); // by a live hint
+    await act(() => client.invalidateQueries({ queryKey: KEYS.terminals })); // an invalidation
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2));
     act(() => last().open());
     act(() => {
@@ -957,7 +958,7 @@ describe("the Terminal View", () => {
       last().json({ gone: "closing", gone_because: null });
       last().drop(1000);
     });
-    await act(() => client.invalidateQueries({ queryKey: KEYS.terminals })); // by a live hint
+    await act(() => client.invalidateQueries({ queryKey: KEYS.terminals })); // an invalidation
     // Its row changed since its stream was asked: asked again, which says the same.
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(2));
     act(() => last().open());
@@ -1067,7 +1068,8 @@ describe("the Terminal View", () => {
     await waitFor(() =>
       expect(requests.some((request) => request.url.endsWith(`/${ID}/kill`))).toBe(true),
     );
-    // What was left went, which a live hint tells: lost still, so its stream is not asked again.
+    // What was left went, which a live invalidation tells: lost still, so its stream is not asked
+    // again.
     await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
     expect(
       await screen.findByText(
@@ -1182,9 +1184,9 @@ describe("the Terminal View", () => {
     await waitFor(() => expect(FakeStreamSocket.opened).toHaveLength(1));
     act(() => last().open());
     act(() => {
-      last().screen({ columns: 100, rows: 30, history: 500 }, "$ ");
+      last().screen({ columns: 100, rows: 30, history_limit: 500 }, "$ ");
       last().bytes("ls\r\n");
-      last().screen({ columns: 100, rows: 30, history: 50 }, "$ "); // e.g. after a drop
+      last().screen({ columns: 100, rows: 30, history_limit: 50 }, "$ "); // e.g. after a drop
     });
     await waitFor(() =>
       expect(xterm.written).toEqual(["(reset)", "$ ", "ls\r\n", "(reset)", "$ "]),

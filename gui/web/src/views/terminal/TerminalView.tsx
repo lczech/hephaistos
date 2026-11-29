@@ -97,8 +97,8 @@ function themed(element: Element, name: string): string {
 
 /** Rows kept above the screen for the history tmux keeps of a pane, as its Screen says: as
  * many, and a tenth more, as tmux drops a tenth of a full history at once. */
-export function scrollbackFor(history: number): number {
-  return history + Math.ceil(history / 10);
+export function scrollbackFor(historyLimit: number): number {
+  return historyLimit + Math.ceil(historyLimit / 10);
 }
 
 /**
@@ -603,14 +603,14 @@ export function TerminalView({
     const written = (data: Uint8Array) => new Promise<void>((done) => terminal.write(data, done));
     const stream = new TerminalStream(id, size() ?? UNSIZED, {
       screen: async (screen, data) => {
-        terminal.options.scrollback = scrollbackFor(screen.history); // before its rows come
+        terminal.options.scrollback = scrollbackFor(screen.history_limit); // before its rows come
         terminal.reset();
         terminal.resize(screen.columns, screen.rows);
         await written(data);
       },
       output: written,
       resized: (to) => terminal.resize(to.columns, to.rows),
-      dropped: () => {}, // a Screen follows
+      discarded: () => {}, // a Screen follows
       ended: (ending) => setRun((was) => ({ ...was, ended: ending })),
       // Lost: restored by the GUI as it opened, if the saved Layout held it (`restoring.ts`),
       // which the Terminals then tell; else it offers Restore.

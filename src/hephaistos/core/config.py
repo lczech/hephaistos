@@ -199,7 +199,7 @@ class Tmux:
 class Terminals:
     """The section [terminals]."""
 
-    history: Annotated[int, AtLeast(0)]
+    history_limit: Annotated[int, AtLeast(0)]
     forget_after_days: Annotated[int, AtLeast(0)]
     kill_after_seconds: Annotated[float, AtLeast(0)]
     tmux: Tmux

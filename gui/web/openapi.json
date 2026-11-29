@@ -2048,10 +2048,10 @@
         ],
         "type": "string"
       },
-      "LiveHintsJson": {
+      "LiveInvalidateJson": {
         "description": "What changed; the client asks the API again for what shows it.",
         "properties": {
-          "hints": {
+          "invalidate": {
             "items": {
               "enum": [
                 "data",
@@ -2060,14 +2060,14 @@
               ],
               "type": "string"
             },
-            "title": "Hints",
+            "title": "Invalidate",
             "type": "array"
           }
         },
         "required": [
-          "hints"
+          "invalidate"
         ],
-        "title": "LiveHintsJson",
+        "title": "LiveInvalidateJson",
         "type": "object"
       },
       "LiveTokenJson": {
@@ -2666,8 +2666,8 @@
             "title": "Columns",
             "type": "integer"
           },
-          "history": {
-            "title": "History",
+          "history_limit": {
+            "title": "History Limit",
             "type": "integer"
           },
           "rows": {
@@ -2678,7 +2678,7 @@
         "required": [
           "columns",
           "rows",
-          "history"
+          "history_limit"
         ],
         "title": "ScreenJson",
         "type": "object"
@@ -3032,19 +3032,19 @@
         "title": "StreamDetachedJson",
         "type": "object"
       },
-      "StreamDroppedJson": {
-        "description": "Output was dropped while the client lagged; a Screen follows once it caught up.",
+      "StreamDiscardedJson": {
+        "description": "Output was discarded while the client lagged; a Screen follows once it caught up.",
         "properties": {
-          "dropped": {
+          "discarded": {
             "const": true,
-            "title": "Dropped",
+            "title": "Discarded",
             "type": "boolean"
           }
         },
         "required": [
-          "dropped"
+          "discarded"
         ],
-        "title": "StreamDroppedJson",
+        "title": "StreamDiscardedJson",
         "type": "object"
       },
       "StreamEndedJson": {
@@ -3995,7 +3995,7 @@
   "info": {
     "summary": "This machine's server: what the CLI's `--json` shows, for GUIs.",
     "title": "hephaistos",
-    "version": "0.41"
+    "version": "0.42"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -5875,7 +5875,7 @@
     },
     "/api/observe": {
       "post": {
-        "description": "Observes this Machine in a pass that starts after this request; answers once it ended.\n\nWhat changed, the other endpoints show, with what other passes changed; live connections\nget their hints at once.",
+        "description": "Observes this Machine in a pass that starts after this request; answers once it ended.\n\nWhat changed, the other endpoints show, with what other passes changed; live connections\nget their invalidations at once.",
         "operationId": "observe_api_observe_post",
         "responses": {
           "204": {

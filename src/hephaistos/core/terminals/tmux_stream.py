@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from typing import Self
 
 from hephaistos.core.terminals.keeper import (
-    Dropped,
+    Discarded,
     Ended,
     Ending,
     Event,
@@ -38,7 +38,7 @@ from hephaistos.core.utils import logs
 log = logging.getLogger(__name__)
 
 #: Bytes of output queued at least for a reader that lags; past them, the stream discards them
-#: (`Dropped`). It reads tmux at once whatever the reader does, so tmux never holds output for it:
+#: (`Discarded`). It reads tmux at once whatever the reader does, so tmux never holds output for it:
 #: tmux would hold it without bound beside another client, and its `pause-after` discards output,
 #: depending on timing, also for a client alone, and with tmux 3.8 at times without saying so
 #: (`%pause`).
@@ -679,7 +679,7 @@ class OutputQueue:
     """The events a reader has not taken, with at most `limit` bytes of output.
 
     Past the limit, it discards the output and sizes it holds, and any that come until `resume`,
-    and gives `Dropped` instead: a Screen then gives all again. A Screen replaces all it holds
+    and gives `Discarded` instead: a Screen then gives all again. A Screen replaces all it holds
     but an end, as it shows all. The limit is `least`, or `QUEUE_SCREENS` times the size of the
     last Screen, if more.
     """
@@ -701,7 +701,7 @@ class OutputQueue:
         if isinstance(event, Output):
             if self._bytes + len(event.data) > self.limit:
                 kept = [e for e in self._events if isinstance(e, Screen | Ended)]
-                self._events = collections.deque([*kept, Dropped()])
+                self._events = collections.deque([*kept, Discarded()])
                 self._bytes = 0
                 self.discarding = True
                 self._ready.set()
@@ -766,9 +766,9 @@ class Pending:
         return commands.done(commands.blocks)
 
 
-def first_timeout(history: int) -> float:
-    """Seconds the first Screen of a pane that keeps `history` lines above its screen may take."""
-    return FIRST_TIMEOUT + FIRST_PER_LINE * history
+def first_timeout(history_limit: int) -> float:
+    """Seconds the first Screen of a pane may take that keeps `history_limit` lines above it."""
+    return FIRST_TIMEOUT + FIRST_PER_LINE * history_limit
 
 
 class TmuxStream:
@@ -819,7 +819,7 @@ class TmuxStream:
         columns, rows = self.size
         self._send(f"refresh-client -C {columns}x{rows}", warn=True)
         self._capture(first=True)
-        deadline = first_timeout(self.session.history)
+        deadline = first_timeout(self.session.history_limit)
         try:
             async with asyncio.timeout(deadline):
                 await self._first

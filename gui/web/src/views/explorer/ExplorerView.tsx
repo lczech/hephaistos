@@ -130,7 +130,8 @@ export function breadcrumbs(
   return parts;
 }
 
-/** The Directory's path in the bar, from `limit` if given: each breadcrumb shows that Directory instead. */
+/** The Directory's path in the bar, from `limit` if given: each breadcrumb shows that Directory
+ * instead. */
 function PathBar({
   path,
   home,
@@ -163,7 +164,7 @@ function PathBar({
  * What a Directory holds (`path`, else `root`, else the home directory), never above `root`, as a
  * tree: directories first, each
  * opened asked for then, what is opened kept per Directory in this browser. Hidden entries show
- * quieter, in italics, unless left out. Read anew on a hint, on focus, or by reloading.
+ * quieter, in italics, unless left out. Read anew on an invalidation, on focus, or by reloading.
  * Its find row finds files and directories below it by name (`search.ts`): the tree shows only
  * them, in the directories holding them, opened for the search; closed, it reveals the match
  * stepped to.
@@ -272,8 +273,8 @@ export function ExplorerView({
   const [, setToldEmpty] = useState<ReadonlySet<string>>(NONE);
   const making: Making = {
     loaded: (path) => loaded.get(path) ?? (listedFound ? listedFound.get(path) : undefined),
-    // Also what was asked for ahead, as a directory was pointed at, to tell it shows nothing;
-    // not once a hint said it may have changed, as only listings in use are asked for again.
+    // Also what was asked for ahead, as a directory was pointed at, to tell it shows nothing; not
+    // once an invalidation said it may have changed, as only listings in use are asked for again.
     known: (path) => {
       const asked = making.loaded(path);
       if (asked !== undefined) return asked;

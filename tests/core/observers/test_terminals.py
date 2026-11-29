@@ -275,7 +275,7 @@ def test_observers_at_once_adopt_once(
 
 
 def test_without_tmux(machine: Paths, keeper: TmuxKeeper, boot: Path, tmp_path: Path) -> None:
-    missing = keeper_like(keeper, binary=str(tmp_path / "no-tmux"), history=10)
+    missing = keeper_like(keeper, binary=str(tmp_path / "no-tmux"), history_limit=10)
     assert observe(machine, missing, boot) == observer.Result(None)  # no Terminals: no news
     keeper.create(uuid.uuid4(), "api", tmp_path, None, {})
     observe(machine, keeper, boot)

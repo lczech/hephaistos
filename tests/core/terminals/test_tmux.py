@@ -235,7 +235,8 @@ def test_create_and_list(keeper: TmuxKeeper, tmp_path: Path) -> None:
     assert created.name == "api"
     assert created.directory == tmp_path
     assert created.panes == 1
-    assert created.history == keeper.history  # the limit of its pane, which a stream takes time of
+    # The limit of its pane, which a stream takes time of.
+    assert created.history_limit == keeper.history_limit
     assert created.attached == 0
     assert written(out) == f"{terminal_id} /agent\n"
     [session] = keeper.sessions()
@@ -478,7 +479,7 @@ def test_our_config_reaches_a_server_started_by_hand(keeper: TmuxKeeper, tmp_pat
     tmux(keeper, "new-session", "-d", "-s", "mine", "-c", str(tmp_path))
     assert option(keeper, "history-limit") == "2000"  # the default of tmux
     keeper.sessions()
-    assert option(keeper, "history-limit") == str(config.settings().terminals.history)
+    assert option(keeper, "history-limit") == str(config.settings().terminals.history_limit)
     assert option(keeper, CONFIG_OPTION) == config_digest(keeper.config)
 
 
@@ -1049,7 +1050,7 @@ def fake_tmux(tmp_path: Path, script: str) -> str:
 
 
 def with_binary(keeper: TmuxKeeper, binary: str, timeout: float = 5.0) -> TmuxKeeper:
-    return keeper_like(keeper, binary=binary, history=10, timeout=timeout)
+    return keeper_like(keeper, binary=binary, history_limit=10, timeout=timeout)
 
 
 def test_no_decision_rests_on_the_messages_of_tmux(keeper: TmuxKeeper, tmp_path: Path) -> None:
@@ -1253,7 +1254,7 @@ def test_what_is_left_in_a_scope_systemd_cannot_be_asked_about(tmp_path: Path) -
             binary="tmux",
             socket="unused",
             config_file=tmp_path / "unused",
-            history=0,
+            history_limit=0,
             detect_user_manager=detect,
         )
         message = f"cannot list the processes left in terminal {terminal}: {why}"

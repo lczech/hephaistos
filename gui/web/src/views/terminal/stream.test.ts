@@ -13,10 +13,12 @@ function recording(): { shown: Shown; seen: string[] } {
   const seen: string[] = [];
   const shown: Shown = {
     screen: async (size, data) =>
-      void seen.push(`screen ${size.columns}x${size.rows} (${size.history}) ${decoded(data)}`),
+      void seen.push(
+        `screen ${size.columns}x${size.rows} (${size.history_limit}) ${decoded(data)}`,
+      ),
     output: async (data) => void seen.push(`output ${decoded(data)}`),
     resized: (size) => void seen.push(`resized ${size.columns}x${size.rows}`),
-    dropped: () => void seen.push("dropped"),
+    discarded: () => void seen.push("discarded"),
     ended: (ending) => void seen.push(`ended ${ending.exit_status}`),
     gone: (why, asked) => void seen.push(`gone ${why.gone}${asked ? " as asked" : ""}`),
     state: (state) => void seen.push(`state ${state}`),
@@ -60,7 +62,7 @@ describe("the stream of a Terminal", () => {
     expect(last().url).toBe("/api/terminals/T1/stream");
     last().open();
     expect(last().messages).toEqual([{ token: "secret", columns: 80, rows: 24 }]);
-    last().screen({ columns: 80, rows: 24, history: 500 }, "all of it");
+    last().screen({ columns: 80, rows: 24, history_limit: 500 }, "all of it");
     last().json({ resized: { columns: 90, rows: 30 } });
     last().bytes("more");
     await shownAll();
@@ -78,9 +80,9 @@ describe("the stream of a Terminal", () => {
     const { shown, seen } = recording();
     started(shown);
     last().open();
-    last().screen({ columns: 80, rows: 24, history: 500 }, "all ", "of ", "it");
+    last().screen({ columns: 80, rows: 24, history_limit: 500 }, "all ", "of ", "it");
     last().bytes("more");
-    last().screen({ columns: 80, rows: 24, history: 500 }); // empty
+    last().screen({ columns: 80, rows: 24, history_limit: 500 }); // empty
     last().bytes("after");
     await shownAll();
     expect(seen.slice(2)).toEqual([
@@ -273,7 +275,7 @@ describe("a connection that stalls without closing", () => {
     const { shown, seen } = recording();
     started(shown);
     last().open();
-    last().screen({ columns: 80, rows: 24, history: 500 }, "all of it");
+    last().screen({ columns: 80, rows: 24, history_limit: 500 }, "all of it");
     for (let beat = 0; beat < 6; beat++) {
       vi.advanceTimersByTime(SILENCE - 1_000);
       last().json(heartbeat());
@@ -287,7 +289,7 @@ describe("a connection that stalls without closing", () => {
     const { shown, seen } = recording();
     started(shown);
     last().open();
-    last().json({ screen: { columns: 80, rows: 24, history: 500 }, length: 9 });
+    last().json({ screen: { columns: 80, rows: 24, history_limit: 500 }, length: 9 });
     for (const part of ["all ", "of ", "it"]) {
       vi.advanceTimersByTime(SILENCE - 1_000);
       last().bytes(part);
@@ -301,7 +303,7 @@ describe("a connection that stalls without closing", () => {
     const { shown, seen } = recording();
     const stream = started(shown);
     last().open();
-    last().screen({ columns: 80, rows: 24, history: 500 }, "all of it");
+    last().screen({ columns: 80, rows: 24, history_limit: 500 }, "all of it");
     const stalled = last();
     vi.advanceTimersByTime(SILENCE - 1_000);
     focusManager.onFocus();

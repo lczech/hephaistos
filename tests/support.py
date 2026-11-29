@@ -475,7 +475,7 @@ def keeper_like(
     keeper: TmuxKeeper,
     *,
     binary: str | None = None,
-    history: int | None = None,
+    history_limit: int | None = None,
     detect_user_manager: Callable[[], UserManager | None] = lambda: None,
     timeout: float | None = None,
 ) -> TmuxKeeper:
@@ -485,7 +485,7 @@ def keeper_like(
         binary=binary or keeper.binary,
         socket=keeper.socket,
         config_file=keeper.config_file,
-        history=keeper.history if history is None else history,
+        history_limit=keeper.history_limit if history_limit is None else history_limit,
         detect_user_manager=detect_user_manager,
         timeout=keeper.timeout if timeout is None else timeout,
     )

@@ -38,7 +38,7 @@ export class FakeStreamSocket {
   }
 
   /** A Screen of `size`, its bytes in the binary messages `parts`. */
-  screen(size: { columns: number; rows: number; history: number }, ...parts: string[]): void {
+  screen(size: { columns: number; rows: number; history_limit: number }, ...parts: string[]): void {
     const length = new TextEncoder().encode(parts.join("")).length;
     this.json({ screen: size, length });
     for (const part of parts) this.bytes(part);

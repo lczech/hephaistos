@@ -49,14 +49,14 @@ def quick(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def looked(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
-    """Set once the live loop has looked, after which it hints at any write."""
+    """Set once the live loop has looked, after which it invalidates on any write."""
     event = threading.Event()
     changes = live.Looker.changes
 
-    def changes_and_tell(self: live.Looker, *, check: bool = False) -> list[live.Hint]:
-        hints = changes(self, check=check)
+    def changes_and_tell(self: live.Looker, *, check: bool = False) -> list[live.Invalidation]:
+        invalidations = changes(self, check=check)
         event.set()
-        return hints
+        return invalidations
 
     monkeypatch.setattr(live.Looker, "changes", changes_and_tell)
     return event
@@ -99,10 +99,10 @@ def _status(*, requests: int = 0, finished: datetime | None = None) -> Status:
     return Status(1, "0.1.0", started, parts=("watcher", "server"), watcher=done, server=server)
 
 
-def _hints_until(socket: WebSocketTestSession, wanted: str) -> list[Any]:
-    """The messages received until one hints `wanted`."""
+def _invalidations_until(socket: WebSocketTestSession, wanted: str) -> list[Any]:
+    """The messages received until one invalidates `wanted`."""
     received: list[Any] = []
-    while not received or wanted not in received[-1].get("hints", []):
+    while not received or wanted not in received[-1].get("invalidate", []):
         received.append(socket.receive_json())
     return received
 
@@ -110,7 +110,7 @@ def _hints_until(socket: WebSocketTestSession, wanted: str) -> list[Any]:
 # What changes are found
 
 
-def test_hints_at_writes_to_the_database(paths: Paths) -> None:
+def test_invalidates_on_writes_to_the_database(paths: Paths) -> None:
     looker = live.Looker(paths)
     assert looker.changes() == []  # the first look only looks
     assert looker.changes() == []
@@ -154,7 +154,7 @@ def test_an_unreadable_database_is_logged_once(
     looker.close()
 
 
-def test_hints_at_a_change_that_went_unnoticed(
+def test_invalidates_on_a_change_that_went_unnoticed(
     paths: Paths, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     monkeypatch.setattr(ReadSession, "data_version", property(lambda _: 1))
@@ -168,7 +168,7 @@ def test_hints_at_a_change_that_went_unnoticed(
     looker.close()
 
 
-def test_hints_at_the_log_growing(paths: Paths) -> None:
+def test_invalidates_the_log_as_it_grows(paths: Paths) -> None:
     looker = live.Looker(paths)
     looker.changes()
     today = logs.day_file(paths.state_dir, datetime.now(UTC).date())
@@ -182,18 +182,18 @@ def test_hints_at_the_log_growing(paths: Paths) -> None:
     looker.close()
 
 
-def test_hints_at_the_daemon_but_not_at_its_counts(paths: Paths) -> None:
+def test_invalidates_the_daemon_but_not_on_its_counts(paths: Paths) -> None:
     status.write(paths.state_dir, _status())
     looker = live.Looker(paths)
     looker.changes()
     status.write(paths.state_dir, _status(requests=5))
-    assert looker.changes() == []  # a hint would bring another request, and so on
+    assert looker.changes() == []  # an invalidation would bring another request, and so on
     status.write(paths.state_dir, _status(requests=6, finished=datetime.now(UTC)))
     assert looker.changes() == ["daemon"]
     looker.close()
 
 
-def test_hints_at_the_watcher_stalling(paths: Paths) -> None:
+def test_invalidates_on_the_watcher_stalling(paths: Paths) -> None:
     finished = datetime.now(UTC) - timedelta(days=1)
     looker = live.Looker(paths)
     looker.changes()
@@ -202,8 +202,8 @@ def test_hints_at_the_watcher_stalling(paths: Paths) -> None:
     assert looker.changes() == []  # stalled, as it was a moment ago
 
 
-def test_every_hint_has_a_detector(paths: Paths) -> None:
-    assert list(live.Looker(paths).detectors()) == list(get_args(live.Hint))
+def test_every_invalidation_has_a_detector(paths: Paths) -> None:
+    assert list(live.Looker(paths).detectors()) == list(get_args(live.Invalidation))
 
 
 def test_every_endpoint_says_what_keeps_it_current(paths: Paths) -> None:
@@ -214,13 +214,13 @@ def test_every_endpoint_says_what_keeps_it_current(paths: Paths) -> None:
 # Live connections
 
 
-def test_hints_at_changes(
+def test_invalidates_on_changes(
     client: TestClient, paths: Paths, counts: Counts, looked: threading.Event
 ) -> None:
     with _connect(client) as socket:
         _admitted(socket, paths, looked)
         _write(paths)
-        assert _hints_until(socket, "data")[-1] == {"hints": ["data"]}
+        assert _invalidations_until(socket, "data")[-1] == {"invalidate": ["data"]}
         assert counts.live == 1
     assert (counts.requests, counts.live) == (1, 0)
 
@@ -235,7 +235,7 @@ def test_beats(client: TestClient, paths: Paths, monkeypatch: pytest.MonkeyPatch
         assert datetime.fromisoformat(message["heartbeat"]) <= datetime.now(UTC)
 
 
-def test_a_pass_asked_for_hints_at_once(
+def test_a_pass_asked_for_is_invalidated_at_once(
     client: TestClient, paths: Paths, monkeypatch: pytest.MonkeyPatch, looked: threading.Event
 ) -> None:
     monkeypatch.setattr(live, "INTERVAL", 60.0)
@@ -243,7 +243,7 @@ def test_a_pass_asked_for_hints_at_once(
         _admitted(socket, paths, looked)
         _write(paths)
         assert client.post("/api/observe").status_code == 204
-        assert _hints_until(socket, "data")[-1] == {"hints": ["data"]}
+        assert _invalidations_until(socket, "data")[-1] == {"invalidate": ["data"]}
 
 
 #: A write by another process, as `terminal close` writes a Terminal closing.
@@ -282,7 +282,7 @@ def test_a_write_by_another_process_has_the_daemon_look_at_terminals_that_close(
             with _connect(client) as socket:
                 _admitted(socket, paths, looked)
                 subprocess.run([sys.executable, "-c", WRITE], check=True)
-                _hints_until(socket, "data")
+                _invalidations_until(socket, "data")
                 eventually(lambda: looks == 2)
         finally:
             running.cancel()
@@ -412,7 +412,7 @@ def test_clients_without_a_page_may_connect(
     with client.websocket_connect(LIVE) as socket:
         _admitted(socket, paths, looked)
         _write(paths)
-        _hints_until(socket, "data")
+        _invalidations_until(socket, "data")
 
 
 def _until_closed(socket: WebSocketTestSession) -> WebSocketDisconnect:
@@ -445,14 +445,14 @@ def test_a_failing_live_loop_closes_connections(
     with _connect(client) as socket:
         _admitted(socket, paths, looked)
 
-        def broken(_: live.Looker, *, check: bool = False) -> list[live.Hint]:
+        def broken(_: live.Looker, *, check: bool = False) -> list[live.Invalidation]:
             raise RuntimeError(check)
 
         monkeypatch.setattr(live.Looker, "changes", broken)
         closed = _until_closed(socket)
     assert closed.code == live.FAILED
-    assert closed.reason == "live hints failed; see the log"
-    assert "live hints failed" in caplog.text
+    assert closed.reason == "live invalidations failed; see the log"
+    assert "live invalidations failed" in caplog.text
 
 
 def test_a_client_joining_as_the_loop_ends_gets_a_loop(
@@ -532,9 +532,9 @@ def test_the_loop_closes_the_database_also_when_cancelled_while_closing_it(
             return executor
 
         monkeypatch.setattr(live, "ThreadPoolExecutor", executors)
-        hints = live.Live(paths, Counts(), guard.Guard(paths, Counts()))
-        hints._join("127.0.0.1", token.token(paths))  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        task = hints._loop  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        connections = live.Live(paths, Counts(), guard.Guard(paths, Counts()))
+        connections._join("127.0.0.1", token.token(paths))  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        task = connections._loop  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         assert task is not None
         await executor.submitted.wait()
         executor.submitted.clear()
@@ -553,14 +553,14 @@ def test_closes_a_client_that_falls_behind(caplog: pytest.LogCaptureFixture) -> 
     caplog.set_level(logging.WARNING)
     behind = live.Client("127.0.0.1", "token")
     for _ in range(live.BEHIND + 2):
-        behind.send(live.LiveHintsJson(hints=["data"]))
+        behind.send(live.LiveInvalidateJson(invalidate=["data"]))
     assert behind.queue.qsize() == live.BEHIND + 1  # and then the close
     assert "closed a live connection from 127.0.0.1" in caplog.text
 
 
 def test_the_schema_describes_the_messages(paths: Paths) -> None:
     schemas = openapi(paths)["components"]["schemas"]
-    assert schemas["LiveHintsJson"]["properties"]["hints"]["items"]["enum"] == [
+    assert schemas["LiveInvalidateJson"]["properties"]["invalidate"]["items"]["enum"] == [
         "data",
         "daemon",
         "log",

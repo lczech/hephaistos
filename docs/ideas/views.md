@@ -27,7 +27,7 @@ From the git graph (2026-11-13), in History and the Graph View:
   A sidebar inside a Panel was dismissed as too crowded.
 - From Changes to a stacked Diff (agreed 2026-10-20): while a stacked Diff of the same comparison shows, a click on a file in Changes scrolls it there rather than opening the Diff of that file.
 - Bare Clones in Changes: no working tree or index, so the pickers could compare commits, branches and tags as forges do, without the rows Working tree and Staged.
-- Paging past `gui.diff.max_files` (user: "when bored"): `skip` in the Core, an API parameter, "N more" as a button, and live hints that fetch all pages again; one or two hours.
+- Paging past `gui.diff.max_files` (user: "when bored"): `skip` in the Core, an API parameter, "N more" as a button, and live invalidations that fetch all pages again; one or two hours.
 - Speed: folding big stacks still spends about 340 ms in layout reads by the virtualizer of Pierre.
 - The bundle: lazy loading of the popover in `GitRevisionPicker` (+47 kB gzipped); the user has not decided.
 - Groups by steps for a comparison that ends at the working tree (2026-11-16): committed since `<from>` (from it to HEAD), staged, not staged and untracked, which make up the whole comparison, as the groups of git status do from HEAD.

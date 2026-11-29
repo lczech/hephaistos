@@ -201,7 +201,7 @@ def test_a_keeper_whose_systemd_did_not_answer_is_made_anew(
             binary="tmux",
             socket="unused",
             config_file=tmp_path / "unused",
-            history=0,
+            history_limit=0,
             detect_user_manager=detect,
             daemon_status=paths.daemon_status,
         )

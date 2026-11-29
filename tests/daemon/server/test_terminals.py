@@ -442,7 +442,7 @@ def test_a_stream_shows_the_terminal_and_takes_keys(
         assert screen["screen"] == {
             "columns": 100,
             "rows": 30,
-            "history": config.settings().terminals.history,
+            "history_limit": config.settings().terminals.history_limit,
         }
         assert len(cast("bytes", received(socket))) == screen["length"]
         socket.send_bytes(b"echo h''ello\r")
@@ -923,7 +923,7 @@ class FakeSocket:
         self.sent.append((time.monotonic(), data))
 
 
-SIZE = streams.ScreenJson(columns=80, rows=24, history=1)
+SIZE = streams.ScreenJson(columns=80, rows=24, history_limit=1)
 
 
 def test_a_stream_beats_not_while_it_sends_output(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1091,7 +1091,7 @@ def test_a_client_that_stalls_is_closed_by_the_pings_of_uvicorn(
 # Flow control.
 
 
-def test_a_view_that_lags_gets_a_drop_then_a_screen_once_it_caught_up(
+def test_a_view_that_lags_is_told_of_output_discarded_then_gets_a_screen(
     client: TestClient, paths: Paths, keeper: TmuxKeeper, tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
@@ -1112,11 +1112,11 @@ def test_a_view_that_lags_gets_a_drop_then_a_screen_once_it_caught_up(
         eventually(lambda: "200000" in tmux(keeper, "capture-pane", "-p", "-t", "=seq:"))
         socket.send_json({"ack": sent})  # caught up, all shown
         messages = until(socket, "screen")
-        assert '{"dropped": true}' in messages
+        assert '{"discarded": true}' in messages
         assert json.loads(messages[-1])["screen"] == {
             "columns": 80,
             "rows": 24,
-            "history": config.settings().terminals.history,
+            "history_limit": config.settings().terminals.history_limit,
         }
         until(socket, b"200000")  # the output after the Screen, to its end
 
@@ -1259,7 +1259,7 @@ def test_bytes_acknowledged_while_they_are_sent_count(monkeypatch: pytest.Monkey
     a watermark of 0: the output after it goes."""
     monkeypatch.setattr(streams, "SCREEN_PART", streams.LOW)
     stream = EventsStream(
-        Screen(data=b"s" * (streams.HIGH + 1), columns=80, rows=24, history=1),
+        Screen(data=b"s" * (streams.HIGH + 1), columns=80, rows=24, history_limit=1),
         Output(data=b"o" * streams.HIGH),
         Output(data=b"after"),
     )

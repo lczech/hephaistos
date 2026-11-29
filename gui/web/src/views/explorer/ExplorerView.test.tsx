@@ -123,7 +123,7 @@ describe("the Explorer View", () => {
     expect(rowTexts()).toEqual(["void"]);
   });
 
-  it("tells a directory pointed at shows nothing, until a hint says it may have changed", async () => {
+  it("tells a directory pointed at shows nothing, until an invalidation says it may have changed", async () => {
     let inside: FileEntry[] = [];
     serve({
       "GET /api/info": () => json(info()),
@@ -141,7 +141,7 @@ describe("the Explorer View", () => {
     await userEvent.hover(screen.getByText("void"));
     await waitFor(() => expect(chevron()).toBeNull()); // asked for ahead: nothing, not opened
     inside = [entry("new.txt")];
-    await act(() => client.invalidateQueries({ queryKey: ["files"] })); // as a hint does
+    await act(() => client.invalidateQueries({ queryKey: ["files"] })); // as an invalidation does
     await waitFor(() => expect(chevron()).not.toBeNull());
     await userEvent.click(screen.getByText("void"));
     expect(await screen.findByText("new.txt")).toBeInTheDocument();

@@ -1,4 +1,4 @@
-// What the GUI asks the Server; asked again when the live connection hints at a change
+// What the GUI asks the Server; asked again when the live connection invalidates what it shows
 // (`live.ts`), never on a timer.
 
 import {
@@ -19,7 +19,7 @@ import { api, type Schemas, unwrap } from "./client";
 import type { paths } from "./schema";
 
 /**
- * What answers stay: current until a hint, the page gaining focus or reconnecting says
+ * What answers stay: current until an invalidation, the page gaining focus or reconnecting says
  * otherwise, so never asked again just for being old. No retries: a failed answer is asked
  * again at the next of those.
  */
@@ -53,8 +53,9 @@ export const KEYS = {
 export type KeyName = keyof typeof KEYS;
 
 /**
- * The key of the versions of a file: not among `KEYS`, so that no hint, focus or connecting asks
- * for them again, as they follow the patch of the file (`useDiffFiles`), and would be asked twice.
+ * The key of the versions of a file: not among `KEYS`, so that no invalidation, focus or connecting
+ * asks for them again, as they follow the patch of the file (`useDiffFiles`), and would be asked
+ * twice.
  */
 export const VERSIONS_KEY = ["versions"] as const;
 
@@ -119,7 +120,7 @@ function changesQuery(query: ChangesQuery) {
 }
 
 /**
- * A Checkout's changes, which git reads anew each time: asked again on a hint, as files
+ * A Checkout's changes, which git reads anew each time: asked again on an invalidation, as files
  * changed by hand change no State, on focus too. Others keep showing until theirs arrive, but
  * not when none are asked for: a disabled query never replaces them, so they would stay stale.
  * They hold the `query` they answer.
@@ -153,8 +154,8 @@ export function filesQuery(query: FilesQuery) {
 }
 
 /**
- * What each of these Directories holds, read anew on a hint or focus, as files change by hand.
- * One asked for with other fields than before shows the answer last given with fields until
+ * What each of these Directories holds, read anew on an invalidation or focus, as files change by
+ * hand. One asked for with other fields than before shows the answer last given with fields until
  * its own comes: showing a column keeps git's letters meanwhile.
  */
 export function useFilesOf(queries: FilesQuery[]) {
@@ -201,8 +202,8 @@ function withFields(client: QueryClient, path: string): Schemas["FilesJson"] | u
 export type PathsQuery = NonNullable<paths["/api/files/paths"]["get"]["parameters"]["query"]>;
 
 /**
- * Every path below a Directory, to find files by name; while `query` is given. Asked again on
- * focus or by reloading, not on hints: listing all may take seconds. Asked for otherwise below
+ * Every path below a Directory, to find files by name; while `query` is given. Asked again on focus
+ * or by reloading, not on invalidations: listing all may take seconds. Asked for otherwise below
  * the same Directory, e.g. with hidden ones, it shows what came before until the answer does.
  */
 export function usePathsBelow(query: PathsQuery | undefined) {
@@ -596,7 +597,7 @@ export async function observe(): Promise<void> {
   if (!answer.response.ok) unwrap(answer);
 }
 
-/** Asks for a pass; what it changed, the live connection's hints bring. */
+/** Asks for a pass; what it changed, the live connection's invalidations bring. */
 export function useObserve() {
   return useMutation({ mutationFn: observe });
 }
@@ -610,7 +611,7 @@ export function useTerminals(enabled = true) {
   });
 }
 
-/** What can be done with Terminals; each asks for them again once done, as hints do too. */
+/** What can be done with Terminals; each asks for them again once done, as invalidations do too. */
 export function useTerminalActions() {
   const client = useQueryClient();
   const done = () => client.invalidateQueries({ queryKey: KEYS.terminals });

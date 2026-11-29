@@ -901,7 +901,7 @@ describe("the Graph View as its repository changes", () => {
     const { client } = renderWithQueries(<Graph initial={{ clone: "clone-proj" }} />);
     await screen.findByText("Commit f");
     rebased = true;
-    await client.invalidateQueries(); // as a live hint does
+    await client.invalidateQueries(); // as a live invalidation does
     await screen.findByText("Commit g");
     expect(subjects()).toEqual(["Commit g", "Commit m", "Commit b"]);
     expect(

@@ -156,7 +156,7 @@ describe("the scrollbar of a Terminal View", () => {
     const socket = FakeStreamSocket.opened.at(-1) as FakeStreamSocket;
     act(() => socket.open());
     const lines = Array.from({ length: 300 }, (_, i) => `line ${i}\r\n`).join("");
-    act(() => socket.screen({ columns: 80, rows: 24, history: 500 }, lines));
+    act(() => socket.screen({ columns: 80, rows: 24, history_limit: 500 }, lines));
     const bar = view.querySelector<HTMLElement>(".xterm-scrollable-element > .scrollbar.vertical");
     const slider = bar?.querySelector<HTMLElement>(".slider");
     if (!bar || !slider) throw new Error("xterm.js drew no scrollbar");

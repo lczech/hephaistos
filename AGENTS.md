@@ -32,7 +32,7 @@ Decided in [docs/decisions/](docs/decisions/):
 - [002 Technology stack and components](docs/decisions/002-technology-stack.md): Python Core library with CLI and a per-Machine Daemon (Watcher, Sync, Server); TypeScript/React GUI with dockview panels, xterm.js and Monaco; Electron desktop shell; SQLite; tmux keeping Terminals alive; plugins for Agents, Terminals and Launchers.
 - [003 Core foundations](docs/decisions/003-core.md): package layout, setup, conventions (UUIDv7, hybrid logical clock), first tables, observers and the first CLI.
 - [004 Server](docs/decisions/004-server.md): listening on localhost only, reached through SSH; a token per Machine; the API returns the CLI's JSON, with a major and minor version.
-- [005 GUI](docs/decisions/005-gui.md): Views by kind and parameters, placed in dockview Panels and Groups only by `layout/`; addresses; the Layout saved per browser; live hints; Workspaces later.
+- [005 GUI](docs/decisions/005-gui.md): Views by kind and parameters, placed in dockview Panels and Groups only by `layout/`; addresses; the Layout saved per browser; live invalidations; Workspaces later.
 
 How things work on these is described in [docs/design/](docs/design/), in a directory per part, as in the source: [core/](docs/design/core/), [daemon/](docs/design/daemon/), [cli/](docs/design/cli/), [desktop/](docs/design/desktop/) and [gui/](docs/design/gui/); tools, layout and tests in [docs/development.md](docs/development.md). A decision that changes goes in its ADR; how something works or looks, in the matching design doc, one sentence per line, in the same commit as the code. A plan for later goes in an ADR only where it shapes a decision.
 

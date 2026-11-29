@@ -68,7 +68,7 @@ port = 8264
 # Terminals: shells on this Machine that outlive what shows them.
 
 # Lines of output each Terminal keeps above its screen.
-history = 10000
+history_limit = 10000
 # Days after which a lost Terminal, or an ended one whose last screen went, is forgotten,
 # checked as the daemon starts and every 24 hours after. 0: never.
 forget_after_days = 30

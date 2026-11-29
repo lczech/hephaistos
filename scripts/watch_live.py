@@ -1,4 +1,4 @@
-"""Prints what a Server's live connection sends, as it comes: hints and heartbeats.
+"""Prints what a Server's live connection sends, as it comes: invalidations and heartbeats.
 
 Connects as a GUI does, with the token of the Machine that HEPHAISTOS_HOME names (as the CLI
 finds it), to the Server its Daemon runs, or to the one at `--port`.

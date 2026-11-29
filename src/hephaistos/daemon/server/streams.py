@@ -40,7 +40,7 @@ from hephaistos.core.state.terminals import GoneBecause, NoSuchTerminalError, Te
 from hephaistos.core.terminals import actions
 from hephaistos.core.terminals.keeper import (
     AttachedElsewhereError,
-    Dropped,
+    Discarded,
     Ended,
     Event,
     NoSuchSessionError,
@@ -164,7 +164,7 @@ class StreamCloseJson(TypedDict):
 class ScreenJson(SizeJson):
     """The size of a Screen, and the lines its Terminal keeps above it at most, its own limit."""
 
-    history: int
+    history_limit: int
 
 
 class StreamScreenJson(TypedDict):
@@ -184,10 +184,10 @@ class StreamResizedJson(TypedDict):
     resized: SizeJson
 
 
-class StreamDroppedJson(TypedDict):
-    """Output was dropped while the client lagged; a Screen follows once it caught up."""
+class StreamDiscardedJson(TypedDict):
+    """Output was discarded while the client lagged; a Screen follows once it caught up."""
 
-    dropped: Literal[True]
+    discarded: Literal[True]
 
 
 class EndingJson(TypedDict):
@@ -256,7 +256,7 @@ class StreamRefusedJson(TypedDict):
 type Message = (
     StreamScreenJson
     | StreamResizedJson
-    | StreamDroppedJson
+    | StreamDiscardedJson
     | StreamEndedJson
     | StreamGoneJson
     | StreamDetachedJson
@@ -273,7 +273,7 @@ MESSAGES = (
     StreamCloseJson,
     StreamScreenJson,
     StreamResizedJson,
-    StreamDroppedJson,
+    StreamDiscardedJson,
     StreamEndedJson,
     StreamGoneJson,
     StreamDetachedJson,
@@ -671,16 +671,18 @@ async def _send_events(sender: Sender, stream: Stream, flow: FlowControl) -> Non
             return
         match event:
             # Counted before sending: the client may acknowledge the parts while they go.
-            case Screen(data=data, columns=columns, rows=rows, history=history):
+            case Screen(data=data, columns=columns, rows=rows, history_limit=limit):
                 flow.sent(len(data))
-                await sender.screen(ScreenJson(columns=columns, rows=rows, history=history), data)
+                await sender.screen(
+                    ScreenJson(columns=columns, rows=rows, history_limit=limit), data
+                )
             case Output(data=data):
                 flow.sent(len(data))
                 await sender.binary(data)
             case Resized(columns=columns, rows=rows):
                 await sender.text(StreamResizedJson(resized=SizeJson(columns=columns, rows=rows)))
-            case Dropped():
-                await sender.text(StreamDroppedJson(dropped=True))
+            case Discarded():
+                await sender.text(StreamDiscardedJson(discarded=True))
                 flow.discarded()
             case Ended(ending=ending):
                 ended = EndingJson(

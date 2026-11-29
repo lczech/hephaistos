@@ -462,7 +462,7 @@ describe("the History View", () => {
     const { client } = renderWithQueries(<History initial={{ clone: "clone-proj" }} />);
     const uncommitted = await screen.findByText("Uncommitted: 2 staged");
     const subject = screen.getByText("Commit 3");
-    await act(() => client.invalidateQueries()); // as a live hint does
+    await act(() => client.invalidateQueries()); // as a live invalidation does
     await waitFor(() => expect(client.isFetching()).toBe(0));
     expect(screen.getByText("Uncommitted: 2 staged")).toBe(uncommitted);
     expect(screen.getByText("Commit 3")).toBe(subject);

@@ -70,7 +70,7 @@ from hephaistos.daemon import checks, report
 from hephaistos.daemon.about import about as about_of
 from hephaistos.daemon.report import DaemonJson, StatusJson
 from hephaistos.daemon.server.errors import CheckoutError, ErrorCheckoutJson, ErrorJson
-from hephaistos.daemon.server.live import Hint, Live
+from hephaistos.daemon.server.live import Invalidation, Live
 from hephaistos.daemon.server.streams import MAX_CELLS, MIN_CELLS
 from hephaistos.daemon.status import Check, Trigger
 from hephaistos.daemon.watcher.worker import Done, PassFailed
@@ -90,11 +90,11 @@ router = APIRouter(
 type Observe = Callable[[Trigger], Awaitable[Done | PassFailed]]  # the Watcher's pass
 type RecordChecks = Callable[[Sequence[Check]], None]  # in the status of the Daemon
 
-type Current = Hint | Literal["focus", "reconnect"]
+type Current = Invalidation | Literal["focus", "reconnect"]
 
-#: What keeps each endpoint's answer current in a GUI: a live connection's hint; asking again
-#: when the GUI gains focus, for what changes by hand outside it; or only on reconnecting, for
-#: what changes only with the Daemon.
+#: What keeps each endpoint's answer current in a GUI: an invalidation of a live connection;
+#: asking again when the GUI gains focus, for what changes by hand outside it; or only on
+#: reconnecting, for what changes only with the Daemon.
 KEPT_CURRENT: dict[str, tuple[Current, ...]] = {
     "/api/info": ("reconnect",),
     "/api/machines": ("data",),
@@ -115,12 +115,12 @@ KEPT_CURRENT: dict[str, tuple[Current, ...]] = {
     "/api/graph": ("data", "focus"),  # focus: branches moved by hand, which change no State
     "/api/graph/lines": ("data", "focus"),
     "/api/files": ("data", "focus"),  # focus: files made or edited, which change no State
-    "/api/files/paths": ("focus",),  # not on hints: listing all below may take seconds
+    "/api/files/paths": ("focus",),  # not on invalidations: listing all below may take seconds
     "/api/events": ("data",),
     "/api/events/kinds": ("reconnect",),
     "/api/events/{event_id}": ("data",),
     "/api/daemon": ("daemon", "focus"),  # focus: its systemd unit
-    "/api/status": ("focus",),  # not by hints: it runs the checks, so only while shown
+    "/api/status": ("focus",),  # not by invalidations: it runs the checks, so only while shown
     "/api/config": ("focus",),
     "/api/db/tables": ("data",),
     "/api/db/tables/{table}": ("data",),
@@ -912,7 +912,7 @@ async def observe(request: Request) -> None:
     """Observes this Machine in a pass that starts after this request; answers once it ended.
 
     What changed, the other endpoints show, with what other passes changed; live connections
-    get their hints at once.
+    get their invalidations at once.
     """
     outcome = await cast("Observe", request.app.state.observe)("api")
     cast("Live", request.app.state.live).wake()

@@ -33,7 +33,7 @@ export interface Shown {
   screen(size: ScreenSize, data: Uint8Array): Promise<void>; // all of it, for a fresh terminal
   output(data: Uint8Array): Promise<void>;
   resized(size: Size): void; // the output after it is for this size
-  dropped(): void; // output was dropped while lagging: a Screen comes
+  discarded(): void; // output was discarded while lagging: a Screen comes
   ended(ending: Ending): void; // its program ended; it shows its last screen
   // Nothing to show: the stream connects no more; `asked`: the answer to a close asked.
   gone(why: Gone, asked: boolean): void;
@@ -225,7 +225,7 @@ export class TerminalStream {
       if (length === 0) this.gathered(socket, this.screen);
     } else if ("resized" in message)
       this.shownThen(() => this.shown.resized(message.resized as Size));
-    else if ("dropped" in message) this.shownThen(() => this.shown.dropped());
+    else if ("discarded" in message) this.shownThen(() => this.shown.discarded());
     else if ("ended" in message) this.shownThen(() => this.shown.ended(message.ended as Ending));
     else if ("gone" in message) {
       this.finished = true;

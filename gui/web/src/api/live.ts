@@ -1,5 +1,6 @@
-// The live connection to this Machine's Server: it hints at what changed, and the queries that
-// show it are asked again. On connecting, everything shown is, as hints may have been missed.
+// The live connection to this Machine's Server: it invalidates what changed, and the queries that
+// show it are asked again. On connecting, everything shown is, as invalidations may have been
+// missed.
 
 import {
   focusManager,
@@ -15,10 +16,10 @@ import type { Schemas } from "./client";
 import { KEYS, type KeyName, listingsAskedAgain, observe } from "./queries";
 import { REFUSED, Retry, Silence, soon } from "./sockets";
 
-export type Hint = Schemas["LiveHintsJson"]["hints"][number];
+export type Invalidation = Schemas["LiveInvalidateJson"]["invalidate"][number];
 
-/** What each hint has asked again. */
-export const HINTED: Record<Hint, KeyName[]> = {
+/** What each invalidation has asked again. */
+export const INVALIDATED: Record<Invalidation, KeyName[]> = {
   data: [
     "repositories",
     "terminals",
@@ -35,8 +36,8 @@ export const HINTED: Record<Hint, KeyName[]> = {
   log: ["log"],
 };
 
-/** Asked again each time the page gains focus: what changes by hand, which no hint covers, e.g.
- * a file edited, the working tree of a Checkout, or a setting. */
+/** Asked again each time the page gains focus: what changes by hand, which no invalidation covers,
+ * e.g. a file edited, the working tree of a Checkout, or a setting. */
 export const ON_FOCUS: KeyName[] = [
   "config",
   "daemon",
@@ -48,7 +49,7 @@ export const ON_FOCUS: KeyName[] = [
 ];
 
 /** Asked again on gaining focus with the pass, at most every FOCUS_GAP: what changes only with
- * git activity, e.g. a commit, which the pass finds and hints at too. */
+ * git activity, e.g. a commit, which the pass finds and invalidates too. */
 export const ON_FOCUS_GAP: KeyName[] = ["history", "graph"];
 
 /** Asked again only on connecting, as everything is: what changes only with the Daemon. */
@@ -69,11 +70,11 @@ export function useConnection(): Connection {
 }
 
 /**
- * Asks again for the queries named, as hints and focus name them. One already loading anew is
- * not cut short, as invalidating does by default: a hint a second would do so to one that takes
- * longer, e.g. a list of many pages, which then never ended, its next page waiting for it
- * (`Paging`). It is asked again once that ends instead, for what changed meanwhile, once for all
- * the hints meanwhile.
+ * Asks again for the queries named, as invalidations and focus name them. One already loading anew
+ * is not cut short, as invalidating does by default: an invalidation a second would do so to one
+ * that takes longer, e.g. a list of many pages, which then never ended, its next page waiting for
+ * it (`Paging`). It is asked again once that ends instead, for what changed meanwhile, once for all
+ * the invalidations meanwhile.
  */
 class AskAgain {
   private readonly waiting = new Set<Query>();
@@ -157,13 +158,14 @@ class LiveConnection {
       this.silence.open();
       this.retry.connected();
       connection.set({ state: "live", since: Date.now() });
-      // As hints are asked again: what is shown, letting what loads end.
+      // As invalidations are asked again: what is shown, letting what loads end.
       this.asking.names(Object.keys(KEYS) as KeyName[]);
     };
     socket.onmessage = (event: MessageEvent) => {
       this.silence.heard();
-      const message = JSON.parse(String(event.data)) as Partial<Schemas["LiveHintsJson"]>;
-      for (const hint of message.hints ?? []) this.asking.names(HINTED[hint] ?? []);
+      const message = JSON.parse(String(event.data)) as Partial<Schemas["LiveInvalidateJson"]>;
+      for (const invalidation of message.invalidate ?? [])
+        this.asking.names(INVALIDATED[invalidation] ?? []);
     };
     socket.onclose = (event: CloseEvent) => {
       if (socket !== this.socket) return;
@@ -210,9 +212,9 @@ focusManager.setEventListener((changed) => {
 
 /**
  * Keeps the live connection while mounted, and acts on the page gaining focus (TanStack's
- * `focusManager`): reconnects at once, asks again for what no hint covers, and, at most every
- * FOCUS_GAP, for the commits too and for a pass. It reconnects at once too as the network comes
- * back (`onlineManager`), as the streams of Terminals do.
+ * `focusManager`): reconnects at once, asks again for what no invalidation covers, and, at most
+ * every FOCUS_GAP, for the commits too and for a pass. It reconnects at once too as the network
+ * comes back (`onlineManager`), as the streams of Terminals do.
  */
 export function useLiveUpdates(): void {
   const client = useQueryClient();

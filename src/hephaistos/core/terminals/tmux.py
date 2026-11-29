@@ -383,7 +383,7 @@ def socket_name(setting: str, env: Mapping[str, str] = os.environ) -> str:
     return f"{DEFAULT_SOCKET}-{digest[:10]}"
 
 
-def config_text(history: int, *, reaping: bool = False, hinting: bool = False) -> str:
+def config_text(history_limit: int, *, reaping: bool = False, hinting: bool = False) -> str:
     """Our tmux config, ending with the marker that names it by its hash.
 
     The defaults of tmux, with only what the server needs on top; never the config of the user.
@@ -417,7 +417,7 @@ set -g extended-keys on
 set -g focus-events on
 set -s escape-time 10
 set -s exit-empty off
-set -g history-limit {history}
+set -g history-limit {history_limit}
 set -g update-environment "{variables}"
 set -g remain-on-exit on
 set-hook -g pane-died {{ if-shell -F "{_CLOSED}" kill-pane "set-option -p {ENDED_OPTION} 1" }}
@@ -521,7 +521,7 @@ class TmuxKeeper:
         binary: str,
         socket: str,
         config_file: Path,
-        history: int,
+        history_limit: int,
         detect_user_manager: Callable[[], UserManager | None] = scopes_module.detect,
         timeout: float = TIMEOUT,
         daemon_status: Path | None = None,
@@ -533,8 +533,8 @@ class TmuxKeeper:
         self.binary = binary
         self.socket = socket
         self.config_file = config_file
-        self.history = history
-        self.config = config_text(history)  # until `check` knows the version of tmux
+        self.history_limit = history_limit
+        self.config = config_text(history_limit)  # until `check` knows the version of tmux
         self.timeout = timeout
         self._detect_user_manager = detect_user_manager
         self._user_manager_unanswered = False  # the user manager did not answer in time
@@ -550,7 +550,7 @@ class TmuxKeeper:
             binary=binary(),
             socket=socket_name(settings.tmux.socket, env),
             config_file=paths.state_dir / CONFIG_NAME,
-            history=settings.history,
+            history_limit=settings.history_limit,
             daemon_status=paths.daemon_status,
         )
 
@@ -650,7 +650,9 @@ class TmuxKeeper:
                 " to it"
             )
         self.version = found.version
-        self.config = config_text(self.history, reaping=found.may_miss_exits, hinting=found.hints)
+        self.config = config_text(
+            self.history_limit, reaping=found.may_miss_exits, hinting=found.hints
+        )
         self._write_config()
         self._checked = True
 
@@ -690,7 +692,7 @@ class TmuxKeeper:
             dead_time,
             command,
             marker,
-            history,
+            history_limit,
             title,
         ) = fields
         if not name:  # e.g. one made by hand as `#`, which tmux 3.8 expands to nothing
@@ -716,7 +718,7 @@ class TmuxKeeper:
                 created_at=tmux_time(created),
                 active_at=tmux_time(active),
                 panes=1,
-                history=int(history),
+                history_limit=int(history_limit),
                 title=title,
                 ending=ending(dead, kept, dead_status, dead_signal, dead_time),
                 alive=dead != "1",
