@@ -29,11 +29,11 @@ The names inside the code were renamed on master then; those left are sent betwe
 
 - The stream message `ended` takes the keys of `TerminalJson`: `exit_status`, `exit_signal`, `ended_at`.
 - `exit_signal_name` beside `exit_signal`, in `TerminalJson` and `ended`: the name of the signal, e.g. `SIGTERM`, by `signal.Signals` of the Daemon, so of the Machine the Terminal ran on, as numbers differ between Linux and macOS; `null` for a number Python does not name, e.g. SIGRTMIN+1.
-  The GUI drops its own table of names in `gui/web/src/views/terminal/status.ts`.
+  The GUI drops its own table of names in `gui/web/src/views/terminals/status.ts`.
 - `gone` carries only the status, `closed`, `closing`, `ended` or `lost`, with `gone_because` for an ended or lost one: `{"gone": "ended", "gone_because": "server"}`; the value `screen` goes, and the GUI takes its text from `gone_because`.
 - `noticed_at` keeps its name: when the session was found gone, not when it went.
 - Screen keeps its name, defined in [terminals](../design/core/terminals.md) as what a fresh terminal emulator shows of a Terminal, with the history above it; `ended`, `lost`, `closing` and the Terminal statuses keep theirs.
-- The API goes from 0.38 to 0.39, as ADR 004 numbers any change before 1.0; no old names are served beside the new ones.
+- The API goes up by one from 0.38 with each commit that changes it, as ADR 004 numbers any change before 1.0 and earlier branches did; no old names are served beside the new ones.
 - The schema goes from 5 to 6; no migrations in the code, as ADR 003 decided.
   The only database to keep is that of the laptop of the user; scratch and worktree homes are set up again by `setup --reset --no-daemon --no-desktop`.
 - A one-off script in `.agents/scratch/api-names/`, not committed, brings that database to schema 6: a backup by `VACUUM INTO`; in one transaction, `ALTER TABLE … RENAME COLUMN` for the 6 columns, and the schema version and hash; then the integrity check, the foreign keys, the row counts before and after, and the tables, columns and indexes against those of a fresh database of schema 6.
@@ -41,11 +41,13 @@ The names inside the code were renamed on master then; those left are sent betwe
 
 ## Parts
 
-1. core: the schema 6 and the columns renamed in the code, the CLI output and the tests.
-2. core and daemon: the API keys and parameters renamed, the API at 0.39, `exit_signal_name`, with tests.
-3. daemon: the stream and live messages: `history_limit`, `discarded`, `invalidate`, `ended` with the keys of `TerminalJson`, `gone` with `gone_because`.
-4. gui: the OpenAPI types made again, the GUI on the new names, its table of signal names dropped.
-5. docs: the design docs, the glossary where it names them, ADR 005 on invalidations, and the definition of Screen.
+Each part renames one subject through all layers at once (database, API, CLI, GUI, design docs), so that each commit is whole and its tests pass.
+
+1. Done: the git status names, `unstaged`, `unmerged`, `orig_path`, `deleted`, `working_tree`; schema 6, API 0.39.
+2. Done: the Terminal names, `tpgid`, `gone_because`, `exit_signal_name`, `ended` with the keys of `TerminalJson`, `gone` without `screen`; API 0.40.
+3. Done: the query parameters and keys, `all`, `until_commit`, `active_state`; API 0.41.
+4. Done: the stream and live messages, `history_limit` (the setting `terminals.history_limit` too), `discarded`, `invalidate`, with ADR 005 on invalidations; API 0.42.
+5. Done: the glossary names none of them; Screen was defined in `docs/design/core/terminals.md` already.
 
 Then the one-off script, tried on a copy of the database of the user; a review by Codex of the branch, and its findings fixed.
 
