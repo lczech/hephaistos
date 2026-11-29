@@ -18,22 +18,22 @@ function group(name: Group["name"], changes: Change[], count = changes.length): 
 
 describe("a change's texts", () => {
   it("says what changed if not lines", () => {
-    const binary = { added: null, removed: null, binary: true };
+    const binary = { added: null, deleted: null, binary: true };
     expect(otherText(change("a.png", { ...binary, size: 1400, old_size: 1200 }))).toBe(
       "binary, 1.2 kB → 1.4 kB",
     );
     expect(otherText(change("a.png", { ...binary, old_size: 700, status: "D" }))).toBe(
       "binary, 700 B",
     );
-    expect(otherText(change("big.csv", { added: null, removed: null, size: 12e6 }))).toBe(
+    expect(otherText(change("big.csv", { added: null, deleted: null, size: 12e6 }))).toBe(
       "12 MB, not counted",
     );
-    expect(otherText(change("new/", { added: null, removed: null, files: 1, size: 3 }))).toBe(
+    expect(otherText(change("new/", { added: null, deleted: null, files: 1, size: 3 }))).toBe(
       "1 file, 3 B",
     );
     expect(
       otherText(
-        change("venv/", { added: null, removed: null, files: 10_000, more_files: true, size: 2e6 }),
+        change("venv/", { added: null, deleted: null, files: 10_000, more_files: true, size: 2e6 }),
       ),
     ).toBe("10,000+ files, 2.0 MB");
     expect(otherText(change("a.py"))).toBeUndefined();
@@ -41,7 +41,7 @@ describe("a change's texts", () => {
 
   it("counts the files listed, a file in two groups once, and how many more there are", () => {
     const staged = group("staged", [change("a", { added: 2 }), change("b"), change("new/")]);
-    const unstaged = group("unstaged", [change("a", { added: 1_500, removed: 3 })]);
+    const unstaged = group("unstaged", [change("a", { added: 1_500, deleted: 3 })]);
     expect(filesText([staged, unstaged])).toBe("2 files");
     expect(filesText([staged, { ...unstaged, count: 1_650 }])).toBe(
       "2 files (1,649 more not shown)",
@@ -57,7 +57,7 @@ describe("the rows", () => {
       [
         group("staged", [change("b", { added: 5 }), change("a", { added: 9 })]),
         group("untracked", [
-          change("c", { added: null, removed: null, binary: true }),
+          change("c", { added: null, deleted: null, binary: true }),
           change("d", { added: 2 }),
         ]),
       ],
@@ -76,7 +76,7 @@ describe("the rows", () => {
         group("untracked", [
           change("z.txt", { status: "?" }),
           change("src/b.py", { status: "?", added: 7 }),
-          change("new/", { status: "?", added: null, removed: null, files: 1 }),
+          change("new/", { status: "?", added: null, deleted: null, files: 1 }),
           change("src/a.py", { status: "?" }),
           change("doc/x.md", { status: "?" }),
         ]),
@@ -112,8 +112,8 @@ describe("the rows", () => {
     ]);
     // Renamed and copied alike; conflicts first.
     const moved = [
-      change("r", { status: "R", original: "q" }),
-      change("c", { status: "C", original: "q" }),
+      change("r", { status: "R", orig_path: "q" }),
+      change("c", { status: "C", orig_path: "q" }),
       change("u", { status: "U" }),
     ];
     expect(kindCounts(moved)).toEqual([
@@ -128,7 +128,7 @@ describe("the rows", () => {
     const listed = [
       change("b.txt"),
       change("a.txt", { status: "?" }),
-      change("new/", { status: "?", added: null, removed: null, files: 1 }),
+      change("new/", { status: "?", added: null, deleted: null, files: 1 }),
     ];
     const [row] = entries([group("changes", listed)], nothingWithin, []);
     expect(row?.subRows.map(entryId)).toEqual(["changes:new/", "changes:a.txt", "changes:b.txt"]);
@@ -158,7 +158,7 @@ describe("the rows", () => {
     change("src/b/c/z.py", { added: 30 }),
     change("src/a/y.py"),
     change("doc/deep/er/r.md"),
-    change("new/", { status: "?", added: null, removed: null, files: 2 }),
+    change("new/", { status: "?", added: null, deleted: null, files: 2 }),
     change("src/a/x.py"),
   ];
 
@@ -228,7 +228,7 @@ describe("the rows", () => {
     const untrackedDirectory = change("new/", {
       status: "?",
       added: null,
-      removed: null,
+      deleted: null,
       files: 2,
     });
     const untracked = group("untracked", [untrackedDirectory]);
@@ -269,13 +269,13 @@ describe("the lines' column", () => {
 
   it("is as wide as its widest cell, each count at least six wide", () => {
     expect(linesWidth([])).toBe(7); // its header's, sorted by
-    expect(linesWidth(listed([change("a"), change("b", { removed: 3 })]))).toBe(13);
+    expect(linesWidth(listed([change("a"), change("b", { deleted: 3 })]))).toBe(13);
     // The group's sum, +1234568, is the widest.
     expect(linesWidth(listed([change("a", { added: 1234567 }), change("b")]))).toBe(8 + 1 + 6);
   });
 
   it("is as wide as what is said instead of counts, in rows within others too", () => {
-    const binary = { added: null, removed: null, binary: true, size: 1400, old_size: 1200 };
+    const binary = { added: null, deleted: null, binary: true, size: 1400, old_size: 1200 };
     expect(linesWidth(listed([change("src")], [change("src/a.png", binary)]))).toBe(
       "binary, 1.2 kB → 1.4 kB".length,
     );

@@ -22,10 +22,10 @@ import { RepositoriesView } from "./RepositoriesView";
 function serveRepositories() {
   const recent = clone("recent", {
     active_at: secondsAgo(3600),
-    changed: 2,
+    unstaged: 2,
     worktrees: [worktree("recent", "feature", { active_at: secondsAgo(300) })],
   });
-  const old = clone("old", { active_at: secondsAgo(86_400), conflicted: 1 });
+  const old = clone("old", { active_at: secondsAgo(86_400), unmerged: 1 });
   return serve({
     "GET /api/info": () => json(info()),
     "POST /api/terminals": () => json({ id: "T1", name: "old" }, 201),
@@ -169,7 +169,7 @@ describe("the Repositories View", () => {
       "warning",
     ]);
     expect(cells(rows[1] as HTMLElement).slice(3, 5)).toEqual(["main", "~2"]);
-    expect(screen.getByTitle("2 changed; up to date with origin/main")).toBeInTheDocument();
+    expect(screen.getByTitle("2 unstaged; up to date with origin/main")).toBeInTheDocument();
     const resizable = [...document.querySelectorAll("[data-column]:has(> hr)")];
     expect(resizable.map((header) => header.getAttribute("data-column"))).toEqual([
       "name",

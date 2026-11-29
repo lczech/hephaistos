@@ -41,9 +41,9 @@ class CheckoutState:
     ahead: int | None
     behind: int | None
     staged: int | None
-    changed: int | None
+    unstaged: int | None
     untracked: int | None
-    conflicted: int | None
+    unmerged: int | None
     head_log: Cursor | None  # where reading HEAD's reflog stopped; None before the first read
 
     @property
@@ -59,9 +59,9 @@ class StatusValues(TypedDict):
     ahead: int | None
     behind: int | None
     staged: int | None
-    changed: int | None
+    unstaged: int | None
     untracked: int | None
-    conflicted: int | None
+    unmerged: int | None
 
 
 STATUS_COLUMNS = tuple(StatusValues.__annotations__)
@@ -87,18 +87,18 @@ def status_values(status: Status | None) -> StatusValues:
             ahead=None,
             behind=None,
             staged=None,
-            changed=None,
+            unstaged=None,
             untracked=None,
-            conflicted=None,
+            unmerged=None,
         )
     return {
         "upstream": status.upstream,
         "ahead": status.ahead,
         "behind": status.behind,
         "staged": status.staged,
-        "changed": status.changed,
+        "unstaged": status.unstaged,
         "untracked": status.untracked,
-        "conflicted": status.conflicted,
+        "unmerged": status.unmerged,
     }
 
 

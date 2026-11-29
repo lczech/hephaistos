@@ -59,8 +59,8 @@ export function groupName(group: Group): string {
 
 /** Where a renamed or copied file came from, as "renamed from a.py" or "copied from a.py". */
 export function originText(change: Change): string | undefined {
-  if (change.original === null) return undefined;
-  return `${change.status === "C" ? "copied" : "renamed"} from ${change.original}`;
+  if (change.orig_path === null) return undefined;
+  return `${change.status === "C" ? "copied" : "renamed"} from ${change.orig_path}`;
 }
 
 /** What happened to a file, as its icon and colour show it. */
@@ -137,8 +137,8 @@ export function entryId(entry: Entry): string {
 /** Lines changed, to sort by: unknown for binary files, those too large, and untracked
  * directories. */
 export function changedLines(change: Change): number | undefined {
-  if (change.added === null || change.removed === null) return undefined;
-  return change.added + change.removed;
+  if (change.added === null || change.deleted === null) return undefined;
+  return change.added + change.deleted;
 }
 
 /** Lines changed in a directory's files, those that have them; unknown if none has. */
@@ -332,13 +332,13 @@ export function filesText(groups: Group[]): string {
   return more > 0 ? `${text} (${numberText(more)} more not shown)` : text;
 }
 
-/** Lines added and removed in these changes, which have them. */
-export function totals(changes: Change[]): { added: number; removed: number } {
+/** Lines added and deleted in these changes, which have them. */
+export function totals(changes: Change[]): { added: number; deleted: number } {
   let added = 0;
-  let removed = 0;
+  let deleted = 0;
   for (const change of changes) {
     added += change.added ?? 0;
-    removed += change.removed ?? 0;
+    deleted += change.deleted ?? 0;
   }
-  return { added, removed };
+  return { added, deleted };
 }

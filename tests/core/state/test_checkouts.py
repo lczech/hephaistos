@@ -18,9 +18,9 @@ def _state(*, present: bool = True, error: str | None = None) -> CheckoutState:
         ahead=None,
         behind=None,
         staged=None,
-        changed=None,
+        unstaged=None,
         untracked=None,
-        conflicted=None,
+        unmerged=None,
         head_log=None,
     )
 

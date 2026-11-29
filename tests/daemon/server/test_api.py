@@ -408,9 +408,9 @@ def test_changes_of_a_clone_and_a_worktree(client: TestClient, repo: Path) -> No
                 {
                     "path": "new.txt",
                     "status": "?",
-                    "original": None,
+                    "orig_path": None,
                     "added": 2,
-                    "removed": 0,
+                    "deleted": 0,
                     "binary": False,
                     "size": None,
                     "old_size": None,

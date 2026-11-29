@@ -13,7 +13,7 @@ interface Props {
 }
 
 /** What a Checkout's State counts of its uncommitted changes. */
-type Counts = Pick<Schemas["CloneJson"], "staged" | "changed" | "conflicted" | "untracked">;
+type Counts = Pick<Schemas["CloneJson"], "staged" | "unstaged" | "unmerged" | "untracked">;
 
 /** The two Views of a commit's changes, or of a Checkout's uncommitted ones. */
 export function changesViews(checkout: Checkout, commit?: string): [Address, Address] {
@@ -31,7 +31,7 @@ export function changesViews(checkout: Checkout, commit?: string): [Address, Add
 export function changesLinks({ checkout, commit, what, state }: Props): [Link, Link] {
   const [changes, diff] = changesViews(checkout, commit);
   // Untracked files alone are often left there for good, so they do not call for a look.
-  const quiet = state !== undefined && !(state.staged || state.changed || state.conflicted);
+  const quiet = state !== undefined && !(state.staged || state.unstaged || state.unmerged);
   const untracked = state?.untracked ? `; ${state.untracked} untracked` : "";
   const note = quiet ? `no changes${untracked}` : undefined;
   return [

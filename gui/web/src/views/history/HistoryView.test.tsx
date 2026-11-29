@@ -281,7 +281,7 @@ describe("the History View", () => {
     serve({
       "GET /api/info": () => json(info()),
       "GET /api/repositories": () =>
-        json([repository("proj", [clone("proj", { staged: 2, changed: 1, untracked: 3 })])]),
+        json([repository("proj", [clone("proj", { staged: 2, unstaged: 1, untracked: 3 })])]),
       "GET /api/history": () => json(page([HEAD])),
       "GET /api/changes": () =>
         json({
@@ -297,7 +297,7 @@ describe("the History View", () => {
       </OpenViewContext.Provider>,
     );
     expect(
-      await screen.findByText("Uncommitted: 2 staged, 1 changed, 3 untracked"),
+      await screen.findByText("Uncommitted: 2 staged, 1 unstaged, 3 untracked"),
     ).toBeInTheDocument();
     await expectSettled(); // all asked for came: no row drawn anew between finding and clicking
     await userEvent.click(screen.getByRole("button", { name: "Uncommitted changes" }));
@@ -317,7 +317,7 @@ describe("the History View", () => {
     const found = commit(2, { subject: "Mark rows whose view is shown" });
     const requests = serve({
       "GET /api/info": () => json(info()),
-      "GET /api/repositories": () => json([repository("proj", [clone("proj", { changed: 1 })])]),
+      "GET /api/repositories": () => json([repository("proj", [clone("proj", { unstaged: 1 })])]),
       "GET /api/history": (request) => {
         const search = new URL(request.url).searchParams.get("search");
         if (search === null) return json(page([HEAD]));
@@ -325,7 +325,7 @@ describe("the History View", () => {
       },
     });
     renderWithQueries(<History initial={{ clone: "clone-proj" }} />);
-    expect(await screen.findByText("Uncommitted: 1 changed")).toBeInTheDocument();
+    expect(await screen.findByText("Uncommitted: 1 unstaged")).toBeInTheDocument();
     const field = screen.getByRole("searchbox", { name: "Search hashes or messages" });
     await userEvent.type(field, "row");
     await act(() => sleep(350)); // a pause: asked
@@ -347,7 +347,7 @@ describe("the History View", () => {
     await waitFor(() => expect(searches()).toContain("zebra yak"), { timeout: 200 });
     expect(await screen.findByText("No commits mention zebra and yak.")).toBeInTheDocument();
     await userEvent.type(field, "{Escape}");
-    expect(await screen.findByText("Uncommitted: 1 changed")).toBeInTheDocument();
+    expect(await screen.findByText("Uncommitted: 1 unstaged")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(/^history\?clone=clone-proj$/);
   });
 
@@ -450,7 +450,7 @@ describe("the History View", () => {
         }),
     });
     renderWithQueries(<History initial={{ clone: "clone-proj", path: "a.txt" }} />);
-    expect(await screen.findByText("Uncommitted: 1 changed")).toBeInTheDocument();
+    expect(await screen.findByText("Uncommitted: 1 unstaged")).toBeInTheDocument();
   });
 
   it("keeps the elements of its rows when its queries are fetched again", async () => {

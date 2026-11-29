@@ -64,8 +64,8 @@ def _git_text(entry: Entry) -> str:
     """What git says of an entry, as `git status --short` does, or `*` for changes below it."""
     if entry.ignored:
         return "!!"
-    if entry.index or entry.worktree:
-        return f"{entry.index or ' '}{entry.worktree or ' '}"
+    if entry.index or entry.working_tree:
+        return f"{entry.index or ' '}{entry.working_tree or ' '}"
     return "*" if entry.changed else ""
 
 

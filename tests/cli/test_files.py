@@ -135,7 +135,7 @@ def test_json_lists_entries_and_their_count(tmp_path: Path) -> None:
         "modified": None,
         "status": None,
         "index": None,
-        "worktree": None,
+        "working_tree": None,
         "ignored": None,
         "changed": None,
     }

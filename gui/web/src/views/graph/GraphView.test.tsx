@@ -318,10 +318,10 @@ describe("the Graph View", () => {
   it("keeps, with branch tips only, the HEAD on a hidden branch with something not committed", async () => {
     const requests = serveGraph({
       tips: TIPS,
-      clone: { worktrees: [worktree("proj", "feature", { changed: 2 })] },
+      clone: { worktrees: [worktree("proj", "feature", { unstaged: 2 })] },
     });
     renderWithQueries(<Graph initial={{ clone: "clone-proj", hide: ["feature"], tips: "only" }} />);
-    await screen.findByText("Uncommitted in feature: 2 changed");
+    await screen.findByText("Uncommitted in feature: 2 unstaged");
     expect(asked(requests, "/api/history").getAll("keep")).toEqual([hash("f")]);
     expect(listRows().map((row) => row.textContent)).toEqual([
       expect.stringContaining("Uncommitted in feature"),
@@ -544,9 +544,9 @@ describe("the Checkouts in the Graph View", () => {
   });
 
   it("shows what is not committed in a Checkout above its HEAD", async () => {
-    serveGraph({ clone: { changed: 2, untracked: 1 } });
+    serveGraph({ clone: { unstaged: 2, untracked: 1 } });
     renderWithQueries(<Graph initial={{ clone: "clone-proj" }} />);
-    const text = await screen.findByText("Uncommitted in proj: 2 changed, 1 untracked");
+    const text = await screen.findByText("Uncommitted in proj: 2 unstaged, 1 untracked");
     const items = listRows();
     const at = items.findIndex((item) => item.contains(text));
     expect(items[at + 1]).toHaveTextContent("Commit m");
@@ -686,12 +686,12 @@ describe("the Checkouts in the Graph View", () => {
   });
 
   it("goes to what is not committed in a Checkout, above its HEAD", async () => {
-    serveGraph({ clone: { changed: 2 } });
+    serveGraph({ clone: { unstaged: 2 } });
     renderWithQueries(<Graph initial={{ clone: "clone-proj" }} />);
-    await screen.findByText("Uncommitted in proj: 2 changed");
+    await screen.findByText("Uncommitted in proj: 2 unstaged");
     await userEvent.click(chip("Clone proj"));
     await waitFor(() => expect(went).toHaveBeenCalledTimes(1));
-    expect(went.mock.contexts[0]).toHaveTextContent("Uncommitted in proj: 2 changed");
+    expect(went.mock.contexts[0]).toHaveTextContent("Uncommitted in proj: 2 unstaged");
   });
 
   it("says on its chip when the HEAD gone to is not on the walk, as the lines show", async () => {
@@ -880,7 +880,7 @@ describe("the Graph View as its repository changes", () => {
   const subjects = () =>
     listRows().map(
       (row) =>
-        row.textContent?.match(/Commit [a-z](?![a-z])|Uncommitted in proj: \d+ changed/)?.[0],
+        row.textContent?.match(/Commit [a-z](?![a-z])|Uncommitted in proj: \d+ unstaged/)?.[0],
     );
 
   it("shows a rebase once told: the old commits gone, the branch and its HEAD moved", async () => {
@@ -927,13 +927,13 @@ describe("the Graph View as its repository changes", () => {
     serveGraph({
       pages: () => [step === 0 ? COMMITS : committed],
       graph: () => (step === 0 ? GRAPH : moved),
-      clone: () => ({ changed: [2, 0, 1][step] ?? 0 }),
+      clone: () => ({ unstaged: [2, 0, 1][step] ?? 0 }),
     });
     const { client } = renderWithQueries(<Graph initial={{ clone: "clone-proj" }} />);
-    await screen.findByText("Uncommitted in proj: 2 changed");
+    await screen.findByText("Uncommitted in proj: 2 unstaged");
     expect(subjects()).toEqual([
       "Commit f",
-      "Uncommitted in proj: 2 changed",
+      "Uncommitted in proj: 2 unstaged",
       "Commit m",
       "Commit b",
     ]);
@@ -943,9 +943,9 @@ describe("the Graph View as its repository changes", () => {
     await waitFor(() => expect(screen.queryByText(/^Uncommitted in proj/)).toBeNull());
     step = 2; // changed again
     await client.invalidateQueries();
-    await screen.findByText("Uncommitted in proj: 1 changed");
+    await screen.findByText("Uncommitted in proj: 1 unstaged");
     expect(subjects()).toEqual([
-      "Uncommitted in proj: 1 changed",
+      "Uncommitted in proj: 1 unstaged",
       "Commit n",
       "Commit f",
       "Commit m",

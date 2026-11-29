@@ -91,7 +91,7 @@ const SCROLLBAR_COLOURS = `:is([data-diff], [data-file]) [data-code]::-webkit-sc
 }`;
 
 // The page background under the code, whatever the theme sets: the renderer mixes the colours
-// of lines added and removed from it; and the code's font and size. The lines left out between
+// of lines added and deleted from it; and the code's font and size. The lines left out between
 // changes as gaps between two lines, rather than bars: quieter than the files' headers. Matches
 // found marked as elsewhere, the look of marks within the shadow root of the renderer. These are
 // variables and attributes of the renderer itself, so check them on upgrades. Its line height set
@@ -135,7 +135,7 @@ export function withVersions(partial: FileDiffMetadata, versions: Versions): Fil
 
 /**
  * A new or deleted file as a change: the renderer shows their lines across both sides when side
- * by side, so they would look unlike other files' lines added and removed, on their own side.
+ * by side, so they would look unlike other files' lines added and deleted, on their own side.
  */
 export function bothSides(fileDiff: FileDiffMetadata): FileDiffMetadata {
   return fileDiff.type === "new" || fileDiff.type === "deleted"

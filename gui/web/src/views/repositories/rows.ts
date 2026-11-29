@@ -106,9 +106,9 @@ export function statusText(state: Checkout): string {
   if (state.staged === null) return "bare";
   const counts: [string, number | null][] = [
     ["+", state.staged],
-    ["~", state.changed],
+    ["~", state.unstaged],
     ["?", state.untracked],
-    ["!", state.conflicted],
+    ["!", state.unmerged],
     ["↑", state.ahead],
     ["↓", state.behind],
   ];
@@ -120,7 +120,7 @@ export function statusText(state: Checkout): string {
   );
 }
 
-/** The status spelled out: `3 changed, 1 untracked; 1 ahead of origin/main`. */
+/** The status spelled out: `3 unstaged, 1 untracked; 1 ahead of origin/main`. */
 export function statusTitle(state: Checkout): string {
   if (!state.present) return "missing: not at its path when last observed";
   if (state.error !== null) return `failed: ${state.error}`;
@@ -128,9 +128,9 @@ export function statusTitle(state: Checkout): string {
   const changes = (
     [
       [state.staged, "staged"],
-      [state.changed, "changed"],
+      [state.unstaged, "unstaged"],
       [state.untracked, "untracked"],
-      [state.conflicted, "conflicted"],
+      [state.unmerged, "unmerged"],
     ] as const
   )
     .filter(([count]) => count)
@@ -152,7 +152,7 @@ export function statusTitle(state: Checkout): string {
 export function tone(entry: Entry): Tone | undefined {
   const state = checkout(entry);
   if (state === undefined) return undefined;
-  if (state.conflicted) return "danger";
+  if (state.unmerged) return "danger";
   if (!state.present || state.error !== null) return "warning";
   if (state.staged === null) return "muted";
   return undefined;

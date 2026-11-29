@@ -137,7 +137,7 @@ function entryOf(path: string): FileEntry {
     modified: null,
     status: null,
     index: null,
-    worktree: null,
+    working_tree: null,
     ignored: null,
     changed: null,
   };

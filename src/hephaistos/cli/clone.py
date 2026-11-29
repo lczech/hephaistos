@@ -92,9 +92,9 @@ def status_text(state: CheckoutState) -> str:
         return "bare"
     counts = (
         ("+", state.staged),
-        ("~", state.changed),
+        ("~", state.unstaged),
         ("?", state.untracked),
-        ("!", state.conflicted),
+        ("!", state.unmerged),
         ("↑", state.ahead),
         ("↓", state.behind),
     )
@@ -114,9 +114,9 @@ def status_fields(state: CheckoutState) -> list[tuple[str, str]]:
         ("ahead", _count_text(state.ahead)),
         ("behind", _count_text(state.behind)),
         ("staged", _count_text(state.staged)),
-        ("changed", _count_text(state.changed)),
+        ("unstaged", _count_text(state.unstaged)),
         ("untracked", _count_text(state.untracked)),
-        ("conflicted", _count_text(state.conflicted)),
+        ("unmerged", _count_text(state.unmerged)),
     ]
 
 

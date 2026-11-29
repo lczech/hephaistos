@@ -127,33 +127,33 @@ function uncommittedId(entry: Uncommitted): string {
 export function uncommittedIn(
   state:
     | {
-        conflicted: number | null;
+        unmerged: number | null;
         staged: number | null;
-        changed: number | null;
+        unstaged: number | null;
         untracked: number | null;
       }
     | undefined,
 ): string {
   if (state === undefined || state.staged === null) return ""; // bare: no working tree
   return uncommittedText({
-    conflicted: state.conflicted ?? 0,
+    unmerged: state.unmerged ?? 0,
     staged: state.staged,
-    changed: state.changed ?? 0,
+    unstaged: state.unstaged ?? 0,
     untracked: state.untracked ?? 0,
   });
 }
 
-/** How many files of each kind are not committed: `2 staged, 5 changed, 3 untracked`. */
+/** How many files of each kind are not committed: `2 staged, 5 unstaged, 3 untracked`. */
 export function uncommittedText(counts: {
-  conflicted: number;
+  unmerged: number;
   staged: number;
-  changed: number;
+  unstaged: number;
   untracked: number;
 }): string {
   const parts: [number, string][] = [
-    [counts.conflicted, "conflicted"],
+    [counts.unmerged, "unmerged"],
     [counts.staged, "staged"],
-    [counts.changed, "changed"],
+    [counts.unstaged, "unstaged"],
     [counts.untracked, "untracked"],
   ];
   return parts

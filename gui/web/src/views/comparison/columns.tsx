@@ -51,12 +51,12 @@ function KindIcon({ kind, title, binary }: { kind: Kind; title?: string; binary?
   );
 }
 
-/** Lines added and removed, each as wide as most numbers, so that they line up in a column. */
-export function Lines({ added, removed }: { added: number; removed: number }) {
+/** Lines added and deleted, each as wide as most numbers, so that they line up in a column. */
+export function Lines({ added, deleted }: { added: number; deleted: number }) {
   return (
     <span className={styles.lines}>
       <span className={styles.added}>+{added}</span>{" "}
-      <span className={styles.removed}>−{removed}</span>
+      <span className={styles.deleted}>−{deleted}</span>
     </span>
   );
 }
@@ -68,8 +68,8 @@ export function Lines({ added, removed }: { added: number; removed: number }) {
  */
 export function linesWidth(entries: Entry[]): number {
   const count = (lines: number) => Math.max(6, `+${lines}`.length);
-  const both = ({ added, removed }: { added: number; removed: number }) =>
-    count(added) + 1 + count(removed);
+  const both = ({ added, deleted }: { added: number; deleted: number }) =>
+    count(added) + 1 + count(deleted);
   const own = (entry: Entry): number => {
     if (entry.type === "note") return 0;
     if (entry.type !== "change") return both(totals(changesOf(entry)));
@@ -80,17 +80,17 @@ export function linesWidth(entries: Entry[]): number {
   return Math.max(7, ...entries.map(width));
 }
 
-/** A bar as long as the lines' share of the most in any file: added, then removed. */
-function Meter({ added, removed, most }: { added: number; removed: number; most: number }) {
-  const shares = { "--added": most ? added / most : 0, "--removed": most ? removed / most : 0 };
+/** A bar as long as the lines' share of the most in any file: added, then deleted. */
+function Meter({ added, deleted, most }: { added: number; deleted: number; most: number }) {
+  const shares = { "--added": most ? added / most : 0, "--deleted": most ? deleted / most : 0 };
   return <span className={styles.meter} style={cssVars(shares)} aria-hidden="true" />;
 }
 
-/** A file's lines added and removed, if counted. */
-function counted(entry: Entry): { added: number; removed: number } | undefined {
+/** A file's lines added and deleted, if counted. */
+function counted(entry: Entry): { added: number; deleted: number } | undefined {
   if (entry.type !== "change") return undefined;
-  const { added, removed } = entry.change;
-  return added === null || removed === null ? undefined : { added, removed };
+  const { added, deleted } = entry.change;
+  return added === null || deleted === null ? undefined : { added, deleted };
 }
 
 /** A change's row: its path below what the rows around it say, after what happened to it. */
@@ -207,7 +207,7 @@ export const changesColumns = column.columns([
     meta: {
       width: "var(--lines-width)",
       align: "right",
-      description: "Lines added and removed; the size for binary or very large files",
+      description: "Lines added and deleted; the size for binary or very large files",
     },
     cell: ({ row }) => {
       const entry = row.original;

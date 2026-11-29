@@ -28,7 +28,7 @@ const DISK: Record<string, FileEntry[]> = {
     { ...directory("new", 0), status: "?" },
     fileEntry("small.txt", { size: 486 }),
     fileEntry("big.txt", { size: 19_000 }),
-    fileEntry("README.md", { size: 5, status: "M", worktree: "M" }),
+    fileEntry("README.md", { size: 5, status: "M", working_tree: "M" }),
   ],
   "/r/a": [directory("b", 40), fileEntry("a1.txt", { size: 1 })],
   "/r/a/b": Array.from({ length: 40 }, (_, at) =>
@@ -50,7 +50,7 @@ function serveDisk() {
         size: fields.has("size") ? found.size : null,
         items: fields.has("size") ? found.items : null,
         status: fields.has("git") ? found.status : null,
-        worktree: fields.has("git") ? found.worktree : null,
+        worktree: fields.has("git") ? found.working_tree : null,
       }));
       const answer: Schemas["FilesJson"] = {
         path,

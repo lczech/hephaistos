@@ -233,12 +233,11 @@ function useUncommitted(
   if (path === undefined) {
     text = uncommittedIn(checkoutState(repositories.data, checkout));
   } else {
-    const counts = { conflicted: 0, staged: 0, changed: 0, untracked: 0 };
-    const names = { unmerged: "conflicted", staged: "staged", unstaged: "changed" } as const;
+    // The groups of the working tree are named as the counts are, after git; `changes` is
+    // that of a comparison of two revisions.
+    const counts = { unmerged: 0, staged: 0, unstaged: 0, untracked: 0 };
     for (const group of changes.data?.groups ?? []) {
-      const name =
-        group.name === "untracked" ? "untracked" : names[group.name as keyof typeof names];
-      if (name !== undefined) counts[name] += group.count;
+      if (group.name !== "changes") counts[group.name] += group.count;
     }
     text = uncommittedText(counts);
   }

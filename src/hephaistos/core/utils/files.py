@@ -56,7 +56,7 @@ class Entry:
         None  # git's letter shown: U unmerged, else the working tree's, else the index's
     )
     index: str | None = None  # git's letter for what is staged: M, T, A, R, D; ? untracked
-    worktree: str | None = None  # and for what is not: M, T, D; ? untracked
+    working_tree: str | None = None  # and for what is not: M, T, D; ? untracked
     ignored: bool | None = None
     changed: bool | None = None  # a directory with changes below it
 
@@ -244,7 +244,7 @@ def _entry(item: os.DirEntry[str], fields: frozenset[Field], statuses: _Git | No
         own, kind = None, "other"
     symlink = kind == "symlink"
     known = statuses is not None
-    status, index, worktree = _letters(statuses.entry(item.name) if statuses else None)
+    status, index, working_tree = _letters(statuses.entry(item.name) if statuses else None)
     return Entry(
         name=item.name,
         kind=kind,
@@ -258,7 +258,7 @@ def _entry(item: os.DirEntry[str], fields: frozenset[Field], statuses: _Git | No
         ),
         status=status,
         index=index,
-        worktree=worktree,
+        working_tree=working_tree,
         ignored=statuses.is_ignored(item.name) if statuses else None,
         changed=(item.name in statuses.changed) if known and kind == "directory" else None,
     )
@@ -278,5 +278,5 @@ def _letters(entry: git.Entry | None) -> tuple[str | None, str | None, str | Non
     if entry is None:
         return None, None, None
     index = None if entry.index == "." else entry.index
-    worktree = None if entry.worktree == "." else entry.worktree
-    return ("U" if entry.conflicted else worktree or index), index, worktree
+    working_tree = None if entry.working_tree == "." else entry.working_tree
+    return ("U" if entry.unmerged else working_tree or index), index, working_tree

@@ -83,12 +83,12 @@ function gitTone(row: Shown): "added" | "modified" | "conflict" | undefined {
 
 /** What git says of an entry, in words: `staged: added; not staged: modified`. */
 function gitTitle(row: Shown): string {
-  const { status, index, worktree, changed } = row.entry;
+  const { status, index, working_tree, changed } = row.entry;
   if (status === "?") return "untracked";
   if (status === "U") return "unmerged";
   const parts = [
     ...(index ? [`staged: ${letterName(index)}`] : []),
-    ...(worktree ? [`not staged: ${letterName(worktree)}`] : []),
+    ...(working_tree ? [`not staged: ${letterName(working_tree)}`] : []),
   ];
   return parts.length > 0 ? parts.join("; ") : changed ? "changes below it" : "";
 }

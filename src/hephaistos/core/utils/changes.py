@@ -54,9 +54,9 @@ class Change:
 
     path: str
     status: str  # git's letter: A, M, D, R, T; U unmerged; ? untracked
-    original: str | None = None  # the path before a rename
+    orig_path: str | None = None  # the path before a rename
     added: int | None = None  # None for binary files, those too large, and directories
-    removed: int | None = None
+    deleted: int | None = None
     binary: bool = False
     size: int | None = None  # of the new version; None if deleted, or not needed
     old_size: int | None = None  # of the old version; None if added, or not needed
@@ -154,13 +154,13 @@ class _Raw:
 
     status: str
     path: str
-    original: str | None
+    orig_path: str | None
     old_object: str
     new_object: str
 
 
 def _parse_diff(output: str) -> tuple[list[_Raw], dict[str, tuple[int | None, int | None]]]:
-    """Parses `git diff --raw --numstat -z`: the files, and their lines added and removed."""
+    """Parses `git diff --raw --numstat -z`: the files, and their lines added and deleted."""
     fields = output.split("\0")
     raws: list[_Raw] = []
     counts: dict[str, tuple[int | None, int | None]] = {}
@@ -168,21 +168,21 @@ def _parse_diff(output: str) -> tuple[list[_Raw], dict[str, tuple[int | None, in
     while index < len(fields) and fields[index].startswith(":"):
         _, _, old_object, new_object, status = fields[index][1:].split(" ")
         if status[0] in "RC":
-            original, path = fields[index + 1], fields[index + 2]
+            orig_path, path = fields[index + 1], fields[index + 2]
             index += 3
         else:
-            original, path = None, fields[index + 1]
+            orig_path, path = None, fields[index + 1]
             index += 2
-        raws.append(_Raw(status[0], path, original, old_object, new_object))
+        raws.append(_Raw(status[0], path, orig_path, old_object, new_object))
     while index < len(fields) and fields[index]:
-        added, removed, path = fields[index].split("\t", 2)
+        added, deleted, path = fields[index].split("\t", 2)
         index += 1
         if not path:  # a rename: the original path, then the new one, follow
             path = fields[index + 1]
             index += 2
         counts[path] = (
             None if added == "-" else int(added),
-            None if removed == "-" else int(removed),
+            None if deleted == "-" else int(deleted),
         )
     return raws, counts
 
@@ -237,14 +237,14 @@ def _tracked(
 
     changes: list[Change] = []
     for raw in raws:
-        added, removed = counts.get(raw.path, (None, None))
-        change = Change(raw.path, raw.status, raw.original, added, removed)
+        added, deleted = counts.get(raw.path, (None, None))
+        change = Change(raw.path, raw.status, raw.orig_path, added, deleted)
         if raw in binary:
             change = replace(
                 change,
                 binary=True,
                 size=size(raw.new_object, raw.path, exists=raw.status != "D"),
-                old_size=size(raw.old_object, raw.original or raw.path, exists=raw.status != "A"),
+                old_size=size(raw.old_object, raw.orig_path or raw.path, exists=raw.status != "A"),
             )
         changes.append(change)
     return changes
@@ -264,7 +264,7 @@ def _counted(top: Path, path: str, max_bytes: int) -> Change:
     if b"\0" in data[:BINARY_PROBE]:
         return replace(change, binary=True, size=size)
     lines = data.count(b"\n") + (not data.endswith(b"\n") and bool(data))
-    return replace(change, added=lines, removed=0)
+    return replace(change, added=lines, deleted=0)
 
 
 def _directory(top: Path, path: str) -> Change:
@@ -296,8 +296,8 @@ def _untracked_deleted(change: Change) -> Change:
     return replace(
         change,
         status="D",
-        added=change.removed,
-        removed=change.added,
+        added=change.deleted,
+        deleted=change.added,
         size=None,
         old_size=change.size,
     )
@@ -393,7 +393,7 @@ def changes(  # noqa: PLR0913 - the optional ones are keyword-only
 def _status_groups(top: Path, pathspec: list[str], max_files: int, max_bytes: int) -> Changes:
     """The changes as `git status` groups them."""
     status = _status(top, pathspec)
-    unmerged = {entry.path for entry in status.entries if entry.conflicted}
+    unmerged = {entry.path for entry in status.entries if entry.unmerged}
     staged = [
         change for change in _diff(top, ["--cached"], pathspec) if change.path not in unmerged
     ]
@@ -447,17 +447,17 @@ def _file_path(path: str) -> list[str]:
 def _changed(top: Path, arguments: list[str], path: str) -> Change | None:
     """The file's change, if any: found among all, so that a rename is seen whole."""
     raws, _ = _parse_diff(git.read(top, *_RAW, *arguments))
-    raw = next((raw for raw in raws if path in (raw.path, raw.original)), None)
+    raw = next((raw for raw in raws if path in (raw.path, raw.orig_path)), None)
     if raw is None:
         return None
-    paths = ["--", *([raw.original] if raw.original else []), raw.path]
+    paths = ["--", *([raw.orig_path] if raw.orig_path else []), raw.path]
     return next(iter(_diff(top, arguments, paths)), None)
 
 
 def renamed_from(top: Path, base: str, target: str, path: str) -> str | None:
     """The path a file had in commit `base`, if `target` has it renamed to `path`; else None."""
     raws, _ = _parse_diff(git.read(top, *_RAW, base, target))
-    return next((raw.original for raw in raws if raw.status == "R" and raw.path == path), None)
+    return next((raw.orig_path for raw in raws if raw.status == "R" and raw.path == path), None)
 
 
 def _untracked_file(top: Path, path: str) -> bool:
@@ -490,7 +490,7 @@ def _patch(  # noqa: PLR0913 - the change, then how
         result = git.run_bounded(top, *patch, "--no-index", "--", *sides, max_bytes=max_bytes)
         succeeded = (0, 1)  # 1: they differ
     else:
-        paths = [*([change.original] if change.original else []), change.path]
+        paths = [*([change.orig_path] if change.orig_path else []), change.path]
         # All of it: `read` drops the final newline.
         result = git.run_bounded(
             top, "--literal-pathspecs", *patch, "-M", *arguments, "--", *paths, max_bytes=max_bytes
@@ -569,7 +569,7 @@ def versions(top: Path, base: str, target: str, path: str, *, max_bytes: int) ->
     resolved = (_resolved(top, base), _resolved(top, target))
     arguments = diff_arguments(*resolved)
     change = None if arguments is None else _changed(top, arguments, path)
-    old_path = change.original if change and change.original else path
+    old_path = change.orig_path if change and change.orig_path else path
     new_path = change.path if change else path
     return Versions(
         _contents(top, resolved[0], old_path, max_bytes),

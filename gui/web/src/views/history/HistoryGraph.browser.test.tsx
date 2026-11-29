@@ -41,7 +41,7 @@ async function history(layout: "columns" | "lines") {
   serve({
     "GET /api/info": () => json(info()),
     "GET /api/repositories": () =>
-      json([repository("proj", [clone("proj", { staged: 0, changed: 1, untracked: 0 })])]),
+      json([repository("proj", [clone("proj", { staged: 0, unstaged: 1, untracked: 0 })])]),
     "GET /api/history": () =>
       json({
         head: hash("e"),

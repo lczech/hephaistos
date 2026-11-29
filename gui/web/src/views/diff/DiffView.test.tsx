@@ -49,7 +49,7 @@ vi.mock("../../components/diff/LazyDiff", () => ({
 type Change = Schemas["ChangeJson"];
 
 const change = (fields: Partial<Change> = {}): Change =>
-  changeJson("src/main.py", { removed: 1, ...fields });
+  changeJson("src/main.py", { deleted: 1, ...fields });
 
 const PATCH = "diff --git a/src/main.py b/src/main.py\n@@ -1 +1 @@\n-a\n+b\n";
 
@@ -358,17 +358,17 @@ describe("the Diff View", () => {
   });
 
   it("says where a copied file came from, and a renamed one", async () => {
-    serveDiff({ change: change({ status: "C", original: "src/old.py" }), patch: PATCH });
+    serveDiff({ change: change({ status: "C", orig_path: "src/old.py" }), patch: PATCH });
     const { unmount } = renderWithQueries(<Diff initial={STAGED} />);
     expect(await screen.findByText("copied from src/old.py")).toBeInTheDocument();
     unmount();
-    serveDiff({ change: change({ status: "R", original: "src/old.py" }), patch: PATCH });
+    serveDiff({ change: change({ status: "R", orig_path: "src/old.py" }), patch: PATCH });
     renderWithQueries(<Diff initial={STAGED} />);
     expect(await screen.findByText("renamed from src/old.py")).toBeInTheDocument();
   });
 
   it("waits to show a large diff", async () => {
-    serveDiff({ change: change({ added: 8, removed: 4 }), patch: PATCH });
+    serveDiff({ change: change({ added: 8, deleted: 4 }), patch: PATCH });
     renderWithQueries(<Diff initial={STAGED} />);
     expect(await screen.findByText(/12 lines changed/)).toBeInTheDocument();
     expect(screen.queryByRole("figure")).toBeNull();
@@ -377,7 +377,7 @@ describe("the Diff View", () => {
   });
 
   it("says why it shows no patch", async () => {
-    const binary = change({ added: null, removed: null, binary: true, size: 2000, old_size: 1000 });
+    const binary = change({ added: null, deleted: null, binary: true, size: 2000, old_size: 1000 });
     serveDiff({ change: binary, patch: null });
     const { unmount } = renderWithQueries(<Diff initial={STAGED} />);
     expect(await screen.findByText("Not shown: binary, 1.0 kB → 2.0 kB.")).toBeInTheDocument();
@@ -647,10 +647,10 @@ describe("the Diff View", () => {
       to: "working-tree",
       count: 4,
       changes: [
-        change({ path: "README.md", added: 2, removed: 0 }),
-        change({ path: "notes.txt", status: "?", added: 4, removed: 0 }),
+        change({ path: "README.md", added: 2, deleted: 0 }),
+        change({ path: "notes.txt", status: "?", added: 4, deleted: 0 }),
         change({ path: "src/b.py" }),
-        change({ path: "tmp/", status: "?", added: null, removed: null, files: 1, size: 9 }),
+        change({ path: "tmp/", status: "?", added: null, deleted: null, files: 1, size: 9 }),
       ],
     };
 
@@ -675,7 +675,7 @@ describe("the Diff View", () => {
             return json({ branch: null, groups: [{ ...GROUP, count }], commit: null });
           }
           asked.within.push(path);
-          const files = [change({ path: "tmp/a.log", status: "?", added: 3, removed: 0 })];
+          const files = [change({ path: "tmp/a.log", status: "?", added: 3, deleted: 0 })];
           return json({ branch: null, groups: [{ ...GROUP, changes: files, count: 1 }] });
         },
         "GET /api/diff": (request) => {

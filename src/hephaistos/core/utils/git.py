@@ -429,9 +429,9 @@ class Entry:
 
     path: str
     index: str
-    worktree: str
-    conflicted: bool = False
-    original: str | None = None  # the path before a rename or copy
+    working_tree: str
+    unmerged: bool = False
+    orig_path: str | None = None  # the path before a rename or copy
 
 
 @dataclass(frozen=True)
@@ -452,9 +452,9 @@ class Status:
         return sum(self._tracked(entry) and entry.index != "." for entry in self.entries)
 
     @property
-    def changed(self) -> int:
+    def unstaged(self) -> int:
         """Files changed in the working tree but not staged."""
-        return sum(self._tracked(entry) and entry.worktree != "." for entry in self.entries)
+        return sum(self._tracked(entry) and entry.working_tree != "." for entry in self.entries)
 
     @property
     def untracked(self) -> int:
@@ -462,13 +462,13 @@ class Status:
         return sum(entry.index == "?" for entry in self.entries)
 
     @property
-    def conflicted(self) -> int:
+    def unmerged(self) -> int:
         """Files with merge conflicts."""
-        return sum(entry.conflicted for entry in self.entries)
+        return sum(entry.unmerged for entry in self.entries)
 
     @staticmethod
     def _tracked(entry: Entry) -> bool:
-        return not entry.conflicted and entry.index != "?"
+        return not entry.unmerged and entry.index != "?"
 
 
 def parse_status(output: str) -> Status:
@@ -491,10 +491,10 @@ def parse_status(output: str) -> Status:
         elif field.startswith("2 "):
             # A rename or copy: the original path follows as the next field.
             parts = field.split(" ", 9)
-            entries.append(Entry(parts[9], parts[1][0], parts[1][1], original=next(fields)))
+            entries.append(Entry(parts[9], parts[1][0], parts[1][1], orig_path=next(fields)))
         elif field.startswith("u "):
             parts = field.split(" ", 10)
-            entries.append(Entry(parts[10], parts[1][0], parts[1][1], conflicted=True))
+            entries.append(Entry(parts[10], parts[1][0], parts[1][1], unmerged=True))
     oid = headers.get("branch.oid")
     name = headers.get("branch.head")
     ahead = behind = None

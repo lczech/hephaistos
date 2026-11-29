@@ -82,9 +82,9 @@ CREATE TABLE state_clones (
     ahead        INTEGER,  -- NULL without upstream; status columns are NULL when bare
     behind       INTEGER,
     staged       INTEGER,
-    changed      INTEGER,
+    unstaged     INTEGER,
     untracked    INTEGER,
-    conflicted   INTEGER,
+    unmerged     INTEGER,
     root_commits TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(root_commits)),
     remotes      TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(remotes)),
     branches     TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(branches)),
@@ -109,9 +109,9 @@ CREATE TABLE state_worktrees (
     ahead       INTEGER,
     behind      INTEGER,
     staged      INTEGER,
-    changed     INTEGER,
+    unstaged    INTEGER,
     untracked   INTEGER,
-    conflicted  INTEGER,
+    unmerged    INTEGER,
     error       TEXT,
     head_log    TEXT,
     removed     INTEGER NOT NULL DEFAULT 0 CHECK (removed IN (0, 1))  -- kept for its Events

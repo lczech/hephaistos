@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from hephaistos.cli.clone import status_text
+from hephaistos.cli.clone import status_fields, status_text
 from hephaistos.cli.main import app
 from hephaistos.core.observers import clones as observer
 from hephaistos.core.state.checkouts import CheckoutState
@@ -94,9 +94,9 @@ BASE = CheckoutState(
     ahead=0,
     behind=0,
     staged=0,
-    changed=0,
+    unstaged=0,
     untracked=0,
-    conflicted=0,
+    unmerged=0,
     head_log=None,
 )
 
@@ -105,16 +105,28 @@ BASE = CheckoutState(
     ("changes", "expected"),
     [
         ({}, "clean"),
-        ({"staged": 2, "changed": 3, "untracked": 1, "conflicted": 1}, "+2 ~3 ?1 !1"),
+        ({"staged": 2, "unstaged": 3, "untracked": 1, "unmerged": 1}, "+2 ~3 ?1 !1"),
         ({"ahead": 1, "behind": 2}, "↑1 ↓2"),
         ({"upstream": None, "ahead": None, "behind": None}, "clean"),
-        ({"staged": None, "changed": None, "untracked": None, "conflicted": None}, "bare"),
+        ({"staged": None, "unstaged": None, "untracked": None, "unmerged": None}, "bare"),
         ({"present": False, "staged": 2}, "missing"),
         ({"error": "broken"}, "failed"),
     ],
 )
 def test_status_text(changes: dict[str, object], expected: str) -> None:
     assert status_text(dataclasses.replace(BASE, **changes)) == expected
+
+
+def test_status_fields_name_the_counts_as_git_status_does() -> None:
+    """Its headings: "Changes not staged for commit", "Unmerged paths"."""
+    state = dataclasses.replace(BASE, staged=2, unstaged=3, untracked=1, unmerged=1)
+    fields = dict(status_fields(state))
+    assert {key: fields[key] for key in ("staged", "unstaged", "untracked", "unmerged")} == {
+        "staged": "2",
+        "unstaged": "3",
+        "untracked": "1",
+        "unmerged": "1",
+    }
 
 
 def test_says_why_clones_were_skipped(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:

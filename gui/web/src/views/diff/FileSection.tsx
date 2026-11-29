@@ -57,10 +57,10 @@ function heightOf({ rows, separators, ends }: DiffRows): CssVars {
 /** A diff's rows and separators, guessed from its lines changed until its patch is there: a few
  * lines around its changes, a separator or two. */
 function guessed(change: Change | undefined, show: DiffShow): DiffRows {
-  const { added, removed } = change ?? { added: 0, removed: 0 };
+  const { added, deleted } = change ?? { added: 0, deleted: 0 };
   const changed = show.look.split
-    ? Math.max(added ?? 0, removed ?? 0)
-    : (added ?? 0) + (removed ?? 0);
+    ? Math.max(added ?? 0, deleted ?? 0)
+    : (added ?? 0) + (deleted ?? 0);
   return { rows: Math.min(changed, show.large ?? changed) + 6, separators: 2, ends: 0 };
 }
 
@@ -220,7 +220,7 @@ interface SectionProps extends BodyProps {
 
 /**
  * A file's diff under its header, which stays in view while the diff scrolls: what happened to
- * the file, its path, its lines added and removed. One of many waits as high as its lines would
+ * the file, its path, its lines added and deleted. One of many waits as high as its lines would
  * be, until near the scrolled area; and folds to its header, which stays where it is.
  */
 export function FileSection({
@@ -376,7 +376,7 @@ interface HeaderProps {
 }
 
 /**
- * Above a diff: what happened to the file, its path, its lines added and removed; for one of
+ * Above a diff: what happened to the file, its path, its lines added and deleted; for one of
  * many, a chevron that folds it, and a link to its own Diff. What is compared, the bar says.
  */
 function FileHeader({ change, path, query, folded, onToggle }: HeaderProps) {
@@ -390,8 +390,8 @@ function FileHeader({ change, path, query, folded, onToggle }: HeaderProps) {
       onToggle={onToggle}
       end={
         <>
-          {change && change.added !== null && change.removed !== null && (
-            <Lines added={change.added} removed={change.removed} />
+          {change && change.added !== null && change.deleted !== null && (
+            <Lines added={change.added} deleted={change.deleted} />
           )}
           {query && (
             <ViewLink

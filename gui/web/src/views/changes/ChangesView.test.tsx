@@ -32,7 +32,7 @@ function serveChanges(): Request[] {
         name: "staged",
         from: "HEAD",
         to: "index",
-        changes: [change("src/app/main.py", { added: 10, removed: 2 })],
+        changes: [change("src/app/main.py", { added: 10, deleted: 2 })],
         count: 1,
       },
       {
@@ -40,11 +40,11 @@ function serveChanges(): Request[] {
         from: "index",
         to: "working-tree",
         changes: [
-          change("README.md", { added: 3, removed: 1 }),
-          change("a.txt", { added: 15, removed: 5 }),
+          change("README.md", { added: 3, deleted: 1 }),
+          change("a.txt", { added: 15, deleted: 5 }),
           change("logo.png", {
             added: null,
-            removed: null,
+            deleted: null,
             binary: true,
             size: 2000,
             old_size: 1000,
@@ -56,7 +56,7 @@ function serveChanges(): Request[] {
         name: "untracked",
         from: "index",
         to: "working-tree",
-        changes: [change("new/", { status: "?", added: null, removed: null, files: 2, size: 30 })],
+        changes: [change("new/", { status: "?", added: null, deleted: null, files: 2, size: 30 })],
         count: 1,
       },
     ],
@@ -165,8 +165,8 @@ describe("the Changes View", () => {
         from: "HEAD",
         to: "index",
         changes: [
-          change("b.py", { status: "R", original: "a.py" }),
-          change("d.py", { status: "C", original: "c.py" }),
+          change("b.py", { status: "R", orig_path: "a.py" }),
+          change("d.py", { status: "C", orig_path: "c.py" }),
         ],
         count: 2,
       },
@@ -609,7 +609,7 @@ describe("the Changes View", () => {
     const untrackedDirectory = change("new/", {
       status: "?",
       added: null,
-      removed: null,
+      deleted: null,
       files: 2,
     });
     const files = [change("new/a.txt", { added: 4 }), change("new/b.txt", { added: 1 })];

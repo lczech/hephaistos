@@ -346,7 +346,7 @@ describe("the Explorer View", () => {
       expect(link.className).toMatch(/quiet/);
     }
     unmount();
-    served({ changed: 1 });
+    served({ unstaged: 1 });
     renderWithQueries(<Explorer initial={{ path: "/home/me" }} />);
     for (const name of links) {
       expect((await screen.findByRole("button", { name })).className).not.toMatch(/quiet/);
@@ -375,7 +375,7 @@ describe("the Explorer View", () => {
       "notes.md": {
         status: "M",
         index: "A",
-        worktree: "M",
+        working_tree: "M",
         size: 3400,
         modified: "2026-10-13T11:00:00Z",
       },
@@ -433,7 +433,7 @@ describe("the Explorer View", () => {
         if (fields.includes("size")) await sized;
         if (fields.includes("modified")) return json({ error: "it broke", checkout: null }, 500);
         const entries = [
-          fileEntry("notes.md", fields.includes("git") ? { status: "M", worktree: "M" } : {}),
+          fileEntry("notes.md", fields.includes("git") ? { status: "M", working_tree: "M" } : {}),
         ];
         return json({ path: "/home/me", top: "/home/me", entries, count: 1 });
       },
@@ -553,7 +553,7 @@ describe("the Explorer View", () => {
         json([repository("me", [{ ...clone("me"), path: "/home/me", resolved_path: "/home/me" }])]),
       "GET /api/files": (request) => {
         const git = new URL(request.url).searchParams.has("fields");
-        const entries = [fileEntry("notes.md", git ? { status: "M", worktree: "M" } : {})];
+        const entries = [fileEntry("notes.md", git ? { status: "M", working_tree: "M" } : {})];
         return json({ path: "/home/me", top: git ? "/home/me" : null, entries, count: 1 });
       },
     });

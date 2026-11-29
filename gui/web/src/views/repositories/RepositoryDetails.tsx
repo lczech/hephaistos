@@ -31,9 +31,9 @@ export function RepositoryDetails({ entry, now, home }: Props) {
     ["ahead", state.ahead],
     ["behind", state.behind],
     ["staged", state.staged],
-    ["changed", state.changed],
+    ["unstaged", state.unstaged],
     ["untracked", state.untracked],
-    ["conflicted", state.conflicted],
+    ["unmerged", state.unmerged],
     ["error", state.error],
   ];
   let fields: Field[];

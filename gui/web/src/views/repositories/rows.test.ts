@@ -15,15 +15,15 @@ import {
 
 describe("a Checkout's status", () => {
   it("reads as the CLI's lists show it, and spelled out", () => {
-    const dirty = clone("proj", { staged: 2, changed: 3, untracked: 1, ahead: 1, behind: 2 });
+    const dirty = clone("proj", { staged: 2, unstaged: 3, untracked: 1, ahead: 1, behind: 2 });
     expect(statusText(dirty)).toBe("+2 ~3 ?1 ↑1 ↓2");
     expect(statusTitle(dirty)).toBe(
-      "2 staged, 3 changed, 1 untracked; 1 ahead of and 2 behind origin/main",
+      "2 staged, 3 unstaged, 1 untracked; 1 ahead of and 2 behind origin/main",
     );
     expect(statusText(clone("proj"))).toBe("clean");
     expect(statusTitle(clone("proj"))).toBe("no changes; up to date with origin/main");
-    const alone = clone("proj", { upstream: null, ahead: null, behind: null, changed: 1 });
-    expect(statusTitle(alone)).toBe("1 changed; no upstream");
+    const alone = clone("proj", { upstream: null, ahead: null, behind: null, unstaged: 1 });
+    expect(statusTitle(alone)).toBe("1 unstaged; no upstream");
   });
 
   it("says when it is missing, failed or bare instead", () => {
@@ -67,7 +67,7 @@ describe("the rows", () => {
       const [entry] = entries([repository("proj", [clone("proj", fields)])]);
       return [entry && tone(entry), entry?.subRows[0] && tone(entry.subRows[0])];
     };
-    expect(toned({ conflicted: 1 })).toEqual([undefined, "danger"]);
+    expect(toned({ unmerged: 1 })).toEqual([undefined, "danger"]);
     expect(toned({ present: false })).toEqual([undefined, "warning"]);
     expect(toned({ staged: null })).toEqual([undefined, "muted"]);
     expect(toned({})).toEqual([undefined, undefined]);

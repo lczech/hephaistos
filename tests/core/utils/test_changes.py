@@ -79,15 +79,15 @@ def test_groups_as_git_status(repo: Path) -> None:
     ]
     assert _groups(found) == {
         "staged": [
-            Change("a.txt", "M", added=2, removed=1),
-            Change("new.txt", "R", original="old.txt", added=0, removed=0),
+            Change("a.txt", "M", added=2, deleted=1),
+            Change("new.txt", "R", orig_path="old.txt", added=0, deleted=0),
         ],
         "unstaged": [
-            Change("a.txt", "M", added=1, removed=0),
-            Change("b.txt", "M", added=1, removed=1),
-            Change("gone.txt", "D", added=0, removed=1),
+            Change("a.txt", "M", added=1, deleted=0),
+            Change("b.txt", "M", added=1, deleted=1),
+            Change("gone.txt", "D", added=0, deleted=1),
         ],
-        "untracked": [Change("notes.md", "?", added=3, removed=0)],
+        "untracked": [Change("notes.md", "?", added=3, deleted=0)],
     }
 
 
@@ -125,14 +125,14 @@ def test_new_directories_count_their_files(repo: Path, monkeypatch: pytest.Monke
     _write(repo, ".gitignore", "*.log\n")
     groups = _groups(_changes(repo))
     assert groups["untracked"] == [
-        Change(".gitignore", "?", added=1, removed=0),
+        Change(".gitignore", "?", added=1, deleted=0),
         Change("new/", "?", size=5, files=2),
     ]
     inside = _changes(repo, path="new/")
     assert _groups(inside) == {
         "untracked": [
-            Change("new/deeper/two.txt", "?", added=1, removed=0),
-            Change("new/one.txt", "?", added=1, removed=0),
+            Change("new/deeper/two.txt", "?", added=1, deleted=0),
+            Change("new/one.txt", "?", added=1, deleted=0),
         ]
     }
     monkeypatch.setattr("hephaistos.core.utils.changes.DIRECTORY_FILES", 1)
@@ -172,7 +172,7 @@ def test_unmerged_files(repo: Path) -> None:
         ("unmerged", "HEAD", "working-tree")
     ]
     [conflict] = _groups(found)["unmerged"]
-    assert (conflict.path, conflict.status, conflict.removed) == ("a.txt", "U", 0)
+    assert (conflict.path, conflict.status, conflict.deleted) == ("a.txt", "U", 0)
     assert conflict.added == 4  # git's markers and the other side
 
 
@@ -183,8 +183,8 @@ def test_between_commits(repo: Path) -> None:
     [group] = found.groups
     assert (group.name, group.base, group.target) == ("changes", "HEAD~1", "HEAD")
     assert list(group.changes) == [
-        Change("a.txt", "M", added=0, removed=1),
-        Change("c.txt", "A", added=1, removed=0),
+        Change("a.txt", "M", added=0, deleted=1),
+        Change("c.txt", "A", added=1, deleted=0),
     ]
     reverse = _changes(repo, "HEAD", "HEAD~1").groups[0].changes
     assert [(change.path, change.status) for change in reverse] == [("a.txt", "M"), ("c.txt", "D")]
@@ -213,7 +213,7 @@ def test_from_the_working_tree_untracked_files_are_deleted(repo: Path) -> None:
         ("directory/", "D"),
         ("new.txt", "D"),
     ]
-    assert backward.changes[1] == Change("new.txt", "D", added=0, removed=2)
+    assert backward.changes[1] == Change("new.txt", "D", added=0, deleted=2)
     assert [group.changes for group in _changes(repo, "working-tree", "index").groups] == [
         backward.changes
     ]
@@ -226,7 +226,7 @@ def test_unborn_head_is_empty(tmp_path: Path) -> None:
     _write(repo, "first.txt", "1\n")
     git(repo, "add", "first.txt")
     staged = _groups(_changes(repo))["staged"]
-    assert staged == [Change("first.txt", "A", added=1, removed=0)]
+    assert staged == [Change("first.txt", "A", added=1, deleted=0)]
     assert _changes(repo, "HEAD", "index").groups[0].changes == tuple(staged)
 
 
@@ -303,7 +303,7 @@ def _patch_lines(patch: str | None) -> list[str]:
 def test_diff_of_a_file(repo: Path) -> None:
     _write(repo, "a.txt", "one\n2\n")
     found = diff(repo, "index", "working-tree", "a.txt", max_bytes=1000)
-    assert found.change == Change("a.txt", "M", added=1, removed=1)
+    assert found.change == Change("a.txt", "M", added=1, deleted=1)
     assert found.patch is not None
     assert found.patch.startswith("diff --git a/a.txt b/a.txt\n")
     assert _patch_lines(found.patch) == ["@@ -1,2 +1,2 @@", " one", "-two", "+2"]
@@ -342,7 +342,7 @@ def test_diff_of_a_rename_by_either_path(repo: Path) -> None:
     git(repo, "mv", "old.txt", "new.txt")
     _write(repo, "new.txt", "same\n" * 5 + "more\n")
     git(repo, "add", "new.txt")
-    renamed = Change("new.txt", "R", original="old.txt", added=1, removed=0)
+    renamed = Change("new.txt", "R", orig_path="old.txt", added=1, deleted=0)
     for path in ("new.txt", "old.txt"):
         found = diff(repo, "HEAD", "index", path, max_bytes=1000)
         assert found.change == renamed
@@ -356,7 +356,7 @@ def test_diff_of_a_rename_by_either_path(repo: Path) -> None:
 def test_diff_of_an_untracked_file(repo: Path) -> None:
     _write(repo, "notes.md", "a\nb")
     found = diff(repo, "index", "working-tree", "notes.md", max_bytes=1000)
-    assert found.change == Change("notes.md", "?", added=2, removed=0)
+    assert found.change == Change("notes.md", "?", added=2, deleted=0)
     assert _patch_lines(found.patch) == [
         "@@ -0,0 +1,2 @@",
         "+a",
@@ -373,7 +373,7 @@ def test_diff_of_an_untracked_file(repo: Path) -> None:
 def test_diff_of_an_untracked_file_from_the_working_tree(repo: Path) -> None:
     _write(repo, "notes.md", "a\nb\n")
     found = diff(repo, "working-tree", "HEAD", "notes.md", max_bytes=1000)
-    assert found.change == Change("notes.md", "D", added=0, removed=2)
+    assert found.change == Change("notes.md", "D", added=0, deleted=2)
     assert _patch_lines(found.patch) == ["@@ -1,2 +0,0 @@", "-a", "-b"]
     _write(repo, "image.bin", b"\0\1\2")
     binary = diff(repo, "working-tree", "index", "image.bin", max_bytes=1000)

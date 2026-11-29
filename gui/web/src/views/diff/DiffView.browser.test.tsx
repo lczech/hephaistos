@@ -88,9 +88,9 @@ function serveFiles(files: Record<string, File>): string[] {
   const change = (path: string): Schemas["ChangeJson"] => ({
     path,
     status: files[path]?.status ?? "M",
-    original: null,
+    orig_path: null,
     added: files[path]?.changed ?? 1,
-    removed: files[path]?.changed ?? 1,
+    deleted: files[path]?.changed ?? 1,
     binary: false,
     size: null,
     old_size: null,

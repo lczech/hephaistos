@@ -50,7 +50,7 @@ class ApiVersion(NamedTuple):
     minor: int
 
 
-API_VERSION = ApiVersion(0, 38)
+API_VERSION = ApiVersion(0, 39)
 
 
 class Ref(TypedDict):
@@ -134,9 +134,9 @@ class _CheckoutJson(TypedDict):
     ahead: int | None
     behind: int | None
     staged: int | None
-    changed: int | None
+    unstaged: int | None
     untracked: int | None
-    conflicted: int | None
+    unmerged: int | None
     error: str | None
 
 
@@ -427,9 +427,9 @@ def _checkout_json(state: CheckoutState, names: Mapping[uuid.UUID, str]) -> _Che
         ahead=state.ahead,
         behind=state.behind,
         staged=state.staged,
-        changed=state.changed,
+        unstaged=state.unstaged,
         untracked=state.untracked,
-        conflicted=state.conflicted,
+        unmerged=state.unmerged,
         error=state.error,
     )
 
@@ -817,9 +817,9 @@ class ChangeJson(TypedDict):
 
     path: str
     status: str  # git's letter: A, M, D, R, T; U unmerged; ? untracked
-    original: str | None  # the path before a rename
+    orig_path: str | None  # the path before a rename
     added: int | None  # None for binary files, those too large, and directories
-    removed: int | None
+    deleted: int | None
     binary: bool
     size: int | None  # of the new version; None if deleted, or not needed
     old_size: int | None  # of the old version; None if added, or not needed
@@ -920,9 +920,9 @@ def change_json(change: changes.Change) -> ChangeJson:
     return ChangeJson(
         path=change.path,
         status=change.status,
-        original=change.original,
+        orig_path=change.orig_path,
         added=change.added,
-        removed=change.removed,
+        deleted=change.deleted,
         binary=change.binary,
         size=change.size,
         old_size=change.old_size,
@@ -1193,7 +1193,7 @@ class FileEntryJson(TypedDict):
     modified: str | None
     status: str | None  # git's letter shown: U unmerged, else the working tree's, else the index's
     index: str | None  # git's letter for what is staged: M, T, A, R, D; ? untracked
-    worktree: str | None  # and for what is not: M, T, D; ? untracked
+    working_tree: str | None  # and for what is not: M, T, D; ? untracked
     ignored: bool | None
     changed: bool | None  # a directory with changes below it
 
@@ -1224,7 +1224,7 @@ def files_json(found: files.Listing) -> FilesJson:
                 modified=iso_text(entry.modified),
                 status=entry.status,
                 index=entry.index,
-                worktree=entry.worktree,
+                working_tree=entry.working_tree,
                 ignored=entry.ignored,
                 changed=entry.changed,
             )

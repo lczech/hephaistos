@@ -254,11 +254,11 @@ def test_parse_status() -> None:
         Entry("a file.txt", ".", "M"),
         Entry("new.txt", "A", "."),
         Entry("both.txt", "M", "M"),
-        Entry("new name.txt", "R", ".", original="old name.txt"),
-        Entry("conflict.txt", "U", "U", conflicted=True),
+        Entry("new name.txt", "R", ".", orig_path="old name.txt"),
+        Entry("conflict.txt", "U", "U", unmerged=True),
         Entry("untracked dir/", "?", "?"),
     )
-    counts = (parsed.staged, parsed.changed, parsed.untracked, parsed.conflicted)
+    counts = (parsed.staged, parsed.unstaged, parsed.untracked, parsed.unmerged)
     assert counts == (3, 2, 1, 1)
 
 
@@ -284,7 +284,7 @@ def test_status(tmp_path: Path) -> None:
     (repo / "dir" / "b").write_text("b")
     found = status(repo)
     assert (found.upstream, found.ahead, found.behind) == ("origin/main", 1, 0)
-    assert (found.staged, found.changed, found.untracked, found.conflicted) == (1, 0, 1, 0)
+    assert (found.staged, found.unstaged, found.untracked, found.unmerged) == (1, 0, 1, 0)
 
 
 def test_status_with_a_gone_upstream(tmp_path: Path) -> None:
@@ -309,7 +309,7 @@ def test_status_leaves_the_index_alone(tmp_path: Path) -> None:
     index = repo / ".git" / "index"
     os.utime(index, (later - 20, later - 20))
     before = index.stat().st_mtime_ns
-    assert status(repo).changed == 0
+    assert status(repo).unstaged == 0
     assert index.stat().st_mtime_ns == before
     git(repo, "status", "--porcelain")  # which refreshes it, without GIT_OPTIONAL_LOCKS=0
     assert index.stat().st_mtime_ns != before

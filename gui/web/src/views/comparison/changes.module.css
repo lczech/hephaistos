@@ -45,7 +45,7 @@
   color: var(--text-muted);
 }
 
-/* Lines added and removed, each as wide as most counts, in a column ending at the bars. */
+/* Lines added and deleted, each as wide as most counts, in a column ending at the bars. */
 .lines {
   display: flex;
   justify-content: flex-end;
@@ -61,7 +61,7 @@
   color: var(--success);
 }
 
-.removed {
+.deleted {
   color: var(--danger);
 }
 
@@ -74,7 +74,7 @@
   text-align: right;
 }
 
-/* As long as the lines' share of the most in any file: added, then removed. */
+/* As long as the lines' share of the most in any file: added, then deleted. */
 .meter {
   display: block;
   width: var(--meter-length);
@@ -84,7 +84,7 @@
     linear-gradient(var(--success), var(--success)) 0 0 / calc(var(--added) * var(--meter-length))
     100% no-repeat,
     linear-gradient(var(--danger), var(--danger)) calc(var(--added) * var(--meter-length)) 0 /
-    calc(var(--removed) * var(--meter-length)) 100% no-repeat,
+    calc(var(--deleted) * var(--meter-length)) 100% no-repeat,
     var(--fill-faint);
 }
 

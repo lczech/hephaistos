@@ -34,7 +34,7 @@ describe("the graph of a list of commits", () => {
 
   it("gives a row to each commit and to what is not committed, above HEAD", () => {
     const listed: Entry[] = [
-      { type: "uncommitted", text: "Uncommitted: 1 changed" },
+      { type: "uncommitted", text: "Uncommitted: 1 unstaged" },
       ...entries([commit("h", ["s"], [ref("main", "branch")]), commit("s", [])]),
     ];
     const { layout, rows } = graphOf(listed, "h", { heads: new Set(["h"]) });
@@ -49,7 +49,7 @@ describe("the graph of a list of commits", () => {
 
   it("leaves out rows it cannot draw: what is not committed without HEAD, renames, finds", () => {
     const listed: Entry[] = [
-      { type: "uncommitted", text: "Uncommitted: 1 changed" },
+      { type: "uncommitted", text: "Uncommitted: 1 unstaged" },
       { type: "renamed", commit: "a", from: "old.ts" },
       ...entries([commit("a", [], [ref("topic", "branch")])]),
     ];

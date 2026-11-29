@@ -142,8 +142,8 @@ def test_says_what_git_says_in_a_working_tree(tmp_path: Path) -> None:
     assert found.top == repo.resolve()
     entries = _by_name(found)
     new = entries["new.txt"]
-    assert (new.status, new.index, new.worktree) == ("M", "A", "M")  # as VS Code shows it
-    assert (entries["fresh"].status, entries["fresh"].index, entries["fresh"].worktree) == (
+    assert (new.status, new.index, new.working_tree) == ("M", "A", "M")  # as VS Code shows it
+    assert (entries["fresh"].status, entries["fresh"].index, entries["fresh"].working_tree) == (
         "?",
         "?",
         "?",
@@ -159,7 +159,7 @@ def test_says_what_git_says_in_a_working_tree(tmp_path: Path) -> None:
 
     inside = _by_name(files.listing(repo / "docs", frozenset({"git"}), max_entries=100))
     guide = inside["guide.md"]
-    assert (guide.status, guide.index, guide.worktree) == ("M", None, "M")
+    assert (guide.status, guide.index, guide.working_tree) == ("M", None, "M")
 
 
 def test_keeps_a_staged_deletion_of_a_file_untracked_again(tmp_path: Path) -> None:
@@ -206,7 +206,7 @@ def test_gives_a_directory_s_state_to_all_in_it(tmp_path: Path) -> None:
         assert all(entry.status is None for entry in found.entries)
     for directory in ("fresh", "fresh/deep"):  # git says only `fresh/`, or `fresh/deep/`
         found = files.listing(repo / directory, frozenset({"git"}), max_entries=100)
-        letters = {(entry.status, entry.index, entry.worktree) for entry in found.entries}
+        letters = {(entry.status, entry.index, entry.working_tree) for entry in found.entries}
         assert letters == {("?", "?", "?")}, directory
         assert not any(entry.ignored for entry in found.entries)
 

@@ -1,7 +1,7 @@
 {
   "api": {
     "major": 0,
-    "minor": 38
+    "minor": 39
   },
   "shapes": {
     "components": {
@@ -300,6 +300,17 @@
               "title": "Binary",
               "type": "boolean"
             },
+            "deleted": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Deleted"
+            },
             "files": {
               "anyOf": [
                 {
@@ -326,7 +337,7 @@
               ],
               "title": "Old Size"
             },
-            "original": {
+            "orig_path": {
               "anyOf": [
                 {
                   "type": "string"
@@ -335,22 +346,11 @@
                   "type": "null"
                 }
               ],
-              "title": "Original"
+              "title": "Orig Path"
             },
             "path": {
               "title": "Path",
               "type": "string"
-            },
-            "removed": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Removed"
             },
             "size": {
               "anyOf": [
@@ -371,9 +371,9 @@
           "required": [
             "path",
             "status",
-            "original",
+            "orig_path",
             "added",
-            "removed",
+            "deleted",
             "binary",
             "size",
             "old_size",
@@ -565,28 +565,6 @@
               "title": "Branches",
               "type": "array"
             },
-            "changed": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Changed"
-            },
-            "conflicted": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Conflicted"
-            },
             "created_at": {
               "title": "Created At",
               "type": "string"
@@ -667,6 +645,28 @@
               ],
               "title": "Staged"
             },
+            "unmerged": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Unmerged"
+            },
+            "unstaged": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Unstaged"
+            },
             "untracked": {
               "anyOf": [
                 {
@@ -708,9 +708,9 @@
             "ahead",
             "behind",
             "staged",
-            "changed",
+            "unstaged",
             "untracked",
-            "conflicted",
+            "unmerged",
             "error",
             "id",
             "repository",
@@ -1492,7 +1492,7 @@
               ],
               "title": "To"
             },
-            "worktree": {
+            "working_tree": {
               "anyOf": [
                 {
                   "type": "string"
@@ -1501,7 +1501,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Worktree"
+              "title": "Working Tree"
             }
           },
           "required": [
@@ -1515,7 +1515,7 @@
             "modified",
             "status",
             "index",
-            "worktree",
+            "working_tree",
             "ignored",
             "changed"
           ],
@@ -3817,30 +3817,8 @@
               ],
               "title": "Branch"
             },
-            "changed": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Changed"
-            },
             "clone": {
               "$ref": "#/components/schemas/CloneRef"
-            },
-            "conflicted": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Conflicted"
             },
             "error": {
               "anyOf": [
@@ -3912,6 +3890,28 @@
               ],
               "title": "Staged"
             },
+            "unmerged": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Unmerged"
+            },
+            "unstaged": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Unstaged"
+            },
             "untracked": {
               "anyOf": [
                 {
@@ -3946,9 +3946,9 @@
             "ahead",
             "behind",
             "staged",
-            "changed",
+            "unstaged",
             "untracked",
-            "conflicted",
+            "unmerged",
             "error",
             "id",
             "repository",

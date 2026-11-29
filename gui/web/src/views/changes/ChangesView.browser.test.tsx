@@ -21,9 +21,9 @@ async function changes(width: number) {
         from: "index",
         to: "working-tree",
         changes: [
-          change("README.md", { added: 3, removed: 1 }),
-          change("a-longer-name.txt", { added: 150, removed: 50 }),
-          change("logo.png", { added: null, removed: null, binary: true, size: 2000 }),
+          change("README.md", { added: 3, deleted: 1 }),
+          change("a-longer-name.txt", { added: 150, deleted: 50 }),
+          change("logo.png", { added: null, deleted: null, binary: true, size: 2000 }),
         ],
         count: 3,
       },
