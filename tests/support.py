@@ -32,7 +32,7 @@ from hephaistos.core.registry.clones import Clone
 from hephaistos.core.registry.filesystems import Filesystem
 from hephaistos.core.state import clones as clone_states
 from hephaistos.core.state import terminals as terminal_states
-from hephaistos.core.terminals.tmux import TmuxKeeper
+from hephaistos.core.terminals.tmux import TmuxKeeper, installation
 from hephaistos.core.utils import logs, processes
 from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.paths import Paths
@@ -449,6 +449,12 @@ def process_state(pid: int) -> str:
         return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0]
     except (OSError, IndexError):  # gone, also while read
         return ""
+
+
+def says_signals(keeper: TmuxKeeper) -> bool:
+    """Whether this tmux says which signal ended a pane, and when: 3.3 and later."""
+    version = installation(keeper.binary).version
+    return version is None or version >= (3, 3)
 
 
 def tmux(

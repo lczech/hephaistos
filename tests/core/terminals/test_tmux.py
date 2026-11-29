@@ -56,6 +56,7 @@ from support import (
     keeper_like,
     process_state,
     prompted,
+    says_signals,
     shell_script,
     signal_own,
     tmux,
@@ -729,12 +730,6 @@ def test_kill_with_force(keeper: TmuxKeeper, tmp_path: Path) -> None:
 
 # How Terminals end: a command stays, showing its last screen; a shell that exited closes; one a
 # signal ended stays.
-
-
-def says_signals(keeper: TmuxKeeper) -> bool:
-    """Whether this tmux says which signal ended a pane, and when: 3.3 and later."""
-    version = installation(keeper.binary).version
-    return version is None or version >= (3, 3)
 
 
 def ending(keeper: TmuxKeeper, name: str) -> Ending:

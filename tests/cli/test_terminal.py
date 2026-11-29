@@ -38,6 +38,7 @@ from support import (
     git,
     kill_nothing,
     kill_server,
+    says_signals,
     shell_script,
     slow_user_manager,
 )
@@ -710,8 +711,10 @@ def test_a_command_that_ended_already(tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures("settled")
-def test_a_command_killed_by_a_signal_gives_its_name(tmp_path: Path) -> None:
+def test_a_command_killed_by_a_signal_gives_its_name(keeper: TmuxKeeper, tmp_path: Path) -> None:
     """The name of the signal is that of this Machine, so that a client needs no table of them."""
+    if not says_signals(keeper):
+        pytest.skip("tmux before 3.3 does not say which signal ended a pane")
     ok("create", "-n", "killed", "-d", str(tmp_path), "--", "sh", "-c", "kill -TERM $$")
     data = json.loads("\n".join(ok("show", "killed", "--json")))
     assert (data["exit_status"], data["exit_signal"], data["exit_signal_name"]) == (
