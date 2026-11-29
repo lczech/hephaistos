@@ -1167,15 +1167,35 @@ def test_the_server_and_terminals_with_systemd_have_the_files_and_run_of_the_tes
     created = new(systemd_keeper, "api", tmp_path, "sleep", "60")
     server = tmux(systemd_keeper, "display-message", "-p", "#{pid}").strip()
     assert created.pid is not None
-    for pid in (server, created.pid):
-        variables = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+    for which, pid in (("server", server), ("program", created.pid)):
+        environ = Path(f"/proc/{pid}/environ").read_bytes()
         found: dict[str, str] = {}
-        for variable in filter(None, variables):
+        for variable in filter(None, environ.split(b"\0")):
             name, _, value = os.fsdecode(variable).partition("=")
             found[name] = value
         assert {name: found.get(name) for name in guards.TESTED} == {
             name: os.environ.get(name) for name in guards.TESTED
-        }
+        }, f"the {which}, pid {pid}, environ {len(environ)} bytes; {_seen(systemd_keeper, pid)}"
+
+
+def _seen(keeper: TmuxKeeper, pid: int | str) -> str:
+    """What a process whose environment lacks variables is, for the message of a failure: its
+    state, e.g. a zombie, whose environ reads empty, and the panes as tmux sees them, e.g. one
+    whose program ended. Without failing itself, as a server gone answers nothing."""
+    panes = "#{pane_pid} #{pane_dead} #{pane_dead_status} #{pane_current_command}"
+    try:
+        listed = subprocess.run(
+            [keeper.binary, "-L", keeper.socket, "list-panes", "-a", "-F", panes],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        answer = str(error)
+    else:
+        answer = listed.stdout.strip() or f"exit {listed.returncode}: {listed.stderr.strip()}"
+    return f"state {process_state(int(pid))!r}; panes: {answer}"
 
 
 def test_a_terminal_has_the_session_bus_of_its_creator(
