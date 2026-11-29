@@ -1068,6 +1068,17 @@ def test_closing_detaches_and_leaves_the_terminal_running(
     assert keeper.session("t").ending is None
 
 
+def exited(process: asyncio.subprocess.Process) -> bool:
+    """Whether a process ended: reaped already, or exited and not yet reaped, which asyncio
+    does after it closed the input of one whose end of the pipe closed as it exited."""
+    if process.returncode is not None:
+        return True
+    try:  # without reaping it, which is for asyncio to do
+        return os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+    except ChildProcessError:  # reaped meanwhile
+        return True
+
+
 def test_closing_while_output_flows_detaches_before_the_input_ends(
     keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1076,7 +1087,7 @@ def test_closing_while_output_flows_detaches_before_the_input_ends(
     input only once the client ended, so the server and the Terminal run on."""
     session = new(keeper, tmp_path, ["yes"])
     real = asyncio.create_subprocess_exec
-    sent: list[tuple[str, bytes | None, int | None]] = []  # what, returncode of the client
+    sent: list[tuple[str, bytes | None, bool]] = []  # what, whether the client had ended
 
     async def spied(*args: Any, **kwargs: Any) -> asyncio.subprocess.Process:  # noqa: ANN401
         process = await real(*args, **kwargs)
@@ -1085,11 +1096,11 @@ def test_closing_while_output_flows_detaches_before_the_input_ends(
             write, close = stdin.write, stdin.close
 
             def written(data: bytes) -> None:
-                sent.append(("write", data, process.returncode))
+                sent.append(("write", data, exited(process)))
                 write(data)
 
             def closed() -> None:
-                sent.append(("close", None, process.returncode))
+                sent.append(("close", None, exited(process)))
                 close()
 
             monkeypatch.setattr(stdin, "write", written)
@@ -1108,8 +1119,8 @@ def test_closing_while_output_flows_detaches_before_the_input_ends(
     assert writes.count(b"detach-client\n") == 1
     assert b"\n" not in writes  # an empty line ends it as well
     assert closes
-    assert sent.index(("write", b"detach-client\n", None)) < closes[0]
-    assert all(sent[i][2] is not None for i in closes)  # once the client ended
+    assert sent.index(("write", b"detach-client\n", False)) < closes[0]
+    assert all(sent[i][2] for i in closes)  # once the client ended
     assert keeper.session("t").attached == 0
     assert keeper.session("t").ending is None
 
