@@ -438,6 +438,15 @@ def plain(row: bytes) -> str:
     return _CODES.sub(b"", row).decode(errors="replace")
 
 
+def _shared(text: str, other: str) -> int:
+    """How many characters `text` and `other` begin with alike."""
+    # Not by `os.path.commonprefix`, for paths, deprecated since Python 3.15.
+    return next(
+        (i for i, (a, b) in enumerate(zip(text, other, strict=False)) if a != b),
+        min(len(text), len(other)),
+    )
+
+
 def wrapped(
     joined: list[str], rows: list[str], *, padded: bool = False
 ) -> tuple[list[bool], list[int | None]]:
@@ -457,7 +466,7 @@ def wrapped(
         rest = line
         while i < len(rows):
             row = rows[i]
-            shared = kept[i] = len(os.path.commonprefix([rest, row]))
+            shared = kept[i] = _shared(rest, row)
             i += 1
             full = shared == len(row) and not row.endswith(" ")  # then no padding follows
             more = rest[shared:].strip(" ") if padded and not full else rest[shared:]
