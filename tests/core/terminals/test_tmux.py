@@ -1163,7 +1163,7 @@ def test_the_server_and_terminals_with_systemd_have_the_files_and_run_of_the_tes
     server = tmux(systemd_keeper, "display-message", "-p", "#{pid}").strip()
     assert created.pid is not None
     for which, pid in (("server", server), ("program", created.pid)):
-        environ = Path(f"/proc/{pid}/environ").read_bytes()
+        environ = _environ_once_started(int(pid))
         found: dict[str, str] = {}
         for variable in filter(None, environ.split(b"\0")):
             name, _, value = os.fsdecode(variable).partition("=")
@@ -1171,6 +1171,22 @@ def test_the_server_and_terminals_with_systemd_have_the_files_and_run_of_the_tes
         assert {name: found.get(name) for name in guards.TESTED} == {
             name: os.environ.get(name) for name in guards.TESTED
         }, f"the {which}, pid {pid}, environ {len(environ)} bytes; {_seen(systemd_keeper, pid)}"
+
+
+def _environ_once_started(pid: int, timeout: float = 20.0) -> bytes:
+    """The environment of a process once it shows one: while it executes a program, as the
+    program of a Terminal may still after tmux made its pane, Linux shows none
+    (`processes.SETTLING`). Empty for a zombie, once gone, or after `timeout` seconds: not
+    failing itself, so that the test says what it saw."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            environ = Path(f"/proc/{pid}/environ").read_bytes()
+        except OSError:  # gone
+            return b""
+        if environ or process_state(pid) in {"Z", ""} or time.monotonic() > deadline:
+            return environ
+        time.sleep(0.02)
 
 
 def _seen(keeper: TmuxKeeper, pid: int | str) -> str:
