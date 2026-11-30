@@ -100,7 +100,8 @@ def tagged(reaped: Reaped) -> tuple[str, int]:
     pid = int(started.stdout)
     reaped.append(pid)
     # Its sleep runs once named so and its environment can be read: while it execs, it has the
-    # name the kernel keeps of sleep already, but its environment reads empty (`support._readable`).
+    # name the kernel keeps of sleep already, but its environment reads empty
+    # (`processes.SETTLING`).
     eventually(lambda: processes.named([pid]) == [processes.Process(pid, "sleep")])
     eventually(lambda: has_tag(pid, value))
     return value, pid
@@ -131,6 +132,80 @@ def _children(pid: int) -> list[int]:
     except OSError:
         return []
     return [int(each) for each in text.split()]
+
+
+def _proc_with(tmp_path: Path, environ: bytes, state: str) -> Path:
+    """A /proc of one process, 101, `sleep`, with this environment and state."""
+    proc = tmp_path / "proc"
+    (proc / "self").mkdir(parents=True)
+    (proc / "self" / "environ").write_bytes(b"")  # read so on Linux
+    process = proc / "101"
+    process.mkdir()
+    (process / "environ").write_bytes(environ)
+    (process / "stat").write_text(f"101 (sleep) {state} 1 101 101")
+    (process / "cmdline").write_bytes(b"sleep\0")
+    return proc
+
+
+def _executing(proc: Path, monkeypatch: pytest.MonkeyPatch, reads: list[int]) -> None:
+    """Has the environment of process 101 show none at its first read, as while it executes
+    its program, and the variable after; each read noted in `reads`."""
+    environment = processes._environment  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    def read(proc: Path, pid: int) -> bytes | None:
+        reads.append(pid)
+        if pid == 101 and reads.count(101) == 1:
+            return b""
+        return environment(proc, pid)
+
+    (proc / "101" / "environ").write_bytes(b"HEPHAISTOS_TERMINAL=t1\0")
+    monkeypatch.setattr(processes, "_environment", read)
+
+
+def test_with_a_variable_reads_again_one_executing_a_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its environment shows none until its program has one (`processes.SETTLING`)."""
+    proc = _proc_with(tmp_path, b"", "R")
+    reads: list[int] = []
+    _executing(proc, monkeypatch, reads)
+    found = processes.with_variable("HEPHAISTOS_TERMINAL", "t1", proc=proc)
+    assert found == [processes.Process(101, "sleep")]
+    assert reads == [101, 101]
+
+
+def test_has_a_variable_reads_again_one_executing_a_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As `with_variable` finds it, e.g. checked once held (`Held`)."""
+    proc = _proc_with(tmp_path, b"", "R")
+    _executing(proc, monkeypatch, [])
+    assert processes.has_variable(101, "HEPHAISTOS_TERMINAL", "t1", proc=proc)
+
+
+def test_with_a_variable_leaves_out_one_with_none_for_good(tmp_path: Path) -> None:
+    """E.g. started by `env -i`: read again until `SETTLING` passed, then of no Terminal."""
+    proc = _proc_with(tmp_path, b"", "S")
+    started = time.monotonic()
+    assert processes.with_variable("HEPHAISTOS_TERMINAL", "t1", proc=proc) == []
+    assert time.monotonic() - started >= processes.SETTLING
+
+
+def test_with_a_variable_reads_a_zombie_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A zombie shows no environment for good."""
+    proc = _proc_with(tmp_path, b"", "Z")
+    reads: list[int] = []
+    environment = processes._environment  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    def read(proc: Path, pid: int) -> bytes | None:
+        reads.append(pid)
+        return environment(proc, pid)
+
+    monkeypatch.setattr(processes, "_environment", read)
+    assert processes.with_variable("HEPHAISTOS_TERMINAL", "t1", proc=proc) == []
+    assert reads == [101]
 
 
 def test_with_a_variable_leaves_out_those_spared(tagged: tuple[str, int]) -> None:

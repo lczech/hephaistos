@@ -22,6 +22,14 @@ log = logging.getLogger(__name__)
 
 PS = "ps"
 TIMEOUT = 10.0  # seconds; ps only reads the kernel, so only a hung one takes long
+# A process executing another program (execve) shows no environment until the program has one
+# (`environ_read` in fs/proc/base.c), and /proc tells it from one whose environment is empty for
+# good by nothing else: `env_start` and `env_end` in its stat may be equal meanwhile too. So one
+# showing none is read again, for this long after a first look, after which it has none: as
+# `env -i` leaves it, never of a Terminal. One executing for longer, e.g. loading from a hung
+# network filesystem, is missed so, which is rare enough to be left; looked into after CI read
+# an empty environment so (2026-11-30).
+SETTLING = 0.1  # seconds
 _WARNED: set[tuple[str, str]] = set()  # each ps command and how it failed, warned of once
 
 
@@ -429,13 +437,21 @@ def named(pids: Iterable[int], *, proc: Path = PROC) -> list[Process]:
     ]
 
 
-def _parent(proc: Path, pid: int) -> int | None:
-    """The parent of a process, from `/proc/<pid>/stat`, whose name ends at the last `)`."""
+def _stat(proc: Path, pid: int) -> list[str] | None:
+    """The fields of `/proc/<pid>/stat` from the state on, after the name; None once gone.
+
+    The name ends at the last `)`, as it may hold one itself.
+    """
     try:
         text = (proc / str(pid) / "stat").read_text(errors="replace")
     except OSError:
         return None
-    fields = text.rpartition(")")[2].split()
+    return text.rpartition(")")[2].split()
+
+
+def _parent(proc: Path, pid: int) -> int | None:
+    """The parent of a process, from `/proc/<pid>/stat`."""
+    fields = _stat(proc, pid) or []
     return int(fields[1]) if len(fields) > 1 and fields[1].isdecimal() else None
 
 
@@ -482,6 +498,7 @@ def with_variable(
     As the OS shows their environment: as each started, or as it set it before it executed its
     program; a process may still overwrite that memory, e.g. to change its title, or replace it
     (`PR_SET_MM_ENV_START`), which hides it from this look.
+    One executing another program shows none for a moment, so is read again (`SETTLING`).
     Not this process, those in `spared`, nor their descendants (`apart_from`), e.g. the tmux
     clients of a Daemon started where `variable` is set. On Linux by `/proc/<pid>/environ`, which
     only the processes of this user show; elsewhere by `ps -E` (macOS, not checked yet).
@@ -492,26 +509,53 @@ def with_variable(
     return _with_variable_by_ps(variable, value, _with_own(spared), ps)
 
 
-def _has_variable(proc: Path, pid: int, pair: bytes) -> bool:
+def _environment(proc: Path, pid: int) -> bytes | None:
+    """The environment of a process as /proc shows it; None once gone, or of another user."""
     try:
-        environment = (proc / str(pid) / "environ").read_bytes()
-    except OSError:  # gone, or of another user
-        return False
-    return pair in environment.split(b"\0")
+        return (proc / str(pid) / "environ").read_bytes()
+    except OSError:
+        return None
 
 
 def _with_variable_in_proc(
     variable: str, value: str, spared: Collection[int], proc: Path
 ) -> list[Process]:
-    pair = os.fsencode(f"{variable}={value}")
-    pids = [
-        pid
-        for entry in proc.iterdir()
-        if entry.name.isdecimal()
-        and _has_variable(proc, pid := int(entry.name), pair)
-        and not _spared(pid, spared, lambda each: _parent(proc, each))
-    ]
-    return named(pids, proc=proc)
+    pids = [int(entry.name) for entry in proc.iterdir() if entry.name.isdecimal()]
+    found = _setting(proc, pids, os.fsencode(f"{variable}={value}"))
+    return named(
+        [pid for pid in found if not _spared(pid, spared, lambda each: _parent(proc, each))],
+        proc=proc,
+    )
+
+
+def _setting(proc: Path, pids: Iterable[int], pair: bytes) -> list[int]:
+    """Those of `pids` whose environment holds `pair`.
+
+    Those showing none are read again, for `SETTLING` after the first look, as they may be
+    executing a program.
+    """
+    found: list[int] = []
+    unsettled = list(pids)
+    deadline: float | None = None
+    while True:
+        showing_none: list[int] = []
+        for pid in unsettled:
+            environment = _environment(proc, pid)
+            if environment == b"" and _state(proc, pid) not in {"Z", None}:
+                showing_none.append(pid)
+            elif environment and pair in environment.split(b"\0"):
+                found.append(pid)
+        deadline = deadline or time.monotonic() + SETTLING
+        if not showing_none or time.monotonic() >= deadline:
+            return found
+        unsettled = showing_none
+        time.sleep(SETTLING / 10)
+
+
+def _state(proc: Path, pid: int) -> str | None:
+    """The state of a process, from `/proc/<pid>/stat`, e.g. `Z` for a zombie; None once gone."""
+    fields = _stat(proc, pid)
+    return fields[0] if fields else None
 
 
 def _with_variable_by_ps(
@@ -639,4 +683,4 @@ def has_variable(pid: int, variable: str, value: str, *, proc: Path = PROC) -> b
 
     On Linux only; False for one gone, or of another user.
     """
-    return _has_variable(proc, pid, os.fsencode(f"{variable}={value}"))
+    return bool(_setting(proc, [pid], os.fsencode(f"{variable}={value}")))
