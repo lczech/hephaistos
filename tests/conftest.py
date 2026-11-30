@@ -39,7 +39,7 @@ from support import (
 # FORCE_COLOR would colour usage errors and help.
 os.environ["_TYPER_FORCE_DISABLE_TERMINAL"] = "1"
 
-pytest_plugins = ("pytester",)  # for the tests of the guards
+pytest_plugins = ("pytester", "failures")  # pytester for the tests of the guards
 
 #: The D-Bus of the user, as the tests found it: for the `systemd_keeper` tests alone.
 USER_BUS = os.environ.get("DBUS_SESSION_BUS_ADDRESS")

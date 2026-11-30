@@ -487,7 +487,7 @@ def start_run() -> str:
     return run
 
 
-def _command(pid: int) -> str:
+def command(pid: int) -> str:
     """The command line of a process, as Linux shows it, else ps; empty once it is gone."""
     try:
         arguments = (processes.PROC / str(pid) / "cmdline").read_bytes().split(b"\0")[:-1]
@@ -508,7 +508,7 @@ def _resource_tracker() -> int | None:
     return found if isinstance(found, int) else None
 
 
-def _marked(run: str) -> list[int]:
+def marked(run: str) -> list[int]:
     """The processes whose environment names the run `run`, by pid, but this process and the
     resource tracker of multiprocessing: on Linux, also those this process started, which
     `processes.with_variable` spares; elsewhere, only the others."""
@@ -526,11 +526,11 @@ def _marked(run: str) -> list[int]:
 
 def leftovers(run: str) -> list[str]:
     """The processes left by the run `run`, by their IDs and command lines: those whose
-    environment names it, once LEFTOVERS_END passed (`_marked`).
+    environment names it, once LEFTOVERS_END passed (`marked`).
 
     Also those that this process started, which run on as no test ended them.
     """
     until = time.monotonic() + LEFTOVERS_END
-    while (found := _marked(run)) and time.monotonic() < until:
+    while (found := marked(run)) and time.monotonic() < until:
         time.sleep(0.1)
-    return [f"{pid} {_command(pid)}" for pid in sorted(found)]
+    return [f"{pid} {command(pid)}" for pid in sorted(found)]

@@ -165,6 +165,9 @@ A fixture that reaches more on purpose, as `systemd_keeper` reaches the real sys
 The guards (`tests/conftest.py`, `tests/guards.py`) catch accidents, failing the test or the run; they are no sandbox, as an audit hook of Python can be bypassed, and are never loosened to let a test pass.
 They miss what a subprocess does but by its environment, writes through a file descriptor or `os.open` with `dir_fd`, a database attached in SQLite, tmux servers of the user under other names, and the Server of the real Daemon where its config sets `server.port = 0`, as its port is not known when the tests start.
 A process started with an environment of its own escapes them: build that environment on `os.environ`.
+The report of a failed test lists each process of the run still running, with the state of each of its threads and the kernel function it waits in, and the stacks of each Python one; and the stacks of the threads of pytest where it runs more than one (`tests/failures.py`).
+Each Python process of the run dumps its stacks at SIGURG, as `tests/startup/sitecustomize.py` has it, which `site` imports from `PYTHONPATH`; one started with an environment of its own does not, and one that executes another program no longer does, and ignores SIGURG, as by default.
+So a failure seen once, in CI, says where things stood.
 Tests marked `tmux` run real tmux, each on a socket of its own, its server ended afterwards; `scripts/test_tmux_versions.sh` runs them with every tmux minor version since 3.2a, installed from conda-forge by micromamba.
 tmux needs its socket, which the Claude Code sandbox blocks: run them outside it.
 Hypothesis generates names, paths, arguments and values, and checks that they reach tmux and the program intact and come back so, with each tmux version.
