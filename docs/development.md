@@ -67,6 +67,9 @@ src/hephaistos/
 `tests/test_style.py` checks the [style](style.md) that a program can check.
 `tests/test_links.py` checks that each link in a Markdown file, and each path under `docs/` named in any file, leads to a file and heading that exist.
 
+`scripts/` holds only what is needed beyond the step it was made for, e.g. running the tests with each tmux version; a script joins it reviewed, by Codex and by Claude, and with a test.
+What serves one step, e.g. probes, reproducers and stress drivers, stays in `.agents/scratch/` (the user, 2026-11-28 and 2026-11-30).
+
 ## Naming
 
 Core modules about a kind of thing are plural (`clones.py`, `ids.py`), which keeps them apart from variables (`clone`, `id`).
