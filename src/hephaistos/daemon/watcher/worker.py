@@ -145,8 +145,10 @@ def observed(paths: Paths) -> Done | PassFailed:
     )
 
 
-_STOPPING = threading.Event()  # set at the first SIGTERM
-_STOPPED = threading.Event()  # set once the gits of the worker ended
+#: Whether the first SIGTERM came: a plain flag, as the handler may run again within itself,
+#: where the lock of an Event, taken but not yet released, would never be released.
+_stopping = False
+_STOPPED = threading.Event()  # set once the gits of the worker ended; read by the handler only
 
 
 def _on_sigterm(number: int, _: object) -> None:
@@ -155,12 +157,16 @@ def _on_sigterm(number: int, _: object) -> None:
     In a thread: a handler runs in the main thread between two of its steps, which may be in
     the middle of waiting for one of those gits. A SIGTERM while they stop changes nothing:
     one may come from the Daemon and one from systemd, which signals every process of the unit.
+    The next SIGTERM may run it again between any two steps of its own, so it marks the first
+    without a lock, which the next would wait for in vain while this one holds it. Starting
+    the thread takes only a reentrant lock of `threading` and one of the thread itself.
     """
-    if _STOPPED.is_set():  # from the thread, once it stopped them
+    global _stopping  # noqa: PLW0603 - the state of the process, as its signal handlers are
+    if _STOPPED.is_set():  # from the thread, once it stopped them; reading takes no lock
         signal.signal(number, signal.SIG_DFL)
         signal.raise_signal(number)
-    elif not _STOPPING.is_set():
-        _STOPPING.set()
+    elif not _stopping:
+        _stopping = True
         threading.Thread(target=_stopped, args=(number,), name="stopping", daemon=True).start()
 
 

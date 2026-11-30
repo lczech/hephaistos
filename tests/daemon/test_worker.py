@@ -516,6 +516,87 @@ def test_a_worker_between_passes_ends_by_itself_once_its_gits_stopped(
     assert _gone(git_pid)
 
 
+#: A worker that gets SIGTERM, and SIGTERM again at the step `step` of what its handler runs, in
+#: a process forked for each step in turn: its stopping thread held until the handler returned,
+#: so that the process ends by none of its steps but the one signalled, and the handler tells how
+#: many steps it took. Steps may differ between processes, e.g. as the thread started waits for
+#: its start or not; each takes all its own. Prints how the first step not ended by SIGTERM
+#: ended (-9: killed after 10 s), or that the steps ran out. Untraced, the second SIGTERM comes
+#: at a given step only by chance.
+EVERY_STEP = """
+import os, select, signal, sys, threading
+from hephaistos.daemon.watcher import worker
+
+stops = worker.processes.stop_all
+handled = threading.Event()
+
+
+def held():
+    handled.wait()
+    stops()
+
+
+worker.processes.stop_all = held
+
+
+def again_at(step):
+    counted, told = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        seen = 0
+
+        def traced(frame, event, arg):
+            nonlocal seen
+            if event == "line" and (seen := seen + 1) == step:
+                signal.raise_signal(signal.SIGTERM)  # runs the handler here, within itself
+            return traced
+
+        def first(number, frame):
+            signal.signal(number, worker._on_sigterm)
+            sys.settrace(traced)
+            try:
+                worker._on_sigterm(number, frame)
+            finally:
+                sys.settrace(None)
+            os.write(told, str(seen).encode())
+            handled.set()
+
+        signal.signal(signal.SIGTERM, first)
+        signal.raise_signal(signal.SIGTERM)
+        os.read(os.pipe()[0], 1)  # between passes, until the stopping thread wakes it
+        os._exit(1)
+    os.close(told)
+    with os.fdopen(os.pidfd_open(pid)) as ending:
+        if not select.select([ending], [], [], 10)[0]:
+            os.kill(pid, signal.SIGKILL)
+    ended = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    with os.fdopen(counted, "rb") as reading:
+        return int(reading.read() or 0), ended
+
+
+step = 1
+while True:
+    steps, ended = again_at(step)
+    if ended != -signal.SIGTERM:
+        print(f"step {step}: {ended}")
+        break
+    if steps < step:  # not reached: none after it either
+        print("out of steps")
+        break
+    step += 1
+"""
+
+
+def test_a_worker_ends_by_sigterm_whichever_step_of_its_handler_the_next_one_comes_at(
+    spawned: Spawn,
+) -> None:
+    """Each step of the handler, and of what it calls, may be where the next SIGTERM runs it
+    again: one from systemd may follow one from the Daemon at once."""
+    process = spawned([sys.executable, "-c", EVERY_STEP], stdout=subprocess.PIPE, text=True)
+    out, _ = process.communicate(timeout=60)
+    assert out == "out of steps\n"
+
+
 def test_sigint_kills_the_gits_of_a_stopping_worker_at_once(
     spawned: Spawn, tmp_path: Path, reaped: Reaped
 ) -> None:

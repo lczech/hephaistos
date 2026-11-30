@@ -21,7 +21,7 @@ It does not use the idle I/O class, which could starve a pass that a GUI waits f
 The worker leads its own process group, so Ctrl+C in a Terminal emulator does not reach it.
 Each git it runs is in a process group of its own ([observation](../core/observation.md#clones)), which a signal to the group of the worker misses.
 So the worker, sent SIGTERM, stops its gits as a timeout stops one, asked first, killed 5 s later if still running, and then ends; the Daemon kills it if it still runs 7 s after the signal, which leaves it 1 s to see its gits end once killed, and 1 s more.
-More SIGTERMs change nothing, as systemd sends one to every process of the unit, the worker too; at SIGINT, which the Daemon sends at its second signal, the worker kills its gits and ends at once.
+More SIGTERMs change nothing, as systemd sends one to every process of the unit, the worker too; one may run the handler again within itself, between any two of its steps, so the handler marks the first without a lock. At SIGINT, which the Daemon sends at its second signal, the worker kills its gits and ends at once.
 A worker killed outright (SIGKILL) stops nothing: on Linux, systemd ends its gits with the cgroup of the Daemon as the Daemon stops; on macOS, launchd does not, as each git leads a group of its own, and they run until they end by themselves.
 A dead worker is replaced.
 
