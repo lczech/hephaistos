@@ -198,7 +198,7 @@ A diff that cannot come offers "Since HEAD" beside the error, as a stack offers 
 
 ### Stacks
 
-Each file is as high as its lines are likely to be until it comes near the scrolled area; then it is asked for and shown with its versions.
+Each file is as high as its lines are likely to be until it comes near the scrolled area, exactly so for a file added, untracked or deleted, all patch; then it is asked for and shown with its versions.
 Asked for again, e.g. on focus or a live invalidation, a new patch shows once its versions came too; unchanged ones leave it as it is.
 It is held as high as its patch's rows and separators make it until the renderer has drawn its lines, so that it changes height once, if at all (`components/diff/height.ts`); the renderer draws none until its highlighters have started, a moment after the View opens.
 Once asked for, it is kept however far it is scrolled.

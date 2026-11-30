@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diffRows, lineCount } from "./height";
+import { diffRows, guessedRows, lineCount } from "./height";
 
 // Two hunks of a 20-line file: one changing line 3 (a line removed, two added), one removing line
 // 10, each with a line around it.
@@ -51,5 +51,45 @@ describe("a diff's height", () => {
 
   it("counts a text's lines, with or without a newline at its end", () => {
     expect([lineCount(""), lineCount("a\n"), lineCount("a\nb")]).toEqual([0, 1, 2]);
+  });
+});
+
+describe("a diff's height, guessed before its patch comes", () => {
+  // Ten lines, each with this sign.
+  const lines = (sign: string) =>
+    Array.from({ length: 10 }, (_, at) => `${sign}line ${at}`).join("\n");
+  const added = `diff --git a/n.txt b/n.txt
+new file mode 100644
+--- /dev/null
++++ b/n.txt
+@@ -0,0 +1,10 @@
+${lines("+")}
+`;
+  const deleted = `diff --git a/d.txt b/d.txt
+deleted file mode 100644
+--- a/d.txt
++++ /dev/null
+@@ -1,10 +0,0 @@
+${lines("-")}
+`;
+
+  it("is exact for a file added, untracked or deleted, all patch", () => {
+    for (const split of [false, true]) {
+      const at = { ...look, split };
+      for (const status of ["A", "?"]) {
+        expect(guessedRows({ status, added: 10, deleted: 0 }, at)).toEqual(diffRows(added, at));
+      }
+      expect(guessedRows({ status: "D", added: 0, deleted: 10 }, at)).toEqual(
+        diffRows(deleted, at),
+      );
+    }
+  });
+
+  it("leaves room around the changes of a file changed, for lines and separators", () => {
+    expect(guessedRows({ status: "M", added: 2, deleted: 1 }, look)).toEqual({
+      rows: 9,
+      separators: 2,
+      ends: 0,
+    });
   });
 });

@@ -78,3 +78,26 @@ export function diffRows(patch: string, look: DiffLook, newLines?: number): Diff
   const ends = 2 - (separated(before[0] ?? 0) ? 1 : 0) - (separated(after) ? 1 : 0);
   return { rows, separators, ends };
 }
+
+/** What a guess of a diff's rows knows of its file before its patch comes. */
+export interface Changed {
+  status: string; // as git gives it: "A" added, "?" untracked, "D" deleted
+  added: number | null;
+  deleted: number | null;
+}
+
+/**
+ * The rows and separators of a file's diff, guessed until its patch comes: its lines changed, at
+ * most `large`, with a few lines around them and a separator or two. A file added or deleted is
+ * all patch, one hunk of all its lines: exactly as `diffRows` counts it.
+ */
+export function guessedRows(
+  { status, added, deleted }: Changed,
+  look: DiffLook,
+  large?: number,
+): DiffRows {
+  const changed = look.split ? Math.max(added ?? 0, deleted ?? 0) : (added ?? 0) + (deleted ?? 0);
+  const rows = Math.min(changed, large ?? changed);
+  if (["A", "?", "D"].includes(status)) return { rows, separators: 0, ends: 2 };
+  return { rows: rows + 6, separators: 2, ends: 0 };
+}

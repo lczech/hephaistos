@@ -11,7 +11,7 @@ import {
 import { type DiffQuery, useDiff, useDiffFiles } from "../../api/queries";
 import { type CssVars, cssVars } from "../../components/cssVars";
 import type { DiffLook, Versions } from "../../components/diff/Diff";
-import { type DiffRows, diffRows, lineCount } from "../../components/diff/height";
+import { type DiffRows, diffRows, guessedRows, lineCount } from "../../components/diff/height";
 import { LazyDiff } from "../../components/diff/LazyDiff";
 import { useDiffScroller } from "../../components/diff/scroller";
 import type { CodeThemes } from "../../components/diff/themes";
@@ -54,14 +54,10 @@ function heightOf({ rows, separators, ends }: DiffRows): CssVars {
   return { "--rows": rows, "--separators": separators, "--ends": ends };
 }
 
-/** A diff's height, guessed from its lines changed until its patch is there: a few lines around
- * its changes, a separator or two. */
+/** A diff's height, guessed until its patch is there (`guessedRows`). */
 export function guessedHeight(change: Change | undefined, show: DiffShow): CssVars {
-  const { added, deleted } = change ?? { added: 0, deleted: 0 };
-  const changed = show.look.split
-    ? Math.max(added ?? 0, deleted ?? 0)
-    : (added ?? 0) + (deleted ?? 0);
-  return heightOf({ rows: Math.min(changed, show.large ?? changed) + 6, separators: 2, ends: 0 });
+  const known = change ?? { status: "M", added: 0, deleted: 0 };
+  return heightOf(guessedRows(known, show.look, show.large));
 }
 
 /** Whether the element has come near the scrolled area, once; then stays so. */
