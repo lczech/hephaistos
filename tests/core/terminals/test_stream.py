@@ -1068,15 +1068,17 @@ def test_closing_detaches_and_leaves_the_terminal_running(
     assert keeper.session("t").ending is None
 
 
-def exited(process: asyncio.subprocess.Process) -> bool:
-    """Whether a process ended: reaped already, or exited and not yet reaped, which asyncio
-    does after it closed the input of one whose end of the pipe closed as it exited."""
-    if process.returncode is not None:
-        return True
-    try:  # without reaping it, which is for asyncio to do
-        return os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
-    except ChildProcessError:  # reaped meanwhile
-        return True
+def unread(process: asyncio.subprocess.Process) -> bool:
+    """Whether the client of tmux reads its input no more: it was reaped, or no reader of its
+    input is left, which asyncio sees, and closes it then.
+
+    The client hands a copy of its input to the server (`MSG_IDENTIFY_STDIN` in client.c), which
+    closes it once the client went, and closes its own only as it exits: both may close before
+    the client shows as exited, as Linux closes the files of a process first (`exit_files`
+    before `exit_notify` in `do_exit`).
+    """
+    stdin = process.stdin
+    return process.returncode is not None or (stdin is not None and stdin.is_closing())
 
 
 def test_closing_while_output_flows_detaches_before_the_input_ends(
@@ -1087,7 +1089,7 @@ def test_closing_while_output_flows_detaches_before_the_input_ends(
     input only once the client ended, so the server and the Terminal run on."""
     session = new(keeper, tmp_path, ["yes"])
     real = asyncio.create_subprocess_exec
-    sent: list[tuple[str, bytes | None, bool]] = []  # what, whether the client had ended
+    sent: list[tuple[str, bytes | None, bool]] = []  # what, whether it reached no one already
 
     async def spied(*args: Any, **kwargs: Any) -> asyncio.subprocess.Process:  # noqa: ANN401
         process = await real(*args, **kwargs)
@@ -1096,11 +1098,11 @@ def test_closing_while_output_flows_detaches_before_the_input_ends(
             write, close = stdin.write, stdin.close
 
             def written(data: bytes) -> None:
-                sent.append(("write", data, exited(process)))
+                sent.append(("write", data, unread(process)))
                 write(data)
 
             def closed() -> None:
-                sent.append(("close", None, exited(process)))
+                sent.append(("close", None, unread(process)))
                 close()
 
             monkeypatch.setattr(stdin, "write", written)
@@ -1120,7 +1122,7 @@ def test_closing_while_output_flows_detaches_before_the_input_ends(
     assert b"\n" not in writes  # an empty line ends it as well
     assert closes
     assert sent.index(("write", b"detach-client\n", False)) < closes[0]
-    assert all(sent[i][2] for i in closes)  # once the client ended
+    assert all(sent[i][2] for i in closes)  # once the client could read no more
     assert keeper.session("t").attached == 0
     assert keeper.session("t").ending is None
 
