@@ -54,14 +54,14 @@ function heightOf({ rows, separators, ends }: DiffRows): CssVars {
   return { "--rows": rows, "--separators": separators, "--ends": ends };
 }
 
-/** A diff's rows and separators, guessed from its lines changed until its patch is there: a few
- * lines around its changes, a separator or two. */
-function guessed(change: Change | undefined, show: DiffShow): DiffRows {
+/** A diff's height, guessed from its lines changed until its patch is there: a few lines around
+ * its changes, a separator or two. */
+export function guessedHeight(change: Change | undefined, show: DiffShow): CssVars {
   const { added, deleted } = change ?? { added: 0, deleted: 0 };
   const changed = show.look.split
     ? Math.max(added ?? 0, deleted ?? 0)
     : (added ?? 0) + (deleted ?? 0);
-  return { rows: Math.min(changed, show.large ?? changed) + 6, separators: 2, ends: 0 };
+  return heightOf({ rows: Math.min(changed, show.large ?? changed) + 6, separators: 2, ends: 0 });
 }
 
 /** Whether the element has come near the scrolled area, once; then stays so. */
@@ -175,7 +175,7 @@ export function FileBody(props: BodyProps) {
   const held = heightOf(
     diffRows(pair.patch, show.look, typeof newText === "string" ? lineCount(newText) : undefined),
   );
-  const rendered = (fallback?: ReactNode) => (
+  const rendered = (fallback?: ReactNode, onDrawn?: () => void) => (
     <LazyDiff
       patch={pair.patch}
       look={show.look}
@@ -184,29 +184,31 @@ export function FileBody(props: BodyProps) {
       versions={pair.versions}
       find={find}
       fallback={fallback}
+      onDrawn={onDrawn}
     />
   );
-  return estimate ? <Holding estimate={held}>{rendered(null)}</Holding> : rendered();
+  return estimate ? (
+    <Holding estimate={held}>{(drawn) => rendered(null, drawn)}</Holding>
+  ) : (
+    rendered()
+  );
 }
 
 /**
- * Keeps the estimated height, at least, until what it holds has a height of its own: the
- * renderer draws a diff a moment after it is given, at first as nothing.
+ * Keeps the estimated height, at least, until the renderer has drawn what it holds: it is given
+ * the diff at once, but draws it only once its highlighters have started, empty until then.
  */
-function Holding({ estimate, children }: { estimate: CssVars; children: ReactNode }) {
-  const content = useRef<HTMLDivElement>(null);
+function Holding({
+  estimate,
+  children,
+}: {
+  estimate: CssVars;
+  children: (drawn: () => void) => ReactNode;
+}) {
   const [held, setHeld] = useState(true);
-  useEffect(() => {
-    if (!held || content.current === null) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry && entry.contentRect.height > 0) setHeld(false);
-    });
-    observer.observe(content.current);
-    return () => observer.disconnect();
-  }, [held]);
   return (
     <div className={held ? styles.holding : undefined} style={cssVars(held ? estimate : {})}>
-      <div ref={content}>{children}</div>
+      {children(() => setHeld(false))}
     </div>
   );
 }
@@ -236,7 +238,7 @@ export function FileSection({
   // The change once its diff came, as git has it now; the list's until then.
   const diff = useDiff(asked ? body.query : undefined);
   const change = diff.data ? (diff.data.change ?? undefined) : body.known;
-  const waiting = heightOf(guessed(change, body.show));
+  const waiting = guessedHeight(change, body.show);
   const toggle = useFolding(section, folded, onFoldedChange);
   // Brought near, so asked for and drawn, once a match found in it is the current one: its diff
   // then brings the match into view.

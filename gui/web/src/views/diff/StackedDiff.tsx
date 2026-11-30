@@ -22,7 +22,13 @@ import {
 import { useChangesTable } from "../comparison/table";
 import styles from "./DiffView.module.css";
 import type { FileFind } from "./diffFind";
-import { type DiffShow, DirectorySection, FileBody, FileSection } from "./FileSection";
+import {
+  type DiffShow,
+  DirectorySection,
+  FileBody,
+  FileSection,
+  guessedHeight,
+} from "./FileSection";
 
 const BY_PATH: SortingState = [{ id: "path", desc: false }];
 
@@ -235,6 +241,7 @@ function Untracked(props: UntrackedProps) {
               query={{ ...base, path: entry.change.path }}
               known={entry.change}
               show={show}
+              estimate={guessedHeight(entry.change, show)}
               find={findIn?.(entry.change.path)}
               large={{
                 shown: large.has(entry.change.path),

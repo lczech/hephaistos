@@ -200,7 +200,7 @@ A diff that cannot come offers "Since HEAD" beside the error, as a stack offers 
 
 Each file is as high as its lines are likely to be until it comes near the scrolled area; then it is asked for and shown with its versions.
 Asked for again, e.g. on focus or a live invalidation, a new patch shows once its versions came too; unchanged ones leave it as it is.
-It is held as high as its patch's rows and separators make it until drawn, so that it changes height once, if at all (`components/diff/height.ts`).
+It is held as high as its patch's rows and separators make it until the renderer has drawn its lines, so that it changes height once, if at all (`components/diff/height.ts`); the renderer draws none until its highlighters have started, a moment after the View opens.
 Once asked for, it is kept however far it is scrolled.
 Files show under their directories' headers, nested in their parents' as Changes nests them; the headers stay in view above the file's header and line up with it.
 A click on a file's or directory's header folds it, and another unfolds it, a directory's files as they were.
@@ -209,7 +209,7 @@ The Changes View keeps its own folds so (`hephaistos.folds.changes`).
 Each part of a View folds apart from others showing the same directories: the stack and its untracked files, each group of Changes.
 A directory's fold holds for all below it, however its header reads; one by its path below a folded one says so, and shows with it.
 A toggle in the bar folds all files at once, leaving their headers as an index, or unfolds all; neither is on while mixed.
-Untracked files and directories come last, listed as Changes lists them, each file's diff shown below its row once opened, or all at once.
+Untracked files and directories come last, listed as Changes lists them, each file's diff shown below its row once opened, or all at once, its place held as the others' are.
 
 ### Look
 

@@ -4,6 +4,7 @@ import { type CSSProperties, useState } from "react";
 import { describe, expect, it } from "vitest";
 import type { Schemas } from "../../api/client";
 import { diffRows, lineCount } from "../../components/diff/height";
+import { holdHighlighters } from "../../components/diff/testing";
 import { marked } from "../../test/drawn";
 import { config, json, renderWithQueries, serve } from "../../test/server";
 import { frames, sleep } from "../../test/view";
@@ -157,16 +158,16 @@ function renderDiff(size: CSSProperties, path?: string, at: Params = {}) {
   return renderWithQueries(<Panel />);
 }
 
-/** A file's diff once the renderer has drawn it. */
+/** The diff of a file, as the renderer's element, once it has drawn lines: empty until then. */
 async function drawn(path: string): Promise<HTMLElement> {
   return waitFor(
     () => {
-      // Below its header: what holds its place, around what the renderer draws.
-      const section = screen.getByRole("region", { name: path });
-      const body = section.lastElementChild?.firstElementChild;
-      if (!(body instanceof HTMLElement)) throw new Error(`${path}: not given to the renderer`);
-      expect(body.getBoundingClientRect().height).toBeGreaterThan(0);
-      return body;
+      const diff = screen.getByRole("region", { name: path }).querySelector("diffs-container");
+      if (!(diff instanceof HTMLElement)) throw new Error(`${path}: not given to the renderer`);
+      if (!diff.shadowRoot?.querySelector("[data-line]"))
+        throw new Error(`${path}: no lines drawn`);
+      expect(diff.getBoundingClientRect().height).toBeGreaterThan(0);
+      return diff;
     },
     { timeout: 10_000 },
   );
@@ -415,14 +416,17 @@ describe("finding in untracked files' diffs", () => {
         ]),
       ),
     });
+    // Stepped to while the renderer's highlighters start, nothing drawn: as when the View opens.
+    const highlighters = holdHighlighters();
     renderDiff({ width: 1000, height: 600 }, undefined, { find: "line 7", case: "1", word: "1" });
-    await drawn("a.txt");
     await userEvent.click(await screen.findByRole("button", { name: "Show all" }));
     await waitFor(() => expect(count()).toHaveTextContent("1 of 31"), { timeout: 10_000 });
     expect(screen.queryByText("u29.txt")).toBeNull(); // far below, not drawn
     await userEvent.click(screen.getByRole("textbox", { name: "Find in the diff" }));
     await userEvent.keyboard("{Shift>}{Enter}{/Shift}"); // round, to the last
     expect(count()).toHaveTextContent("31 of 31");
+    await screen.findByText("u29.txt"); // its row brought into view, drawn
+    highlighters.start();
     const scroller = scrollerOf(screen.getByRole("region", { name: "a.txt" }));
     await waitFor(
       () => {
@@ -578,6 +582,42 @@ describe("the renderer draws a diff", () => {
     }
   });
 
+  it("only once its highlighters have started, its place held until then, untracked too", async () => {
+    const highlighters = holdHighlighters();
+    const untracked = ["u0.txt", "u1.txt", "u2.txt"];
+    serveFiles({
+      "a.txt": changed("a.txt", 40, [20]),
+      ...Object.fromEntries(
+        untracked.map((path) => [
+          path,
+          { status: "?", patch: added(path, 10), old: null, new: text(10) },
+        ]),
+      ),
+    });
+    renderDiff({ width: 1000, height: 3000 });
+    await userEvent.click(await screen.findByRole("button", { name: "Show all" }));
+    // What holds the place of each diff, around the renderer's element.
+    const places = () =>
+      [...document.querySelectorAll("diffs-container")].map((diff) =>
+        Math.round(diff.parentElement?.getBoundingClientRect().height ?? 0),
+      );
+    // Each diff given to the renderer, which draws none of them yet.
+    await waitFor(() => {
+      expect(document.querySelectorAll("diffs-container")).toHaveLength(1 + untracked.length);
+    });
+    const waiting = places();
+    highlighters.start();
+    await drawn("a.txt");
+    await waitFor(() => {
+      const diffs = screen
+        .getByRole("region", { name: "Untracked" })
+        .querySelectorAll("diffs-container");
+      const drawnLines = [...diffs].filter((diff) => diff.shadowRoot?.querySelector("[data-line]"));
+      expect(drawnLines).toHaveLength(untracked.length);
+    });
+    expect(waiting).toEqual(places());
+  });
+
   it("only as it comes near in the element that scrolls", async () => {
     const files = Object.fromEntries(
       Array.from({ length: 30 }, (_, at) => [`f${at}.txt`, changed(`f${at}.txt`, 40, [20])]),
@@ -645,9 +685,13 @@ describe("the renderer draws a diff", () => {
   it("inline in a narrow Panel, and as it was while hidden", async () => {
     serveFiles({ "a.txt": changed("a.txt", 40, [20]) });
     renderDiff({ width: 1000, height: 600 });
-    const body = await drawn("a.txt");
+    await drawn("a.txt");
+    // Found anew each time, as the renderer may start anew, e.g. with another line height.
     const style = () =>
-      body.querySelector("diffs-container")?.shadowRoot?.querySelector("pre")?.dataset.diffType;
+      screen
+        .getByRole("region", { name: "a.txt" })
+        .querySelector("diffs-container")
+        ?.shadowRoot?.querySelector("pre")?.dataset.diffType;
     expect(style()).toBe("split");
     const panel = screen.getByTestId("panel");
     const resize = (change: Partial<CSSStyleDeclaration>) =>

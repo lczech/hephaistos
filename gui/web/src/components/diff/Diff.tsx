@@ -8,7 +8,12 @@ import {
   hydratePartialDiff,
   VirtualizedFileDiff,
 } from "@pierre/diffs";
-import type { FileDiffMetadata, SelectedLineRange, WorkerPoolOptions } from "@pierre/diffs/react";
+import type {
+  FileDiffMetadata,
+  PostRenderPhase,
+  SelectedLineRange,
+  WorkerPoolOptions,
+} from "@pierre/diffs/react";
 import {
   FileDiff,
   useVirtualizer,
@@ -68,6 +73,7 @@ interface Props {
   scheme: ColorScheme; // which of them, as the page is
   versions: Versions | undefined; // once known: to show where the file ends, and more of it
   find?: DiffFind;
+  onDrawn?: () => void; // each time the renderer has drawn lines of it
 }
 
 // The height of a line of code: that of the renderer, and ours to hold places for diffs
@@ -373,7 +379,7 @@ function currentLine(mark: DiffMark | undefined): SelectedLineRange | null {
  * until Whole file is turned on or off: the renderer cannot collapse them again, so it starts
  * anew. Matches found in it are marked (`find`). Within a `DiffScroll`.
  */
-export default function Diff({ patch, look, themes, scheme, versions, find }: Props) {
+export default function Diff({ patch, look, themes, scheme, versions, find, onDrawn }: Props) {
   const lineHeight = useContext(LineHeight);
   // The diff the renderer was given, kept while its patch and versions' text stay: a new one,
   // even an equal one, has it draw the file anew, e.g. for versions asked for again, unchanged.
@@ -385,7 +391,12 @@ export default function Diff({ patch, look, themes, scheme, versions, find }: Pr
     given?.patch === patch && given.known === known && given.old === old && given.new === current;
   const fileDiff = same ? given.fileDiff : diffOf(patch, known ? { old, new: current } : undefined);
   if (!same) setGiven({ patch, known, old, new: current, fileDiff });
-  const onPostRender = useFound(find);
+  const found = useFound(find);
+  const onPostRender = (node: HTMLElement, diff: unknown, phase: PostRenderPhase) => {
+    found(node, diff);
+    // Told also while its highlighters start, drawing nothing.
+    if (phase !== "unmount" && node.shadowRoot?.querySelector("[data-line]")) onDrawn?.();
+  };
   // The renderer takes its line height once: a new one starts it anew.
   return (
     <FileDiff
