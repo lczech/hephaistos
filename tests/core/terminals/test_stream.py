@@ -39,7 +39,15 @@ from hephaistos.core.terminals.keeper import (
     Stream,
 )
 from hephaistos.core.terminals.tmux import TmuxKeeper
-from support import eventually, keeper_like, running, signal_own, silent_client
+from support import (
+    Reaped,
+    eventually,
+    keeper_like,
+    process_state,
+    running,
+    signal_own,
+    silent_client,
+)
 
 pytestmark = pytest.mark.tmux
 
@@ -1310,6 +1318,80 @@ def test_a_client_that_leaves_before_the_first_screen_leaves_nothing(
     run(scenario())
     assert stream.detached
     assert not running(tmp_path / "pid")
+
+
+def test_a_command_of_tmux_cancelled_leaves_nothing(tmp_path: Path, reaped: Reaped) -> None:
+    """E.g. `list-clients`, as the event loop ends while a close unsets the style of the pane
+    (before 3.5): it ends the command first."""
+    stream = silent_stream(tmp_path)  # its command stands in for tmux
+
+    async def scenario() -> None:
+        command = asyncio.create_task(stream._tmux("list-clients"))  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        await asyncio.to_thread(eventually, (tmp_path / "pid").exists)
+        reaped.append(int((tmp_path / "pid").read_text()))
+        command.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await command
+
+    run(scenario())
+    assert not running(tmp_path / "pid")
+
+
+#: A command that stands in for tmux: it writes its process ID to the file `argv[1]`; once the
+#: file `argv[2]` exists, it writes more output than a StreamReader takes before it pauses
+#: reading (twice its limit of 64 KiB), into a pipe made large enough to hold it, and then the
+#: file `argv[3]`; it then exits, or, with `argv[4]` "sleep", sleeps.
+FLOODING = """
+import fcntl, os, pathlib, sys, time
+fcntl.fcntl(1, fcntl.F_SETPIPE_SZ, 512 * 1024)
+pid, go, written = map(pathlib.Path, sys.argv[1:4])
+pid.write_text(str(os.getpid()))
+while not go.exists():
+    time.sleep(0.01)
+os.write(1, b"x" * 384 * 1024)
+written.touch()
+if sys.argv[4] == "sleep":
+    time.sleep(600)
+"""
+
+
+@pytest.mark.parametrize("then", ["sleep", "exit"])
+def test_a_command_of_tmux_cancelled_while_its_output_waits_leaves_nothing(
+    tmp_path: Path, reaped: Reaped, monkeypatch: pytest.MonkeyPatch, then: str
+) -> None:
+    """As the reading of its output paused, its output is read to the end, also of one that
+    ended: asyncio sees it ended only then, and closes its pipe."""
+    stream = silent_stream(tmp_path)
+    pid, go, written = tmp_path / "pid", tmp_path / "go", tmp_path / "written"
+    stream.command = [sys.executable, "-c", FLOODING, str(pid), str(go), str(written), then]
+    started: list[asyncio.subprocess.Process] = []
+    create = asyncio.create_subprocess_exec
+
+    async def recorded(*args: Any, **kwargs: Any) -> asyncio.subprocess.Process:  # noqa: ANN401 - as create_subprocess_exec
+        started.append(await create(*args, **kwargs))
+        return started[-1]
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", recorded)
+
+    async def scenario() -> None:
+        command = asyncio.create_task(stream._tmux("list-clients"))  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        await asyncio.to_thread(eventually, pid.exists)
+        reaped.append(int(pid.read_text()))
+        go.touch()
+        # The event loop held, so that it reads none of the output before the cancel.
+        eventually(written.exists)
+        if then == "exit":
+            eventually(lambda: process_state(int(pid.read_text())) in {"Z", ""})
+        command.cancel()
+        await asyncio.wait([command], timeout=10.0)
+        assert command.done(), "the command still waits for the end of its output"
+        assert command.cancelled()
+        (process,) = started
+        assert process.stdout is not None
+        assert process.stdout.at_eof(), "its output was not read to the end"
+
+    run(scenario())
+    assert not running(pid)
 
 
 def test_a_client_killed_leaves_the_terminal_running(keeper: TmuxKeeper, tmp_path: Path) -> None:

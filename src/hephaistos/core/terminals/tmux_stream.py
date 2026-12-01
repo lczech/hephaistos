@@ -1133,18 +1133,31 @@ class TmuxStream:
             await self._unstyle()
 
     async def _tmux(self, *args: str) -> bytes | None:
-        """The output of a command of tmux, beside the client; None if it failed."""
+        """The output of a command of tmux, beside the client; None if it failed.
+
+        One that does not end within `CLOSE_TIMEOUT`, or whose wait is cancelled, e.g. as the
+        event loop ends, is killed if it still runs, and waited for, so that nothing of it stays:
+        by `communicate`, which reads its output to the end, also of one that ended, as reading
+        may have paused on output not read; its pipe closes only then, and `wait` of Python 3.12
+        ends only then too (fixed by gh-119710). Shielded, so that this goes on if cancelled
+        again.
+        """
         process = await asyncio.create_subprocess_exec(
             *self.command, *args,
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )  # fmt: skip
+        communicated = False
         try:
             output, _ = await asyncio.wait_for(process.communicate(), CLOSE_TIMEOUT)
+            communicated = True
         except TimeoutError:
-            process.kill()
-            await process.wait()
             return None
+        finally:
+            if not communicated:
+                if process.returncode is None:
+                    process.kill()
+                await asyncio.shield(process.communicate())
         return output if process.returncode == 0 else None
 
     async def _unstyle(self) -> None:

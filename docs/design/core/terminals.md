@@ -210,6 +210,7 @@ tmux answers the queries of programs itself, e.g. which terminal it is or where 
 For the colours a program may ask for, the stream gives tmux those of the terminal emulator, from tmux 3.5 as those of its client (`refresh-client -r`).
 Before, as the style of the pane (`window-style`), which a CLI attached beside shows too, until the last client in control mode detaches; without it, tmux 3.4 answers black, and 3.2a and 3.3a do not answer.
 Each stream, once detached, unsets the style, by a command of its own, unless another client in control mode still shows the pane; so of two closing at once, the last to detach does.
+Such a command that has not ended within 5 s (`CLOSE_TIMEOUT`), or whose wait is cancelled, e.g. as the event loop ends, is killed if it still runs, and waited for, its output read to the end, so that nothing of it stays.
 A style left by a Daemon that ended without closing its streams, e.g. killed, stays, until a stream of the pane closes again.
 A program gets one answer, so a stream and a CLI attached at once, or two streams, cannot both have their own colours; the stream that gave them last sets them.
 
