@@ -71,11 +71,15 @@ jobs:
       - run: uv run npm --prefix gui run lint
       - run: uv run npm --prefix gui run check
       - run: uv run npm --prefix gui run build
-      - if: failure()  # the pages of the browser tests that failed, as screenshots
+      # The browser tests that failed: their pages as screenshots, and their Playwright traces for
+      # https://trace.playwright.dev/, without the files that Playwright records each test into.
+      - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: screenshots-gui
-          path: gui/.vitest/attachments/failure-screenshots/
+          name: failures-gui
+          path: |
+            gui/.vitest/attachments/failure-screenshots/
+            gui/.vitest/attachments/traces/*.trace.zip
           if-no-files-found: ignore
 
   git-versions:
@@ -127,9 +131,13 @@ jobs:
       - run: uv run npm --prefix gui run types
       - run: scripts/test_gui_fuzzed.sh 3 --project web
       - run: scripts/test_gui_fuzzed.sh 1 --project browser
-      - if: failure()  # the pages of the browser tests that failed, as screenshots
+      # The browser tests that failed: their pages as screenshots, and their Playwright traces for
+      # https://trace.playwright.dev/, without the files that Playwright records each test into.
+      - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: screenshots-gui-fuzzed
-          path: gui/.vitest/attachments/failure-screenshots/
+          name: failures-gui-fuzzed
+          path: |
+            gui/.vitest/attachments/failure-screenshots/
+            gui/.vitest/attachments/traces/*.trace.zip
           if-no-files-found: ignore

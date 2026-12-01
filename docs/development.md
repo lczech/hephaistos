@@ -180,6 +180,7 @@ What only a browser lays out, e.g. what the diff renderer draws, is tested in re
 The tests of the List run in each at a device scale of 1.25 too, the scale of the user, where a fraction of a pixel may show as a line: Vitest runs each browser instance as a project, e.g. `browser (firefox, 1.25)`, here with its own `include` and the `deviceScaleFactor` of Playwright.
 Vitest passes a run in which one project finds no tests, so `gui/vitest.config.ts` fails when no file matches the pattern of the browser tests.
 Those tests guard what we rely on that the renderer does not promise, and looks once wrong and seen only there, e.g. the Explorer's tree.
+In CI, a browser test that fails leaves a screenshot of its page and a Playwright trace of its actions, with snapshots of the page, for https://trace.playwright.dev/ (`gui/vitest.config.ts`); CI uploads both.
 GUI tests reach no Server: each test answers the requests it expects (`serve`); any other fails, and so does the test, or the next one once it ended.
 A View in a test's Panel (`test/view.tsx`) counts how often it draws, so that a test checks it stops once what it shows came (`expectSettled`): a value new on each draw and fed back into what it draws would draw on and on, which nothing else would notice.
 They run in a fixed order of answers by default; fuzzed, the same tests run with the stand-in for the Server answering after random delays, so in any order, and every query refetched at random moments, as live invalidations do (`gui/web/src/test/fuzz.ts`).

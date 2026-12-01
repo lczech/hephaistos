@@ -141,6 +141,15 @@ export default defineConfig({
             // file and the test only, so a test failed in several browsers keeps the last. Not
             // elsewhere, as no one looks at them there.
             screenshotFailures: Boolean(process.env.CI),
+            // Also in CI only, a Playwright trace of each failed test: its actions, with snapshots
+            // of the page, and its requests. As `<project>-<test>-0-0.trace.zip`, named by the
+            // browser and the test, not the file, in `.vitest/attachments/traces/`, beside the
+            // files that Playwright records each test into; the workflow keeps only the traces.
+            // Recording every test makes the browser tests about a fifth slower.
+            trace: {
+              mode: process.env.CI ? "retain-on-failure" : "off",
+              tracesDir: fileURLToPath(new URL(".vitest/attachments/traces", import.meta.url)),
+            },
             viewport: { width: 1280, height: 800 },
             instances: [
               ...browsers.map((browser) => ({ browser, provide: { fuzz } })),
