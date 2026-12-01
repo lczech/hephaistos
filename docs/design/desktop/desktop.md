@@ -11,7 +11,8 @@ When the Server cannot be reached, it starts the installed Daemon through system
 A load of the Server that fails, e.g. a reload once the Daemon stopped, starts over the same way, but not sooner than 5 s after the GUI last loaded, so that a page that keeps failing starts no hephaistos process after another.
 Meanwhile it says why; an attempt already under way, e.g. after a renewed token, goes on instead.
 It counts these times by the monotonic clock (`performance.now`), so that setting the wall clock, e.g. by NTP, lengthens or shortens none.
-It follows a renewed token by watching its file.
+It follows a renewed token by watching its file, through its directory (`fs.watch` of Node), as a token written anew is another file.
+It reads the token again for a change of that file, and for one of no name given, which Node documents as possible.
 
 ## The window
 

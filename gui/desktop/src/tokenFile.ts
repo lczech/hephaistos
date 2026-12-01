@@ -19,7 +19,8 @@ export function followToken(file: string, changed: () => void, { watch, read }: 
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     watch(dirname(file), (_event, name) => {
-      if (name !== basename(file)) return;
+      // Node may give no name (`filename` of `fs.watch`): then the token may have changed too.
+      if (name !== null && name !== basename(file)) return;
       clearTimeout(timer);
       timer = setTimeout(() => {
         const current = read(file);

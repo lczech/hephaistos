@@ -23,7 +23,11 @@ function followed() {
     file.text = text; // as if read now: only another file changed
     listener?.("change", "token.tmp");
   };
-  return { write, other, changed };
+  const unnamed = (text: string) => {
+    file.text = text;
+    listener?.("rename", null); // Node may give no name
+  };
+  return { write, other, unnamed, changed };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -47,6 +51,13 @@ describe("following the token file", () => {
     other("b");
     vi.advanceTimersByTime(SETTLE);
     expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("reads it again for a change of no name given", () => {
+    const { unnamed, changed } = followed();
+    unnamed("b");
+    vi.advanceTimersByTime(SETTLE);
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 
   it("follows nothing where its directory is not yet", () => {
