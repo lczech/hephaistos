@@ -13,6 +13,7 @@ Meanwhile it says why; an attempt already under way, e.g. after a renewed token,
 It counts these times by the monotonic clock (`performance.now`), so that setting the wall clock, e.g. by NTP, lengthens or shortens none.
 It follows a renewed token by watching its file, through its directory (`fs.watch` of Node), as a token written anew is another file.
 It reads the token again for a change of that file, and for one of no name given, which Node documents as possible.
+It reads it at once: hephaistos puts it in place only written whole ([token](../daemon/server.md#token)).
 
 ## The window
 

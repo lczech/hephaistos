@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { followToken, SETTLE } from "./tokenFile.js";
+import { describe, expect, it, vi } from "vitest";
+import { followToken } from "./tokenFile.js";
 
 const FILE = "/data/token";
 
@@ -30,33 +30,25 @@ function followed() {
   return { write, other, unnamed, changed };
 }
 
-beforeEach(() => vi.useFakeTimers());
-afterEach(() => vi.useRealTimers());
-
 describe("following the token file", () => {
-  it("tells once its text changed, a moment after its last change", () => {
+  it("tells each time its text changed", () => {
     const { write, changed } = followed();
     write("b");
-    write("c"); // written in parts
-    vi.advanceTimersByTime(SETTLE - 1);
-    expect(changed).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
     expect(changed).toHaveBeenCalledTimes(1);
+    write("c");
+    expect(changed).toHaveBeenCalledTimes(2);
   });
 
   it("tells nothing for the same text, or for another file", () => {
     const { write, other, changed } = followed();
     write("a"); // touched
-    vi.advanceTimersByTime(SETTLE);
     other("b");
-    vi.advanceTimersByTime(SETTLE);
     expect(changed).not.toHaveBeenCalled();
   });
 
   it("reads it again for a change of no name given", () => {
     const { unnamed, changed } = followed();
     unnamed("b");
-    vi.advanceTimersByTime(SETTLE);
     expect(changed).toHaveBeenCalledTimes(1);
   });
 
