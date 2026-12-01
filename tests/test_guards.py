@@ -57,7 +57,9 @@ def own_run(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> pytes
 
 
 def test_the_guards_are_set_up_first_and_torn_down_last(own_run: pytest.Pytester) -> None:
-    """As the fixtures of conftest.py, and `monkeypatch`, request them; as pytest plans it."""
+    """As the fixtures of conftest.py, and `monkeypatch`, request them; as pytest plans it. Only
+    `tmp_path`, which the guards request, comes before and goes after them, so that no fixture
+    finds its files removed."""
     pytester = own_run
     pytester.makepyfile(test_requesting=REQUESTING)
     result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--setup-plan")
@@ -68,9 +70,9 @@ def test_the_guards_are_set_up_first_and_torn_down_last(own_run: pytest.Pytester
     ]
     names = [name for _, _, name in steps]
     assert {"commit_graphs_settled", "default_settings", "monkeypatch", "reaped"} < set(names)
-    assert steps[0] == ["SETUP", "F", "guarded"]
-    assert steps[-1] == ["TEARDOWN", "F", "guarded"]
-    assert names.count("guarded") == 2
+    assert steps[:2] == [["SETUP", "F", "tmp_path"], ["SETUP", "F", "guarded"]]
+    assert steps[-2:] == [["TEARDOWN", "F", "guarded"], ["TEARDOWN", "F", "tmp_path"]]
+    assert names.count("guarded") == names.count("tmp_path") == 2
 
 
 def test_homes_outside_the_temporary_directory_fail(tmp_path: Path) -> None:

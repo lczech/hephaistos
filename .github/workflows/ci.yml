@@ -37,7 +37,25 @@ jobs:
       - run: git --version
       - run: command -v tmux || (sudo apt-get update && sudo apt-get install --yes tmux)
       - run: tmux -V
-      - run: uv run --locked pytest
+      # The temporary directories in a known place outside the checkout: inside it, git would
+      # take the checkout for the repository of a test that has none.
+      - run: uv run --locked pytest --basetemp="$RUNNER_TEMP/pytest"
+      # The temporary directories of the failed tests, e.g. their database, as pytest keeps only
+      # those (`tmp_path_retention_policy`), and the homes that `guarded` makes for each test.
+      # Not the links of pytest to the newest of each name, `<name>current`, also those of the
+      # runs of pytest within tests, which would upload those twice (the directories of pytest
+      # end in a digit), nor sockets, which cannot be uploaded: tmux leaves its own in
+      # `tmux-<uid>/`.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tmp-python-${{ matrix.python }}
+          path: |
+            ${{ runner.temp }}/pytest/
+            !${{ runner.temp }}/pytest/**/*current/**
+            !${{ runner.temp }}/pytest/**/tmux-[0-9]*/**
+          if-no-files-found: ignore
+          retention-days: 7
 
   # The GUI: lint, types, tests (some in real browsers) and the build, which compiles every
   # component with React's compiler and fails on any it cannot (gui/web/vite.config.ts).

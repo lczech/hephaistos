@@ -96,7 +96,7 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
 
 @pytest.fixture(autouse=True)
 def guarded(
-    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory, tmp_path: Path
 ) -> Iterator[None]:
     """Keeps each test away from the files, services, desktop and system of the user, beyond
     reach of the test: in a MonkeyPatch of its own, undone after the `monkeypatch` of the test.
@@ -117,8 +117,11 @@ def guarded(
 
     pytest sets up a fixture after those it requests, and tears it down before them: so the
     other fixtures of this file and `monkeypatch` request this one, and the guards are undone
-    last (`test_guards.py`).
+    last (`test_guards.py`). This one requests `tmp_path`, which pytest removes as it tears it
+    down once the test passed (`tmp_path_retention_policy`): after all other fixtures, so that
+    none, e.g. a commit-graph file still being written, finds its files gone.
     """
+    del tmp_path
     with pytest.MonkeyPatch.context() as guard:
         guard.setenv(HOME_VARIABLE, str(tmp_path_factory.mktemp("home")))
         guard.setenv("HOME", str(tmp_path_factory.mktemp("user")))

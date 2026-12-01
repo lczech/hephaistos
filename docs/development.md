@@ -168,6 +168,8 @@ A process started with an environment of its own escapes them: build that enviro
 The report of a failed test lists each process of the run still running, with the state of each of its threads and the kernel function it waits in, and the stacks of each Python one; and the stacks of the threads of pytest where it runs more than one (`tests/failures.py`).
 Each Python process of the run dumps its stacks at SIGURG, as `tests/startup/sitecustomize.py` has it, which `site` imports from `PYTHONPATH`; one started with an environment of its own does not, and one that executes another program no longer does, and ignores SIGURG, as by default.
 So a failure seen once, in CI, says where things stood.
+pytest keeps the temporary directories of failed tests only (`tmp_path_retention_policy`), e.g. their database and logs, beside the homes that `guarded` makes for each test.
+CI puts them outside the checkout (`--basetemp`), where git would take the checkout for the repository of a test that has none, and uploads them when a test fails, one artifact per Python version.
 Tests marked `tmux` run real tmux, each on a socket of its own, its server ended afterwards; `scripts/test_tmux_versions.sh` runs them with every tmux minor version since 3.2a, installed from conda-forge by micromamba.
 tmux needs its socket, which the Claude Code sandbox blocks: run them outside it.
 Hypothesis generates names, paths, arguments and values, and checks that they reach tmux and the program intact and come back so, with each tmux version.
