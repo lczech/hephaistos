@@ -30,7 +30,7 @@ Stopping is immediate, but for the gits that run then.
 A pass cut short loses nothing, as git only reads and SQLite rolls back; requests waiting for it get 503.
 The Watcher stops its worker, which stops its gits ([Watcher](watcher.md#the-worker)).
 At the same time, the Daemon stops its own gits, those of requests and of commit-graph files, as a timeout stops one ([observation](../core/observation.md#clones)): each process group asked to stop (SIGTERM), killed if it still runs 5 s later; after that, it starts no git.
-So a stop takes at most 8 s, however its gits and those of the Daemon behave: 7 s for the worker to end, and 1 s once killed.
+So a stop takes at most 8 s, however its gits and those of the Daemon behave: 7 s for the worker to end, and 1 s once killed; unless the worker outlives SIGKILL, stuck in a call to a hung filesystem, with a reply being read, whose read the Daemon waits for until it ends ([Watcher](watcher.md#the-worker)).
 The commit-graph file is written apart from passes, by git, which either finishes or, asked to stop, leaves the file as it was ([server](server.md)).
 The Server then stops as uvicorn does: open requests finish within 3 s, and live connections close with 1012; a request waiting for a git that does not stop when asked is cut off so, before that git is killed.
 A second signal exits at once: the Daemon kills its own gits (SIGKILL), and sends the worker SIGINT, on which it kills its gits and ends, without waiting for either.

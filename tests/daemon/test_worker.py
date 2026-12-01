@@ -1,13 +1,16 @@
 import asyncio
 import itertools
 import logging
+import multiprocessing
 import os
 import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from datetime import UTC, datetime
+from multiprocessing.connection import Connection
 from pathlib import Path
 from unittest.mock import ANY
 
@@ -701,3 +704,107 @@ def test_cancelling_a_starting_worker_keeps_the_event_loop_going(
     beats = asyncio.run(cancelled())
     assert len(beats) > 2
     assert max(later - earlier for earlier, later in itertools.pairwise(beats)) < 1
+
+
+class _Ended:
+    """Stands in for the process of a worker that ended."""
+
+    pid = None
+    exitcode = 0
+
+    def join(self, timeout: float | None = None) -> None:
+        del timeout
+
+
+def _message(reply: object) -> bytes:
+    """The bytes that carry `reply` through a pipe of `multiprocessing`, as the worker sends it."""
+    sending, receiving = multiprocessing.Pipe()
+    with sending, receiving:
+        sending.send(reply)
+        chunks: list[bytes] = []
+        while receiving.poll():
+            chunks.append(os.read(receiving.fileno(), 1 << 20))
+    return b"".join(chunks)
+
+
+class _Watched:
+    """Stands in for the pipe of a worker, telling when a read of a reply began and ended."""
+
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+        self.entered = threading.Event()
+        self.returned = threading.Event()
+
+    def recv(self) -> object:
+        self.entered.set()
+        try:
+            return self._connection.recv()
+        finally:
+            self.returned.set()
+
+    def close(self) -> None:
+        self._connection.close()
+
+
+#: How long a step of these tests may take before the test fails; never waited for otherwise.
+_BOUND = 10
+
+
+def test_a_reply_that_comes_in_parts_keeps_the_event_loop_going() -> None:
+    """The Daemon reads a reply in a thread: a worker may pause in the middle of one, e.g. a
+    traceback larger than a pipe takes at once."""
+    reply = PassFailed("unexpected ValueError", "x" * 50_000)
+    message = _message(reply)
+    ours, theirs = multiprocessing.Pipe()
+    watched = _Watched(ours)
+    started = Worker(_Ended(), watched)  # pyright: ignore[reportArgumentType]
+    heard = threading.Event()  # the event loop ran on while the read waited
+
+    def rest() -> None:
+        """Writes the rest once the event loop ran on, or after _BOUND if it is held."""
+        watched.entered.wait(_BOUND)
+        heard.wait(_BOUND)
+        os.write(theirs.fileno(), message[1000:])
+
+    writing = threading.Thread(target=rest)
+
+    async def received() -> tuple[bool, object]:
+        os.write(theirs.fileno(), message[:1000])
+        writing.start()
+        receiving = asyncio.ensure_future(started._received())  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        assert await asyncio.to_thread(watched.entered.wait, _BOUND)
+        # A read on the event loop would hold it until the reply was whole.
+        whole = watched.returned.is_set()
+        heard.set()
+        return whole, await receiving
+
+    try:
+        assert asyncio.run(received()) == (False, reply)
+    finally:
+        heard.set()
+        if writing.ident is not None:  # started
+            writing.join()
+        theirs.close()
+        started.stop()
+
+
+def test_stopping_a_worker_ends_the_read_of_a_reply_cut_short() -> None:
+    """Before the pipe closes, so that the read cannot reach a file that takes its descriptor."""
+    running = set(threading.enumerate())
+    ours, theirs = multiprocessing.Pipe()
+    watched = _Watched(ours)
+    started = Worker(_Ended(), watched)  # pyright: ignore[reportArgumentType]
+
+    async def cancelled() -> None:
+        receiving = asyncio.ensure_future(started._received())  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        assert await asyncio.to_thread(watched.entered.wait, _BOUND)
+        receiving.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await receiving
+
+    asyncio.run(cancelled())
+    assert not watched.returned.is_set()  # cancelled within the read
+    theirs.close()  # as the worker ends
+    started.stop()
+    assert watched.returned.is_set()
+    assert [found.name for found in threading.enumerate() if found not in running] == []

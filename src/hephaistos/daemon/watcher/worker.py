@@ -19,6 +19,7 @@ import threading
 import time
 import traceback
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
@@ -258,6 +259,8 @@ class Worker:
         """Wraps a started worker; see `started`."""
         self._process = process
         self._connection = connection
+        # Reads each reply, which `Connection.recv` reads whole, waiting for each part of it.
+        self._reading = ThreadPoolExecutor(1, thread_name_prefix="watcher replies")
 
     @classmethod
     async def started(cls, paths: Paths) -> "Worker":
@@ -290,29 +293,25 @@ class Worker:
         try:
             self._connection.send(_OBSERVE)
         except OSError:
-            raise WorkerDiedError(self._ending()) from None
+            raise WorkerDiedError(await asyncio.to_thread(self._ending)) from None
         reply = await self._received()
         if not isinstance(reply, Done | PassFailed):
             raise TypeError(reply)
         return reply
 
     async def _received(self) -> object:
-        """The worker's next reply, waited for without blocking the Daemon."""
+        """The next reply of the worker, read in a thread: the Daemon goes on meanwhile.
+
+        Cancelled, the read goes on until the worker replies or ends; `stop` waits for it.
+        """
         loop = asyncio.get_running_loop()
-        readable = loop.create_future()
-        descriptor = self._connection.fileno()
-        loop.add_reader(descriptor, lambda: readable.done() or readable.set_result(None))
         try:
-            await readable
-        finally:
-            loop.remove_reader(descriptor)
-        try:
-            return self._connection.recv()
+            return await loop.run_in_executor(self._reading, self._connection.recv)
         except (EOFError, OSError):
-            raise WorkerDiedError(self._ending()) from None
+            raise WorkerDiedError(await asyncio.to_thread(self._ending)) from None
 
     def _ending(self) -> str:
-        """How the worker ended, once it has."""
+        """How the worker ended, once it has; waits up to `STOP_WAIT`."""
         self._process.join(STOP_WAIT)
         code = self._process.exitcode
         if code is None:
@@ -337,6 +336,9 @@ class Worker:
         self._process.join(STOP_WAIT)
         if self._process.exitcode is None:
             self.kill()
+        # A read cut short ends as the worker did, at the end of the pipe; only then is the
+        # pipe closed, so that the read cannot reach a file that takes its descriptor.
+        self._reading.shutdown()
         self._connection.close()
 
     def interrupt(self) -> None:

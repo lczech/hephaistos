@@ -27,6 +27,8 @@ Linux gives a signal sent to the worker to any of its threads, and Python runs i
 The passes therefore run in a thread of their own, and the main thread waits only on file descriptors: for that thread to end, and on the wakeup fd of Python, to which each signal writes, whichever thread catches it; so it runs each handler at once.
 The handler of SIGTERM stops the gits in a thread, so that the main thread goes on running handlers, and that thread raises SIGTERM again once they ended, whose handler then ends the worker.
 A worker killed outright (SIGKILL) stops nothing: on Linux, systemd ends its gits with the cgroup of the Daemon as the Daemon stops; on macOS, launchd does not, as each git leads a group of its own, and they run until they end by themselves.
+The Daemon reads each reply of the worker in a thread, as a reply may come in parts, e.g. one with a long traceback, which a read on the event loop would wait for whole.
+Stopping the worker waits for that read, which ends with the worker, before it closes the pipe, so that the read cannot reach a file that takes its descriptor.
 A dead worker is replaced.
 
 ## Failures
