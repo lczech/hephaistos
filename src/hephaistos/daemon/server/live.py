@@ -304,35 +304,39 @@ class Live:
         """Invalidates what changed while any client is connected; on failure, closes them all."""
         loop = asyncio.get_running_loop()
         looker = Looker(self._paths)
-        with ThreadPoolExecutor(1, thread_name_prefix="live") as thread:
-            try:
-                await loop.run_in_executor(thread, looker.changes)
-                next_heartbeat = time.monotonic() + HEARTBEAT
-                while self._clients:
-                    with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(self._woken.wait(), INTERVAL)
-                    self._woken.clear()  # before looking, so that a wake meanwhile counts
-                    beat = time.monotonic() >= next_heartbeat
-                    look = functools.partial(looker.changes, check=beat)
-                    invalidations = await loop.run_in_executor(thread, look)
-                    self._close_renewed()
-                    if invalidations:
-                        self._send(LiveInvalidateJson(invalidate=invalidations))
-                    if "data" in invalidations and self._closing is not None:
-                        self._closing()
-                    if beat:
-                        self._send(heartbeat())
-                        next_heartbeat = time.monotonic() + HEARTBEAT
-            except Exception:
-                log.exception("live invalidations failed")
-                for client in list(self._clients):
-                    client.close(FAILED, "live invalidations failed; see the log")
-            finally:
-                # Before the next await: a client joining while this one closes starts its own.
-                self._loop = None
-                # Shielded, so that the database closes in its thread also when cancelled while
-                # it waits for that, e.g. as the event loop ends: the executor finishes it first.
-                await asyncio.shield(loop.run_in_executor(thread, looker.close))
+        thread = ThreadPoolExecutor(1, thread_name_prefix="live")
+        try:
+            await loop.run_in_executor(thread, looker.changes)
+            next_heartbeat = time.monotonic() + HEARTBEAT
+            while self._clients:
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._woken.wait(), INTERVAL)
+                self._woken.clear()  # before looking, so that a wake meanwhile counts
+                beat = time.monotonic() >= next_heartbeat
+                look = functools.partial(looker.changes, check=beat)
+                invalidations = await loop.run_in_executor(thread, look)
+                self._close_renewed()
+                if invalidations:
+                    self._send(LiveInvalidateJson(invalidate=invalidations))
+                if "data" in invalidations and self._closing is not None:
+                    self._closing()
+                if beat:
+                    self._send(heartbeat())
+                    next_heartbeat = time.monotonic() + HEARTBEAT
+        except Exception:
+            log.exception("live invalidations failed")
+            for client in list(self._clients):
+                client.close(FAILED, "live invalidations failed; see the log")
+        finally:
+            # Before the next await: a client joining while this one closes starts its own.
+            self._loop = None
+            # The database closes in its thread, as SQLite requires; shielded, also when this is
+            # cancelled while it waits for that, e.g. as the event loop ends. The thread ends
+            # once it has closed it, without the event loop waiting for that: Python joins it
+            # as it exits.
+            closed = loop.run_in_executor(thread, looker.close)
+            thread.shutdown(wait=False)
+            await asyncio.shield(closed)
 
 
 async def _token(websocket: WebSocket) -> str | None:

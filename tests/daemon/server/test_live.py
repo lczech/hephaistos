@@ -1,7 +1,5 @@
 import asyncio
-import concurrent.futures
 import contextlib
-import functools
 import logging
 import shutil
 import stat
@@ -9,10 +7,10 @@ import subprocess
 import sys
 import threading
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, get_args, override
+from typing import Any, get_args
 
 import pytest
 from fastapi.testclient import TestClient
@@ -35,6 +33,7 @@ from support import FakeWatcher, eventually, openapi
 
 ORIGIN = "http://127.0.0.1:8264"
 LIVE = "ws://127.0.0.1:8264/api/live"  # in full: the test client's sockets ignore its base URL
+WAIT = 10.0  # seconds a test waits for the live loop at most
 
 
 pytestmark = pytest.mark.usefixtures("machine")
@@ -482,71 +481,52 @@ def test_a_client_joining_as_the_loop_ends_gets_a_loop(
         assert looked.wait(10), "no loop looks for the client that joined"
 
 
-class _Queued(concurrent.futures.Executor):
-    """Runs what is submitted only when asked, else as it shuts down, as a ThreadPoolExecutor runs
-    what is queued; never what was cancelled meanwhile. In the thread that asks."""
-
-    def __init__(self) -> None:
-        self.queued: list[tuple[concurrent.futures.Future[Any], Callable[[], Any]]] = []
-        self.submitted = asyncio.Event()  # set by each submit, from the event loop
-
-    @override
-    def submit[**P, T](
-        self, fn: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs
-    ) -> concurrent.futures.Future[T]:
-        future: concurrent.futures.Future[T] = concurrent.futures.Future()
-        self.queued.append((future, functools.partial(fn, *args, **kwargs)))
-        self.submitted.set()
-        return future
-
-    def run(self) -> None:
-        while self.queued:
-            future, call = self.queued.pop(0)
-            if future.set_running_or_notify_cancel():
-                future.set_result(call())
-
-    @override
-    def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
-        del wait, cancel_futures
-        self.run()
-
-
 def test_the_loop_closes_the_database_also_when_cancelled_while_closing_it(
     paths: Paths, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """E.g. as the event loop ends, which cancels it, again as it closes: the database is closed
-    by the loop all the same, in its thread as SQLite requires, not by the garbage collector."""
-    closed: list[bool] = []
-    close = live.Looker.close
+    by the loop all the same, in its thread as SQLite requires, not by the garbage collector;
+    and the event loop does not wait for that meanwhile."""
+    looking, look, closing, release = (threading.Event() for _ in range(4))
+    threads: list[threading.Thread] = []
+    released: list[bool] = []
+    changes, close = live.Looker.changes, live.Looker.close
 
-    def recorded(self: live.Looker) -> None:
+    def held_changes(self: live.Looker, *, check: bool = False) -> list[live.Invalidation]:
+        threads.append(threading.current_thread())
+        looking.set()
+        assert look.wait(WAIT)
+        return changes(self, check=check)
+
+    def held_close(self: live.Looker) -> None:
+        closing.set()
+        released.append(release.wait(WAIT))  # False: the event loop waited for the close
         close(self)
-        closed.append(True)
+        threads.append(threading.current_thread())
 
-    monkeypatch.setattr(live.Looker, "close", recorded)
+    monkeypatch.setattr(live.Looker, "changes", held_changes)
+    monkeypatch.setattr(live.Looker, "close", held_close)
 
     async def scenario() -> None:
-        executor = _Queued()
-
-        def executors(*_: object, **__: object) -> _Queued:
-            return executor
-
-        monkeypatch.setattr(live, "ThreadPoolExecutor", executors)
         connections = live.Live(paths, Counts(), guard.Guard(paths, Counts()))
         connections._join("127.0.0.1", token.token(paths))  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         task = connections._loop  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         assert task is not None
-        await executor.submitted.wait()
-        executor.submitted.clear()
-        executor.run()  # the first look, which opens the database
-        task.cancel()  # before it took that look
-        await executor.submitted.wait()  # closing the database, queued
+        assert await asyncio.to_thread(looking.wait, WAIT)
+        task.cancel()  # as it takes the first look, which opens the database
+        look.set()
+        assert await asyncio.to_thread(closing.wait, WAIT)
         task.cancel()  # as it waits for that
         with pytest.raises(asyncio.CancelledError):
             await task
+        release.set()
 
     asyncio.run(scenario())
-    assert closed == [True]
+    looker_thread = threads[0]
+    looker_thread.join(WAIT)
+    assert not looker_thread.is_alive()
+    assert released == [True]
+    assert threads == [looker_thread, looker_thread]
 
 
 def test_closes_a_client_that_falls_behind(caplog: pytest.LogCaptureFixture) -> None:
