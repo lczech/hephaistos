@@ -193,6 +193,59 @@ def test_sigint_ends_a_stopping_worker_in_a_pass_at_once(paths: Paths, slow_git:
     assert _gone(int(slow_git.child.read_text()))
 
 
+#: The worker in a pass, as it observes the Clones: a thread of the pass, once the thread that
+#: runs the pass waits for its result, raises the signal `argv[1]`, to itself and not to the main
+#: thread, then waits until the standard input closes.
+SIGNALLED_WHILE_OBSERVING = """
+import multiprocessing, signal, sys, threading, time
+from concurrent.futures import ThreadPoolExecutor
+from hephaistos.core import config
+from hephaistos.daemon.watcher import worker
+
+
+def waiting(thread):  # for a result, in `Condition.wait` of `Future.result`
+    frame = sys._current_frames()[thread]
+    return frame.f_code.co_name == "wait" and frame.f_back.f_code.co_name == "result"
+
+
+def held(running):
+    while not waiting(running):
+        time.sleep(0)  # lets it run
+    signal.raise_signal(int(sys.argv[1]))
+    sys.stdin.read()
+
+
+def observed(_):
+    with ThreadPoolExecutor(1) as pool:
+        pool.submit(int).result()  # the thread started, which `start` waits for too
+        pool.submit(held, threading.get_ident()).result()
+
+
+worker.observed = observed
+ours, theirs = multiprocessing.Pipe()
+ours.send("observe")
+worker._serve(theirs, None, config.DEFAULTS, None)
+"""
+
+
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGINT])
+def test_a_signal_that_a_thread_of_a_pass_catches_ends_the_worker_before_the_pass(
+    spawned: Spawn, number: signal.Signals
+) -> None:
+    """Linux gives a signal sent to the worker to any of its threads; Python runs the handler in
+    the main thread, which waits for no pass, and so runs it at once."""
+    process = spawned(
+        [sys.executable, "-c", SIGNALLED_WHILE_OBSERVING, str(int(number))],
+        stdin=subprocess.PIPE,
+        text=True,
+    )
+    assert process.stdin is not None
+    try:
+        assert process.wait(10) == -number  # the pass still waiting
+    finally:
+        process.stdin.close()
+
+
 @pytest.mark.usefixtures("repo")
 def test_a_worker_killed_in_a_pass_is_reported_and_leaves_its_gits(
     paths: Paths, slow_git: SlowGit, reaped: Reaped
@@ -471,7 +524,8 @@ def test_a_daemon_started_in_a_terminal_is_left_of_none(
 
 
 #: A process as the worker is between two passes: its signal handlers, a group of a git that
-#: ignores SIGTERM, its pid in the file `argv[1]`, and the main thread waiting on a pipe.
+#: ignores SIGTERM, its pid in the file `argv[1]`, and a thread waiting on a pipe, as the main
+#: thread waits for signals.
 BETWEEN_PASSES = """
 import os, signal, sys
 from hephaistos.core.utils import processes
@@ -484,7 +538,7 @@ kept = processes.started(["sh", "-c", stays])  # kept: once collected, its group
 kept.__enter__()
 waiting, _ = os.pipe()
 print("ready", flush=True)
-os.read(waiting, 1)
+worker._off_the_main_thread(lambda: os.read(waiting, 1))
 """
 
 
@@ -508,7 +562,7 @@ def _between_passes(
 def test_a_worker_between_passes_ends_by_itself_once_its_gits_stopped(
     spawned: Spawn, tmp_path: Path, reaped: Reaped
 ) -> None:
-    """The thread that stopped them wakes the main thread, waiting on a pipe, to end it."""
+    """The thread that stopped them raises SIGTERM again, whose handler then ends it."""
     process, git_pid = _between_passes(spawned, tmp_path, reaped, grace=0.3)
     signal_own(process.pid, signal.SIGTERM)
     signal_own(process.pid, signal.SIGTERM)  # as systemd and the Daemon both send one
@@ -563,7 +617,7 @@ def again_at(step):
 
         signal.signal(signal.SIGTERM, first)
         signal.raise_signal(signal.SIGTERM)
-        os.read(os.pipe()[0], 1)  # between passes, until the stopping thread wakes it
+        worker._off_the_main_thread(lambda: os.read(os.pipe()[0], 1))  # between passes
         os._exit(1)
     os.close(told)
     with os.fdopen(os.pidfd_open(pid)) as ending:

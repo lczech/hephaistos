@@ -4,7 +4,8 @@ It lowers its own CPU and I/O priority once, before starting any thread, so that
 every git they run inherit it at no further cost. It leads its own process group: Ctrl+C in a
 terminal does not reach it. Each git runs in a group of its own (`processes.started`), which
 the signal of the Daemon to the group of the worker misses: so the worker stops them itself on
-SIGTERM, before it ends, and kills them at once on SIGINT.
+SIGTERM, before it ends, and kills them at once on SIGINT. Its main thread only runs those
+handlers, the passes running in a thread of their own (`_off_the_main_thread`).
 """
 
 import asyncio
@@ -12,6 +13,7 @@ import contextlib
 import logging
 import multiprocessing
 import os
+import select
 import signal
 import threading
 import time
@@ -154,12 +156,12 @@ _STOPPED = threading.Event()  # set once the gits of the worker ended; read by t
 def _on_sigterm(number: int, _: object) -> None:
     """Stops the gits of the worker, then ends it, as SIGTERM would have ended it.
 
-    In a thread: a handler runs in the main thread between two of its steps, which may be in
-    the middle of waiting for one of those gits. A SIGTERM while they stop changes nothing:
-    one may come from the Daemon and one from systemd, which signals every process of the unit.
-    The next SIGTERM may run it again between any two steps of its own, so it marks the first
-    without a lock, which the next would wait for in vain while this one holds it. Starting
-    the thread takes only a reentrant lock of `threading` and one of the thread itself.
+    In a thread, so that the main thread goes on running handlers meanwhile, e.g. that of SIGINT.
+    A SIGTERM while they stop changes nothing: one may come from the Daemon and one from
+    systemd, which signals every process of the unit. The next SIGTERM may run it again between
+    any two steps of its own, so it marks the first without a lock, which the next would wait for
+    in vain while this one holds it. Starting the thread takes only a reentrant lock of
+    `threading` and one of the thread itself.
     """
     global _stopping  # noqa: PLW0603 - the state of the process, as its signal handlers are
     if _STOPPED.is_set():  # from the thread, once it stopped them; reading takes no lock
@@ -173,9 +175,7 @@ def _on_sigterm(number: int, _: object) -> None:
 def _stopped(number: int) -> None:
     processes.stop_all()
     _STOPPED.set()
-    # To the main thread, which runs the handler: one sent to this process could reach this
-    # thread, and leave the main thread waiting, e.g. for the next pass.
-    signal.pthread_kill(threading.main_thread().ident or 0, number)
+    signal.raise_signal(number)  # the main thread, woken, runs the handler again, which ends it
 
 
 def _on_sigint(number: int, _: object) -> None:
@@ -186,6 +186,45 @@ def _on_sigint(number: int, _: object) -> None:
     processes.kill_all()
     signal.signal(number, signal.SIG_DFL)
     signal.raise_signal(number)
+
+
+def _off_the_main_thread(work: Callable[[], None]) -> None:
+    """Runs `work` in a thread, the main thread waiting meanwhile for signals and its end only.
+
+    Linux gives a signal sent to this process to any of its threads, but Python runs the handler
+    in the main thread, which a signal caught by another does not interrupt, e.g. waiting for a
+    lock: so the main thread waits only on file descriptors, among them the wakeup fd, to which
+    the signal writes in whichever thread catches it (`signal.set_wakeup_fd`). An exception of
+    `work` is raised here.
+    """
+    woken, waking = os.pipe()
+    os.set_blocking(waking, False)  # as `set_wakeup_fd` requires
+    ended, ending = os.pipe()
+    failed: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            work()
+        except BaseException as error:  # noqa: BLE001 - raised in the main thread
+            failed.append(error)
+        finally:
+            os.close(ending)  # `ended` reads its end
+
+    # Read for its readiness only, not its bytes: a full pipe still wakes, so no warning of one.
+    previous = signal.set_wakeup_fd(waking, warn_on_full_buffer=False)
+    try:
+        threading.Thread(target=run, name="serving").start()
+        ready: list[int] = []
+        while ended not in ready:
+            ready, _, _ = select.select([woken, ended], [], [])
+            if woken in ready:
+                os.read(woken, 4096)  # the numbers of the signals, whose handlers ran meanwhile
+    finally:
+        signal.set_wakeup_fd(previous)
+        for descriptor in (woken, waking, ended):
+            os.close(descriptor)
+    if failed:
+        raise failed[0]
 
 
 def _serve(
@@ -200,12 +239,16 @@ def _serve(
         logs.start(logged)
     _lower_priority()
     connection.send(_READY)
-    while True:
-        try:
-            connection.recv()
-        except EOFError:
-            return
-        connection.send(observed(paths))
+
+    def passes() -> None:
+        while True:
+            try:
+                connection.recv()
+            except EOFError:
+                return
+            connection.send(observed(paths))
+
+    _off_the_main_thread(passes)
 
 
 class Worker:
