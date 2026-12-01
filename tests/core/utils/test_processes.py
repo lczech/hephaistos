@@ -257,6 +257,32 @@ def test_held_not_where_it_ended_while_checked(spawned: Spawn) -> None:
         assert held.pids == []
 
 
+def _pidfds() -> set[int]:
+    """The pidfds this process holds open."""
+    found: set[int] = set()
+    for entry in Path("/proc/self/fd").iterdir():
+        with contextlib.suppress(OSError):  # closed meanwhile, e.g. that of the listing
+            if str(entry.readlink()) == "anon_inode:[pidfd]":
+                found.add(int(entry.name))
+    return found
+
+
+@pytest.mark.skipif(not hasattr(os, "pidfd_open"), reason="pidfds are of Linux")
+def test_held_lets_go_of_a_process_whose_check_failed() -> None:
+    """Its pidfd is closed, as of those held before it."""
+
+    def failing(pid: int) -> bool:
+        raise OSError(pid)
+
+    before = _pidfds()
+    with pytest.raises(OSError):  # noqa: PT011 - any, as `failing` raises it
+        processes.Held([os.getpid()], failing)
+    left = _pidfds() - before
+    for descriptor in left:
+        os.close(descriptor)
+    assert left == set()
+
+
 def has_tag(pid: int, value: str) -> bool:
     return processes.has_variable(pid, "HEPHAISTOS_TEST_TAG", value)
 

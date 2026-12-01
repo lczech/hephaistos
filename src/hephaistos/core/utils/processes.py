@@ -633,7 +633,15 @@ class Held:
                     descriptor = os.pidfd_open(pid) if hasattr(os, "pidfd_open") else None
                 except OSError:  # gone meanwhile
                     continue
-                if descriptor is None or (still(pid) and not ended(descriptor)):
+                if descriptor is None:
+                    self._held[pid] = None
+                    continue
+                try:
+                    kept = still(pid) and not ended(descriptor)
+                except BaseException:
+                    os.close(descriptor)  # not yet in `_held`, which `close` closes
+                    raise
+                if kept:
                     self._held[pid] = descriptor
                 else:
                     os.close(descriptor)
