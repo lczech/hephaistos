@@ -28,7 +28,9 @@ On a shared one, `server.port = 0` takes a free port at each start, reported onc
 
 The token is 32 random bytes as URL-safe base64.
 It is kept in `server.token` in the data directory, mode 0600, and created on first use.
-`daemon token --renew` replaces it; the Server reads it again when the file changes.
+It is written whole to a file of a unique name beside it, then linked as `server.token`, which fails if that exists: of two creating it at once, e.g. the Server and `daemon token`, the second removes its file and gives the token of the first.
+An empty `server.token` holds no token, and is replaced by a new one.
+`daemon token --renew` replaces it, renaming a file written whole over it; the Server reads it again when the file changes.
 
 ## Sending the token
 

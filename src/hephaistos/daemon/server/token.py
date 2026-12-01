@@ -4,7 +4,6 @@ One per Machine, in its data directory, readable only by its user. Whoever can l
 user, e.g. over SSH, can read it (`hephaistos daemon token`); nobody else can.
 """
 
-import os
 import secrets
 from pathlib import Path
 
@@ -22,13 +21,6 @@ def _read(path: Path) -> str | None:
         return None
 
 
-def _written(path: Path, value: str) -> None:
-    """Writes `value` to a new file only the user can read; raises FileExistsError if it exists."""
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, MODE)
-    with os.fdopen(descriptor, "w") as file:
-        file.write(value + "\n")
-
-
 def renew(paths: Paths) -> str:
     """Replaces the token with a new one, which every client then needs; returns it."""
     path = paths.token
@@ -43,12 +35,12 @@ def token(paths: Paths) -> str:
     path = paths.token
     if (found := _read(path)) is not None:
         return found
-    if path.exists():  # empty: never fully written
+    if path.exists():  # empty: holding no token
         return renew(paths)
     private_directory(path.parent)
     value = secrets.token_urlsafe(TOKEN_BYTES)
     try:
-        _written(path, value)
+        write_atomically(path, value + "\n", mode=MODE, replace=False)
     except FileExistsError:  # created meanwhile, e.g. by the Server
         return token(paths)
     return value

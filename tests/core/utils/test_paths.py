@@ -232,3 +232,13 @@ def test_written_atomically_leaves_nothing_where_it_fails(tmp_path: Path) -> Non
     with pytest.raises(IsADirectoryError):
         write_atomically(tmp_path / "directory", "x")
     assert [path.name for path in tmp_path.iterdir()] == ["directory"]
+
+
+def test_written_atomically_without_replacing(tmp_path: Path) -> None:
+    target = tmp_path / "secret"
+    write_atomically(target, "first\n", mode=0o600, replace=False)
+    with pytest.raises(FileExistsError):
+        write_atomically(target, "second\n", replace=False)
+    assert target.read_text() == "first\n"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert [path.name for path in tmp_path.iterdir()] == ["secret"]

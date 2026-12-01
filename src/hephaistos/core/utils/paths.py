@@ -98,11 +98,15 @@ def read_stripped(path: Path) -> str:
         return ""
 
 
-def write_atomically(path: Path, data: str | bytes, *, mode: int | None = None) -> None:
-    """Replaces `path` as a whole: whoever reads it reads the old file or the new one, not a part.
+def write_atomically(
+    path: Path, data: str | bytes, *, mode: int | None = None, replace: bool = True
+) -> None:
+    """Writes `path` as a whole: whoever reads it reads the old file or the new one, not a part.
 
     Written to a file of a unique name in the same directory, then renamed over `path`; with
     `mode` (as the umask allows) from its creation, else as a new file gets. Text as UTF-8.
+    Without `replace`, it is linked as `path` instead, which raises FileExistsError if `path` is
+    there: of several writing at once, one wins, and the others see its file whole.
     """
     content = data.encode() if isinstance(data, str) else data
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
@@ -116,10 +120,14 @@ def write_atomically(path: Path, data: str | bytes, *, mode: int | None = None) 
     try:
         with os.fdopen(descriptor, "wb") as file:
             file.write(content)
-        partial.replace(path)
+        if replace:
+            partial.replace(path)
+            return
+        os.link(partial, path)  # link(2) never replaces `path`
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
+    partial.unlink()
 
 
 def xdg_directory(env: Mapping[str, str], variable: str, default: str) -> Path:

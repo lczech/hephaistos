@@ -1,5 +1,7 @@
 import os
 import stat
+import threading
+from typing import Any
 
 import pytest
 
@@ -34,6 +36,42 @@ def test_an_empty_file_gets_a_new_token(paths: Paths) -> None:
     paths.data_dir.mkdir(parents=True)
     paths.token.touch()
     assert len(token.token(paths)) == 43
+
+
+def test_two_creating_it_at_once_both_give_the_one_kept(
+    paths: Paths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first, e.g. the Server starting, pauses right after opening the file it writes; the
+    second, e.g. `daemon token`, creates the token meanwhile. Neither may give another one."""
+    opened = threading.Event()
+    release = threading.Event()
+    given: dict[str, str] = {}
+    open_ = os.open
+
+    def paused(*args: Any, **kwargs: Any) -> int:  # noqa: ANN401 - of os.open
+        descriptor = open_(*args, **kwargs)
+        if threading.current_thread().name == "first" and not opened.is_set():
+            opened.set()
+            assert release.wait(10)
+        return descriptor
+
+    def first() -> None:
+        given["first"] = token.token(paths)
+
+    monkeypatch.setattr(os, "open", paused)
+    creating = threading.Thread(target=first, name="first")
+    creating.start()
+    try:
+        assert opened.wait(10)
+        given["second"] = token.token(paths)
+    finally:
+        release.set()
+        creating.join(10)
+    assert not creating.is_alive()
+    kept = paths.token.read_text().strip()
+    assert given == {"first": kept, "second": kept}
+    assert _mode(paths) == 0o600
+    assert [path.name for path in paths.data_dir.iterdir()] == [TOKEN_NAME]
 
 
 def test_tightened(paths: Paths) -> None:
