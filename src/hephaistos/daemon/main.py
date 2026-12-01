@@ -173,9 +173,13 @@ class Daemon:
             log.warning("cannot write the status file: %s", error)
 
     def _on_signal(self, number: signal.Signals) -> None:
-        """Stops at the first signal; exits at once at the second."""
+        """Stops at the first signal; exits at once at the second.
+
+        The exit logs nothing: a log write stalled in another thread, holding the lock of its
+        handler, would hold it up. The log then ends without `stopped`, and the next start says
+        that the previous Daemon did not shut down cleanly.
+        """
         if self._stopping.is_set():
-            log.warning("%s while stopping: exiting immediately", number.name)
             processes.kill_all()  # the gits of the Server and of commit-graph files
             for part in dict.fromkeys([self._watcher, *self._parts]):  # each once
                 part.kill()

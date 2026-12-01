@@ -34,6 +34,7 @@ So a stop takes at most 8 s, however its gits and those of the Daemon behave: 7 
 The commit-graph file is written apart from passes, by git, which either finishes or, asked to stop, leaves the file as it was ([server](server.md)).
 The Server then stops as uvicorn does: open requests finish within 3 s, and live connections close with 1012; a request waiting for a git that does not stop when asked is cut off so, before that git is killed.
 A second signal exits at once: the Daemon kills its own gits (SIGKILL), and sends the worker SIGINT, on which it kills its gits and ends, without waiting for either.
+It logs nothing then, as a log write stalled in another thread, holding the lock of its handler, would hold up the exit: the log ends without `stopped`, and the next start logs that the previous Daemon did not shut down cleanly.
 
 ## Its file
 

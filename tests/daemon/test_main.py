@@ -632,9 +632,49 @@ def test_a_second_signal_exits_at_once(paths: Paths, slow_git: SlowGit, daemons:
     daemon.send_signal(signal.SIGTERM)
     daemon.communicate(timeout=WAIT)
     assert daemon.returncode == 128 + signal.SIGTERM
-    assert "SIGTERM while stopping: exiting immediately" in _messages(paths)
     assert _ended(slow_git.started)
     assert _ended(slow_git.child)
+
+
+class _Exited(BaseException):
+    """Raised by the stand-in for `os._exit`, with the status the Daemon exits with."""
+
+
+def test_a_second_signal_exits_while_another_thread_holds_the_log(
+    paths: Paths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As a log write stalled in another thread holds the lock of its handler meanwhile."""
+    killed: list[bool] = []
+    exited: list[_Exited] = []
+
+    def exit_(status: int) -> None:
+        raise _Exited(status)
+
+    monkeypatch.setattr(processes, "kill_all", lambda: killed.append(True))
+    monkeypatch.setattr(os, "_exit", exit_)
+    daemon = main.Daemon(paths, [], "0.1.0", [])
+    daemon._on_signal(signal.SIGTERM)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    def second() -> None:
+        try:
+            daemon._on_signal(signal.SIGTERM)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        except _Exited as error:
+            exited.append(error)
+
+    handler = logging.Handler()
+    logging.getLogger(main.__name__).addHandler(handler)
+    thread = threading.Thread(target=second)
+    handler.acquire()  # held by this thread, as by one writing a log
+    try:
+        thread.start()
+        thread.join(WAIT)
+        assert not thread.is_alive(), "the second signal waits for the log"
+    finally:
+        handler.release()
+        logging.getLogger(main.__name__).removeHandler(handler)
+        thread.join()
+    assert [error.args for error in exited] == [(128 + signal.SIGTERM,)]
+    assert killed == [True]
 
 
 @pytest.mark.usefixtures("repo")
