@@ -14,6 +14,7 @@ export interface Steps {
 export const LISTEN_WAIT = 10_000; // ms a started Daemon gets for its Server to listen
 export const POLL = 500; // ms between asking for the link meanwhile
 export const RETRY = 5_000; // ms between tries while the Daemon does not run
+// Times are of the monotonic clock (`performance.now`): setting the wall clock moves none.
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -39,7 +40,7 @@ export class Connector {
    */
   afterFailedLoad(reason: string): Promise<void> {
     if (this.running !== null) return Promise.resolve();
-    const wait = this.loadedAt + RETRY - Date.now();
+    const wait = this.loadedAt + RETRY - performance.now();
     if (wait <= 0) return this.now();
     this.stop();
     this.steps.show({ state: "down", reason });
@@ -75,7 +76,7 @@ export class Connector {
     if (ended()) return;
     if (!started.ok) return this.retry(started.reason);
     let reason = link.reason;
-    for (const deadline = Date.now() + LISTEN_WAIT; Date.now() < deadline; ) {
+    for (const deadline = performance.now() + LISTEN_WAIT; performance.now() < deadline; ) {
       await sleep(POLL);
       if (ended()) return;
       const again = await this.steps.run(LINK);
@@ -88,7 +89,7 @@ export class Connector {
 
   private load(link: string): void {
     this.running = null; // done: a load that fails comes after it
-    this.loadedAt = Date.now();
+    this.loadedAt = performance.now();
     this.steps.load(link);
   }
 

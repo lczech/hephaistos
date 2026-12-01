@@ -81,6 +81,25 @@ describe("connecting", () => {
     expect(shown).toEqual([{ state: "starting" }, down(DOWN)]);
   });
 
+  it("gives the Server its time to listen also when the wall clock is set back", async () => {
+    const { connecting, shown } = connector({ link: [DOWN], start: [ok("runs")] });
+    void connecting.now();
+    await vi.advanceTimersByTimeAsync(POLL); // waiting for the Server to listen
+    vi.setSystemTime(Date.now() - 60_000); // the wall clock set back, e.g. by NTP
+    await vi.advanceTimersByTimeAsync(LISTEN_WAIT);
+    expect(shown).toEqual([{ state: "starting" }, down(DOWN)]);
+    connecting.stop();
+  });
+
+  it("waits RETRY after a failed load also when the wall clock is set back", async () => {
+    const { connecting, loaded } = connector({ link: [ok(LINK), ok(LINK)] });
+    await connecting.now();
+    vi.setSystemTime(Date.now() - 60_000);
+    await connecting.afterFailedLoad("the GUI did not load");
+    await vi.advanceTimersByTimeAsync(RETRY);
+    expect(loaded).toEqual([LINK, LINK]);
+  });
+
   it("starts anew when asked, ending the earlier tries", async () => {
     const { connecting, calls } = connector({
       link: [DOWN],

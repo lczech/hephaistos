@@ -7,9 +7,10 @@ Its code is in two places: `src/hephaistos/desktop/` starts it and installs what
 
 The Desktop loads the GUI from this Machine's Server through `hephaistos daemon token --url`, as a browser would.
 It never loads a copy of its own, so the token, the Content-Security-Policy and the Server's checks apply unchanged ([Server](../daemon/server.md)).
-When the Server cannot be reached, it starts the installed Daemon through systemd, saying why meanwhile.
+When the Server cannot be reached, it starts the installed Daemon through systemd, saying why meanwhile, and gives its Server 10 s to listen.
 A load of the Server that fails, e.g. a reload once the Daemon stopped, starts over the same way, but not sooner than 5 s after the GUI last loaded, so that a page that keeps failing starts no hephaistos process after another.
 Meanwhile it says why; an attempt already under way, e.g. after a renewed token, goes on instead.
+It counts these times by the monotonic clock (`performance.now`), so that setting the wall clock, e.g. by NTP, lengthens or shortens none.
 It follows a renewed token by watching its file.
 
 ## The window
