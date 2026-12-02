@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { getDefaultNormalizer, screen, waitFor } from "@testing-library/react";
 import { vi } from "vitest";
 
 /** A list's row: its own cells, without its details below them. */
@@ -62,9 +62,9 @@ export const findListRows = () =>
     return rows;
   });
 
-/** The text of each row listed, its own, its spaces collapsed. */
-export const rowTexts = () =>
-  listRows().map((row) => ownRow(row).textContent?.replace(/\s+/g, " ").trim());
+/** The text of each row listed, its own, its spaces collapsed, as Testing Library matches text. */
+const normalized = getDefaultNormalizer();
+export const rowTexts = () => listRows().map((row) => normalized(ownRow(row).textContent ?? ""));
 
 /**
  * Stands in for IntersectionObserver in a list whose end comes into view by hand, and stays
