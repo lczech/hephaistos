@@ -15,6 +15,8 @@ The commands to run are in the [README](../README.md#development).
   Where there is no other way, matching a message is a workaround, as above: named as one, tested with each version, and failing loudly on a message it does not know.
 - A failure about one item stays with that item: it is recorded or shown for that item, and the others go on.
   A pass, a listing or a request over many Clones, Worktrees, Terminals or files never fails as a whole for one of them; the patterns for it are in [ideas/robustness.md](ideas/robustness.md).
+- Text from outside is UTF-8 only: a name or path we act on or store is checked where it enters (`check_utf8`, `is_utf8` in `core/utils/text.py`), and that one item refused, or left out and counted, its bytes escaped in the message and never replaced, as that may name another; replacement (`utf8`) is for text only shown, and the content of a Terminal stays bytes.
+  Tests of such input use `support.RAW` and the fixture `raw`.
 - The package version stays 0.1.0 until things are reasonably stable; only the API version moves ([ADR 004](decisions/004-server.md)).
 
 ## Commits
