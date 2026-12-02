@@ -26,6 +26,7 @@ from urllib.parse import urlsplit, urlunsplit
 from hephaistos.core import config
 from hephaistos.core.utils import processes
 from hephaistos.core.utils.errors import HephaistosError
+from hephaistos.core.utils.text import check_utf8, utf8
 
 log = logging.getLogger(__name__)
 
@@ -472,6 +473,17 @@ class Status:
         return not entry.unmerged and entry.index != "?"
 
 
+def check_names(branch: str | None, upstream: str | None = None) -> None:
+    """Raises NotUTF8Error for a Branch or upstream that is not UTF-8.
+
+    For one that is stored or shown with a Checkout: with its bytes replaced, it may name another.
+    """
+    if branch is not None:
+        check_utf8(branch, "branch", "rename it with `git branch -m`")
+    if upstream is not None:
+        check_utf8(upstream, "upstream", "set another with `git branch --set-upstream-to`")
+
+
 def parse_status(output: str) -> Status:
     """Parses `git status --porcelain=v2 --branch -z`, maybe with `--ignored`."""
     headers: dict[str, str] = {}
@@ -546,7 +558,7 @@ class LinkedWorktree:
     path: Path
     head: str | None  # None on an unborn branch
     branch: str | None  # None when HEAD is detached
-    lock_reason: str | None  # None unless locked; empty if locked without a reason
+    lock_reason: str | None  # None unless locked; empty if locked without a reason; only shown
 
 
 def _link(path: Path) -> str:
@@ -600,7 +612,7 @@ def worktrees(top: Path, common_dir: Path) -> tuple[LinkedWorktree, ...]:
                 branch=attributes["branch"].removeprefix("refs/heads/")
                 if "branch" in attributes
                 else None,
-                lock_reason=attributes.get("locked"),
+                lock_reason=None if (reason := attributes.get("locked")) is None else utf8(reason),
             )
         )
     return tuple(found)
@@ -638,7 +650,7 @@ class ReflogEntry:
     old: str | None  # the previous entry's `new`; None for the oldest entry read
     new: str
     at: datetime  # with the offset git recorded
-    message: str
+    message: str  # only to show and to read: bytes that are not UTF-8 as `�`
 
 
 def _reflog(top: Path, *args: str) -> list[ReflogEntry]:
@@ -660,7 +672,7 @@ def _reflog(top: Path, *args: str) -> list[ReflogEntry]:
     previous: dict[str, str] = {}
     entries: list[ReflogEntry] = []
     for ref, new, at, message in reversed(found):
-        entries.append(ReflogEntry(ref, previous.get(ref), new, at, message))
+        entries.append(ReflogEntry(ref, previous.get(ref), new, at, utf8(message)))
         previous[ref] = new
     return entries[::-1]
 
@@ -679,7 +691,10 @@ def has_reflog(top: Path, ref: str = "HEAD") -> bool:
 
 
 def bodies(top: Path, commits: Collection[str]) -> dict[str, str]:
-    """The messages of these commits after their subjects, by commit; missing ones left out."""
+    """The messages of these commits after their subjects, by commit; missing ones left out.
+
+    Text only to show: bytes that are not UTF-8 as `�`.
+    """
     if not commits:
         return {}
     output = read(
@@ -694,7 +709,9 @@ def bodies(top: Path, commits: Collection[str]) -> dict[str, str]:
         *commits,
     )
     fields = output.split("\0")
-    return {fields[index]: fields[index + 1].strip("\n") for index in range(0, len(fields) - 1, 2)}
+    return {
+        fields[index]: utf8(fields[index + 1].strip("\n")) for index in range(0, len(fields) - 1, 2)
+    }
 
 
 def remote_reflogs(top: Path) -> list[ReflogEntry]:
@@ -791,17 +808,21 @@ def shares_history(roots: Collection[str], known: Collection[str]) -> bool:
 
 
 def remotes(top: Path) -> dict[str, str]:
-    """The remotes' names and URLs, without credentials."""
-    result = run(top, "config", "-z", "--get-regexp", r"^remote\..*\.url$")
-    if result.returncode == 1:  # no remotes
-        return {}
+    """The remotes' names and URLs, without credentials.
+
+    Picked from all of the config here: `--get-regexp` matches no name that is not UTF-8 in a
+    UTF-8 locale, so a remote so named would go unseen.
+    """
+    result = run(top, "config", "-z", "--list")
     if result.returncode != 0:
         raise GitError(f"reading the remotes failed in {top}: {processes.failure_text(result)}")
     found: dict[str, str] = {}
     for entry in filter(None, result.stdout.split("\0")):
         key, _, url = entry.partition("\n")
-        name = key.removeprefix("remote.").removesuffix(".url")
-        found.setdefault(name, without_credentials(url))
+        section, _, rest = key.partition(".")  # git writes section and key in lower case
+        name, _, variable = rest.rpartition(".")
+        if section == "remote" and variable == "url" and name:
+            found.setdefault(name, without_credentials(url))
     return found
 
 

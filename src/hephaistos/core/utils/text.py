@@ -2,6 +2,8 @@
 
 import unicodedata
 
+from hephaistos.core.utils.errors import HephaistosError
+
 _NAMED = {"\t": "\\t", "\n": "\\n", "\r": "\\r"}
 _SURROGATES = range(0xDC80, 0xDD00)  # bytes that are not UTF-8, as `surrogateescape` keeps them
 
@@ -36,13 +38,45 @@ def program_text(program: str) -> str:
     return f"'{escaped(program)}'"
 
 
+# Text from outside, e.g. a name, a path or what a program printed, may hold bytes that are not
+# UTF-8, which Python keeps as lone surrogates (`surrogateescape`); a JSON `\udcff` gives one too.
+# hephaistos takes only UTF-8: a name or path it acts on is checked where it enters, and refused
+# or skipped (`check_utf8`), never changed, as a name with its bytes replaced may name another
+# thing; text that is only shown is made UTF-8 (`utf8`).
+
+
+class NotUTF8Error(HephaistosError):
+    """A name or path from outside is not UTF-8, as hephaistos needs."""
+
+
 def is_utf8(text: str) -> bool:
-    """Whether `text`, e.g. a path, holds no bytes that are not UTF-8."""
-    return utf8(text) == text
+    """Whether `text`, e.g. a path, is one that UTF-8 can hold: without lone surrogates."""
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def check_utf8(text: str, what: str, remedy: str) -> None:
+    """Raises NotUTF8Error unless `text` is UTF-8: `<what> <text, escaped> is not UTF-8; <remedy>`.
+
+    For a name or path that hephaistos acts on or keeps, where it enters.
+    """
+    if not is_utf8(text):
+        raise NotUTF8Error(f"{what} {escaped(text)} is not UTF-8; {remedy}")
+
+
+def backslashed(text: str) -> str:
+    r"""A message, e.g. from git, as UTF-8 can hold it: bytes that are not UTF-8 as `\xff`.
+
+    Unlike `escaped`, it keeps line breaks; for messages of several lines.
+    """
+    return text.encode(errors="surrogateescape").decode(errors="backslashreplace")
 
 
 def utf8(text: str) -> str:
-    """`text` as UTF-8 can hold it, e.g. in the database: bytes that are not UTF-8 as `�`."""
+    """Text only to show, as UTF-8 can hold it: bytes that are not UTF-8 as `�`."""
     return text.encode(errors="surrogateescape").decode(errors="replace")
 
 

@@ -1,9 +1,10 @@
-"""Helpers for tests: git repositories, running the CLI as its entry point does, free ports, a
-stand-in for the Watcher, the API's schema, systemd's answers, a checkout with a Desktop, the
-texts of tracked files, waiting for a condition, signals to the processes of a test, and those
-it leaves behind."""
+"""Helpers for tests: names that are not UTF-8, git repositories, running the CLI as its entry
+point does, free ports, a stand-in for the Watcher, the API's schema, systemd's answers, a
+checkout with a Desktop, the texts of tracked files, waiting for a condition, signals to the
+processes of a test, and those it leaves behind."""
 
 import contextlib
+import errno
 import functools
 import json
 import os
@@ -42,6 +43,26 @@ from hephaistos.daemon.server.guard import Counts
 from hephaistos.daemon.status import Trigger
 from hephaistos.daemon.watcher.worker import Done, PassFailed
 from hephaistos.desktop import launch
+
+#: A name holding the byte 0xff, which is not UTF-8, as Python decodes it from the system:
+#: with a lone surrogate (`os.fsdecode`). For input from outside: file names, git refs, arguments.
+RAW = os.fsdecode(b"raw-\xff")
+
+
+def raw_name(directory: Path) -> str:
+    """RAW, once a file of that name can be made in `directory`; skips the test where the
+    filesystem refuses names that are not UTF-8, as APFS on macOS does with EILSEQ ("Illegal byte
+    sequence", https://bugs.python.org/issue31380). Any other failure fails the test."""
+    probe = directory / RAW
+    try:
+        probe.touch()
+    except OSError as error:
+        if error.errno != errno.EILSEQ:
+            raise
+        pytest.skip(f"{directory} takes no names that are not UTF-8: {error.strerror}")
+    probe.unlink()
+    return RAW
+
 
 ROOT = Path(__file__).parents[1]  # of the repository
 NOT_OURS = {"LICENSE", "uv.lock", "gui/package-lock.json"}  # text that we do not write

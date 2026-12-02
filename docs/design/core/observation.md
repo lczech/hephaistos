@@ -13,7 +13,10 @@ Each observation updates `observed_at`; rows and Events change only when somethi
 ## Clones
 
 The first observer is `clones` (git), which also finds the Clones' Worktrees.
-A Worktree at a path that is not UTF-8 is left out, its row as it was, and the pass says so as one of its problems ([Watcher](../daemon/watcher.md#failures)).
+Names from git are acted on and stored as they are, so they must be UTF-8 ([development](../../development.md#principles)).
+A Clone whose branches, upstream or remotes are not fails, saying which; so does a Worktree whose upstream is not.
+A Worktree whose path or name in git (of its directory in `.git/worktrees`) is not UTF-8 is left out, its row as it was, and the pass says so as one of its problems ([Watcher](../daemon/watcher.md#failures)); so are the pushes to a remote-tracking branch whose name is not.
+Text from git only to show, as the messages of its reflogs and commits and its lock reasons, has `�` for bytes that are not UTF-8; an error of git names them escaped, as `\xff`.
 The second, `terminals`, asks the Keeper ([terminals](terminals.md#observing)); the Watcher runs both in each pass.
 git runs outside any transaction, for several Clones in parallel, each command with a timeout (`git.timeout`).
 Each git runs in a session of its own, so in a process group of its own, which what it starts joins, e.g. an alias, a hook or a credential helper, and without a terminal, on which a prompt would stop it until its timeout.

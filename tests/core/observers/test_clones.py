@@ -353,6 +353,120 @@ def test_a_clone_at_a_path_not_utf8_is_refused(paths: Paths, tmp_path: Path) -> 
         clones.inspect(odd)
 
 
+def _second_clone(paths: Paths, tmp_path: Path) -> Path:
+    """Another Clone of `proj`, observed in the same passes as `repo`."""
+    other = clone(tmp_path / "origin", tmp_path / "other")
+    candidate = clones.inspect(other)
+    with write_session(paths) as session:
+        clones.register(session, "proj", candidate)
+    return other
+
+
+def test_a_branch_not_utf8_fails_its_clone_alone(
+    paths: Paths, repo: Path, tmp_path: Path, raw: str
+) -> None:
+    other = _second_clone(paths, tmp_path)
+    observer.observe(paths)
+    git(repo, "switch", "--quiet", "--create", raw)
+    (other / "new").write_text("x", encoding="utf-8")
+    result = observer.observe(paths)
+    assert _kinds(result) == ["clone.failed"]
+    error = "branch raw-\\xff is not UTF-8; rename it with `git branch -m`"
+    assert result.events[0].payload == {"error": error}
+    assert (_state(paths, repo).error, _state(paths, repo).branch) == (error, "main")
+    assert _state(paths, other).untracked == 1  # the other Clone is recorded all the same
+    with pytest.raises(HephaistosError, match=r"^branch raw-\\xff is not UTF-8"):
+        clones.inspect(repo)
+
+
+def test_a_remote_url_not_utf8_fails_its_clone(paths: Paths, repo: Path, raw: str) -> None:
+    observer.observe(paths)
+    git(repo, "remote", "set-url", "origin", str(repo.parent / raw))
+    observer.observe(paths)
+    assert _state(paths, repo).error == (
+        f"the URL of remote origin {repo.parent}/raw-\\xff is not UTF-8;"
+        " set another with `git remote set-url`"
+    )
+    assert _state(paths, repo).remotes == {"origin": str(repo.parent / "origin")}
+
+
+def test_a_remote_named_not_utf8_fails_its_clone(paths: Paths, repo: Path, raw: str) -> None:
+    observer.observe(paths)
+    git(repo, "remote", "add", raw, str(repo.parent / "origin"))
+    observer.observe(paths)
+    assert _state(paths, repo).error == (
+        "remote raw-\\xff is not UTF-8; rename it with `git remote rename`"
+    )
+
+
+def test_an_error_of_git_naming_bytes_not_utf8_is_recorded(
+    paths: Paths, repo: Path, raw: str
+) -> None:
+    observer.observe(paths)
+    (repo / ".git" / "refs" / "heads" / raw).write_text("bad\n", encoding="utf-8")
+    result = observer.observe(paths)
+    assert _kinds(result) == ["clone.failed"]
+    error = _state(paths, repo).error
+    assert error is not None
+    assert "raw-\\xff" in error  # as git names it, escaped
+
+
+def test_a_worktree_named_not_utf8_by_git_is_left_alone(
+    paths: Paths, repo: Path, tmp_path: Path, raw: str
+) -> None:
+    other = _second_clone(paths, tmp_path)
+    observer.observe(paths)
+    # git keeps the name of its administrative directory when a Worktree moves.
+    git(repo, "worktree", "add", "--quiet", "-b", "feature", str(tmp_path / raw))
+    git(repo, "worktree", "move", str(tmp_path / raw), str(tmp_path / "feature"))
+    (other / "new").write_text("x", encoding="utf-8")
+    result = observer.observe(paths)
+    assert result.problems == (
+        (
+            f"worktree {tmp_path}/feature skipped: its name in git, raw-\\xff, is not UTF-8;"
+            " remove it with `git worktree remove` and add it again"
+        ),
+    )
+    with read_session(paths) as session:
+        assert clones.find(session, repo).worktrees == ()
+    assert _state(paths, other).untracked == 1
+
+
+def test_a_worktree_with_an_upstream_not_utf8_fails_alone(
+    paths: Paths, repo: Path, tmp_path: Path, raw: str
+) -> None:
+    git(repo, "push", "--quiet", "origin", f"main:{raw}")
+    git(repo, "fetch", "--quiet", "origin")
+    git(repo, "worktree", "add", "--quiet", "-b", "feature", str(tmp_path / "feature"))
+    git(tmp_path / "feature", "branch", "--set-upstream-to", f"origin/{raw}")
+    observer.observe(paths)
+    error = _worktree(paths, tmp_path / "feature").error
+    assert error == (
+        "upstream origin/raw-\\xff is not UTF-8; set another with `git branch --set-upstream-to`"
+    )
+    assert _state(paths, repo).error is None
+
+
+def test_texts_of_git_not_utf8_are_shown_replaced(paths: Paths, repo: Path, raw: str) -> None:
+    observer.observe(paths)
+    git(repo, "commit", "--quiet", "--allow-empty", "--message", raw)
+    result = observer.observe(paths)
+    assert _kinds(result) == ["clone.committed"]
+    assert result.events[0].payload["subject"] == "raw-\ufffd"  # as the reflog holds it
+
+
+def test_pushes_to_a_branch_not_utf8_are_left_out(paths: Paths, repo: Path, raw: str) -> None:
+    observer.observe(paths)
+    git(repo, "push", "--quiet", "origin", f"main:{raw}")
+    git(repo, "commit", "--quiet", "--allow-empty", "--message", "more")
+    git(repo, "push", "--quiet", "origin", "main:other")
+    result = observer.observe(paths)
+    assert _kinds(result) == ["clone.committed", "clone.pushed"]
+    assert result.problems == (
+        f"pushes to origin/raw-\\xff in {repo} not read: its name is not UTF-8",
+    )
+
+
 @needs_git(2, 48)
 def test_worktree_with_relative_links_added_and_moved(
     paths: Paths, repo: Path, tmp_path: Path

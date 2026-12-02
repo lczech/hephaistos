@@ -10,8 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from hephaistos.core.utils import changes, git
+from hephaistos.core.utils import git
 from hephaistos.core.utils.history import Refs
+from hephaistos.core.utils.text import utf8
 
 # Which branches a graph walks from: all local ones, or those checked out in Checkouts.
 type Branches = Literal["local", "worktrees"]
@@ -60,11 +61,9 @@ def heads(top: Path) -> tuple[Head, ...]:
         branch = fields.get("branch")
         found.append(
             Head(
-                path=Path(changes.utf8_text(lines[0].removeprefix("worktree "))),
+                path=Path(utf8(lines[0].removeprefix("worktree "))),
                 commit=None if commit is None or set(commit) == {"0"} else commit,
-                branch=None
-                if branch is None
-                else changes.utf8_text(branch.removeprefix("refs/heads/")),
+                branch=None if branch is None else utf8(branch.removeprefix("refs/heads/")),
                 main=at == 0,
             )
         )
@@ -140,7 +139,7 @@ def _ahead_behind(top: Path, default: str) -> dict[str, tuple[int, int]] | None:
     for line in listed.stdout.splitlines():
         name, _, counts = line.partition("\0")
         ahead, behind = counts.split()
-        found[changes.utf8_text(name)] = (int(ahead), int(behind))
+        found[utf8(name)] = (int(ahead), int(behind))
     return found
 
 

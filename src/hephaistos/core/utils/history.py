@@ -15,6 +15,7 @@ from typing import Literal
 
 from hephaistos.core.utils import changes, git
 from hephaistos.core.utils.errors import HephaistosError
+from hephaistos.core.utils.text import utf8
 
 type RefKind = Literal["branch", "remote", "tag"]
 # Orders listing a commit only after all its children, as a graph needs: newest first otherwise,
@@ -123,7 +124,7 @@ def refs(top: Path) -> Refs:
         if symref:  # `origin/HEAD`, naming another
             continue
         if kind_name := _kind_name(name):
-            found.append(Ref(kind_name[1], changes.utf8_text(name), kind_name[0], peeled or target))
+            found.append(Ref(kind_name[1], utf8(name), kind_name[0], peeled or target))
     found.sort(key=lambda ref: [kind for _, kind in _KINDS].index(ref.kind))  # stable: by date
     return Refs(
         head.stdout.strip() if head.returncode == 0 else None,
@@ -136,13 +137,13 @@ def _kind_name(name: str) -> tuple[RefKind, str] | None:
     """A ref's kind and short name, by its full name; None for others, e.g. a stash."""
     for prefix, kind in _KINDS:
         if name.startswith(prefix):
-            return kind, changes.utf8_text(name.removeprefix(prefix))
+            return kind, utf8(name.removeprefix(prefix))
     return None
 
 
 def _commits(output: str, known: Refs) -> list[Commit]:
     """Parses `git log` in _FORMAT with `-z`."""
-    fields = [changes.utf8_text(field) for field in output.split("\0")] if output else []
+    fields = [utf8(field) for field in output.split("\0")] if output else []
     found: list[Commit] = []
     for index in range(0, len(fields) - _FIELDS + 1, _FIELDS):
         hash_, parents, *people, subject, body = fields[index : index + _FIELDS]
@@ -413,7 +414,7 @@ def _leading(top: Path, commit: str, known: Refs, *, count: int | None = None) -
         f"--contains={commit}",
         *(prefix for prefix, _ in _KINDS),
     )
-    names = {changes.utf8_text(name) for name in listed.splitlines()}
+    names = {utf8(name) for name in listed.splitlines()}
     return tuple(ref for ref in known.refs if ref.full in names)
 
 

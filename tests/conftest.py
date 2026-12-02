@@ -34,6 +34,7 @@ from support import (
     executable,
     hostnamectl,
     kill_server,
+    raw_name,
 )
 
 # Typer reads this when it first formats output: plain text, even where GITHUB_ACTIONS or
@@ -236,6 +237,12 @@ def paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Paths:
     """Our files in a temporary HEPHAISTOS_HOME, never in the real ones."""
     monkeypatch.setenv("HEPHAISTOS_HOME", str(tmp_path / "home"))
     return Paths.from_environment()
+
+
+@pytest.fixture
+def raw(tmp_path: Path) -> str:
+    """`support.RAW`, a name holding a byte that is not UTF-8, which `tmp_path` takes."""
+    return raw_name(tmp_path)
 
 
 @pytest.fixture

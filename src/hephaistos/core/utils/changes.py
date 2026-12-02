@@ -15,6 +15,7 @@ from typing import Literal
 
 from hephaistos.core.utils import git, processes
 from hephaistos.core.utils.errors import HephaistosError
+from hephaistos.core.utils.text import utf8
 
 INDEX = "index"
 WORKING_TREE = "working-tree"
@@ -432,11 +433,6 @@ class Versions:
     new: str | None
 
 
-def utf8_text(output: str) -> str:
-    """Output of git as text that JSON can carry: bytes that are not UTF-8 replaced."""
-    return output.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
-
-
 def _file_path(path: str) -> list[str]:
     """The pathspec of a file; raises ChangesError for a directory."""
     if path.endswith("/"):
@@ -500,7 +496,7 @@ def _patch(  # noqa: PLR0913 - the change, then how
         return None
     if result.returncode not in succeeded:
         raise git.GitError(f"`git diff` failed in {top}: {processes.failure_text(result)}")
-    patch = utf8_text(result.stdout)
+    patch = utf8(result.stdout)
     return None if len(patch.encode()) > max_bytes else patch
 
 
@@ -557,7 +553,7 @@ def _contents(top: Path, revision: str, path: str, max_bytes: int) -> str | None
     result = git.run(top, "cat-file", "blob", name)  # all of it: `read` drops a final newline
     if result.returncode != 0:
         raise git.GitError(f"`git cat-file` failed in {top}: {processes.failure_text(result)}")
-    return utf8_text(result.stdout)
+    return utf8(result.stdout)
 
 
 def versions(top: Path, base: str, target: str, path: str, *, max_bytes: int) -> Versions:

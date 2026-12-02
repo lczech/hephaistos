@@ -26,6 +26,7 @@ from hephaistos.core.state.checkouts import (
 )
 from hephaistos.core.utils import git
 from hephaistos.core.utils.ids import Timestamp
+from hephaistos.core.utils.text import check_utf8
 
 #: The columns of `state_clones`, decoded for raw listings.
 DECODERS = checkouts.DECODERS | {
@@ -101,6 +102,20 @@ def get(session: ReadSession, clone_id: uuid.UUID) -> CloneState | None:
         (clone_id,),
     ).fetchone()
     return None if row is None else CloneState.from_row(row)
+
+
+def checked(snapshot: git.Snapshot) -> git.Snapshot:
+    """The snapshot; raises NotUTF8Error for a name in it that is not UTF-8.
+
+    Its Branches, upstream and remotes are stored, and acted on by name: never with bytes replaced.
+    """
+    git.check_names(snapshot.branch, None if snapshot.status is None else snapshot.status.upstream)
+    for branch in snapshot.branches:
+        git.check_names(branch)
+    for name, url in snapshot.remotes.items():
+        check_utf8(name, "remote", "rename it with `git remote rename`")
+        check_utf8(url, f"the URL of remote {name}", "set another with `git remote set-url`")
+    return snapshot
 
 
 def _write(session: WriteSession, state: CloneState) -> None:

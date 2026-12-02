@@ -30,8 +30,9 @@ from hephaistos.core.state.activity import CommittedPayload as Committed
 from hephaistos.core.state.checkouts import Failed, Missing, same_state
 from hephaistos.core.state.worktrees import WorktreeState
 from hephaistos.core.utils import git
+from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths, short_path
-from hephaistos.core.utils.text import is_utf8
+from hephaistos.core.utils.text import backslashed, escaped, is_utf8
 
 PAGE = 64  # reflog entries read at first; more only if the cursor is not among them
 
@@ -157,14 +158,18 @@ def continued_activity(top: Path, git_dir: Path, cursor: Cursor) -> CheckoutActi
 
 def push_activity(
     top: Path, cursors: Mapping[str, Cursor] | None
-) -> tuple[list[Push], dict[str, Cursor]]:
-    """The pushes since `cursors` (by remote-tracking ref), and where reading stopped.
+) -> tuple[list[Push], dict[str, Cursor], list[str]]:
+    """The pushes since `cursors` (by remote-tracking ref), where reading stopped, and refs left.
 
-    Without cursors, reading starts at the end; a ref without one is new, so all of it is
-    unread, or what follows its remote's renaming.
+    Refs are left whose names are not UTF-8. Without cursors, reading starts at the end; a ref
+    without one is new, so all of it is unread, or what follows its remote's renaming.
     """
     by_ref: dict[str, list[git.ReflogEntry]] = {}
+    left: list[str] = []
     for entry in git.remote_reflogs(top):
+        if not is_utf8(entry.ref):
+            left += [] if entry.ref in left else [entry.ref]
+            continue
         by_ref.setdefault(entry.ref, []).append(entry)
     pushes: list[Push] = []
     for ref, entries in by_ref.items():
@@ -177,7 +182,7 @@ def push_activity(
             found = activity.unread(entries, cursor)
             unread = activity.newer(entries, cursor) if found is None else found
         pushes += activity.pushes(unread)
-    return pushes, {ref: activity.end(entries) for ref, entries in by_ref.items()}
+    return pushes, {ref: activity.end(entries) for ref, entries in by_ref.items()}, left
 
 
 # Reflog times come from git, maybe on another host sharing the Filesystem, and in seconds.
@@ -219,16 +224,35 @@ class CloneObservation:
     worktrees: tuple[git.LinkedWorktree, ...] | None = None
     common_dir: Path | None = None
     read: CloneActivity | None = None
-    unreadable: tuple[git.LinkedWorktree, ...] = ()  # at paths that are not UTF-8: left alone
+    unreadable: tuple[git.LinkedWorktree, ...] = ()  # with names not UTF-8: left alone
+    problems: tuple[str, ...] = ()  # what else it left out, e.g. a remote-tracking branch
 
 
 def _failed(path: Path, error: Exception) -> Failed:
-    """Why a Checkout failed, logged; errors git did not report (likely bugs) with traceback."""
-    if isinstance(error, git.GitError):
+    """Why a Checkout failed, logged; unexpected errors (likely bugs) with traceback.
+
+    Its message as UTF-8, for the database: git may name what is not, e.g. a ref.
+    """
+    if isinstance(error, HephaistosError):  # e.g. GitError, or a name that is not UTF-8
         log.warning("observing %s failed: %s", path, error)
-        return Failed(str(error))
+        return Failed(backslashed(str(error)))
     log.error("observing %s failed unexpectedly", path, exc_info=error)
-    return Failed(f"unexpected {type(error).__name__}: {error}")
+    return Failed(backslashed(f"unexpected {type(error).__name__}: {error}"))
+
+
+def _unsupported(linked: git.LinkedWorktree) -> str | None:
+    """Why a Worktree is left out, its row as it was: a name of it that is not UTF-8.
+
+    The database holds them as text, and a name with its bytes replaced may name another.
+    """
+    if not is_utf8(str(linked.path)):
+        return "its path is not UTF-8; rename its directory"
+    if not is_utf8(linked.name):
+        return (
+            f"its name in git, {escaped(linked.name)}, is not UTF-8;"
+            " remove it with `git worktree remove` and add it again"
+        )
+    return None
 
 
 def _log_observed(path: Path, observation: object, started: float) -> None:
@@ -265,22 +289,30 @@ def _observed_clone(known: Known) -> CloneObservation:
         return CloneObservation(Missing())  # its repository is gone; git found one around it
     if location.main is not None:
         return CloneObservation(Failed(f"it is now a worktree of {location.main}"))
-    snapshot = git.snapshot(location)
-    # The database holds paths as UTF-8 text, so one that is not is left out, its row as it was.
+    snapshot = state.checked(git.snapshot(location))
     every = git.worktrees(path, location.common_dir)
-    listed = tuple(linked for linked in every if is_utf8(str(linked.path)))
-    unreadable = tuple(linked for linked in every if not is_utf8(str(linked.path)))
+    listed = tuple(linked for linked in every if _unsupported(linked) is None)
+    unreadable = tuple(linked for linked in every if _unsupported(linked) is not None)
+    left: list[str] = []
     if snapshot.head is None:
         head_log = known.head_log or _unborn_start(path)
-        push_log = push_activity(path, None)[1] if known.push_log is None else known.push_log
+        if known.push_log is None:
+            _, push_log, left = push_activity(path, None)
+        else:
+            push_log = known.push_log
         read = CloneActivity((), head_log, (), push_log, {})
     else:
         head = head_activity(path, location.common_dir, known.head_log)
-        pushes, push_cursors = push_activity(path, known.push_log)
+        pushes, push_cursors, left = push_activity(path, known.push_log)
         _warn_of_old_pushes(path, pushes, known.observed_at)
         origins = branch_origins(path, set(snapshot.branches) - known.branches)
         read = CloneActivity(head.activities, head.cursor, pushes, push_cursors, origins)
-    return CloneObservation(snapshot, listed, location.common_dir, read, unreadable)
+    problems = tuple(
+        f"pushes to {escaped(ref.removeprefix('refs/remotes/'))} in {short_path(path)} not read:"
+        " its name is not UTF-8"
+        for ref in left
+    )
+    return CloneObservation(snapshot, listed, location.common_dir, read, unreadable, problems)
 
 
 def clone_observation(known: Known) -> CloneObservation:
@@ -338,6 +370,7 @@ def _observed_worktree(
     if not linked.path.is_dir():
         return WorktreeObservation(Missing())
     status = git.status(linked.path)
+    git.check_names(status.branch, status.upstream)
     if linked.head is None:
         return WorktreeObservation(status, CheckoutActivity((), cursor or BEGINNING))
     if removed is not None:
@@ -418,10 +451,10 @@ def observe(
                 updated += 1
             listed = observed.worktrees
             problems += [
-                f"worktree {short_path(linked.path)} skipped: its path is not UTF-8;"
-                " rename its directory"
+                f"worktree {short_path(linked.path)} skipped: {_unsupported(linked)}"
                 for linked in observed.unreadable
             ]
+            problems += observed.problems
             if listed is not None and new is not None and new.present and new.error is None:
                 worktrees = by_clone[index]
                 before = worktree_state.of_clones(session, [clone_id])

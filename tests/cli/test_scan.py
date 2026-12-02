@@ -120,3 +120,13 @@ def test_import_history_counts_only_what_the_reflogs_held(tmp_path: Path) -> Non
     assert lines[-1].endswith("; imported 4 events of their history")
     committed = runner.invoke(app, ["event", "list", "--kind", "clone.committed"]).output
     assert len(committed.splitlines()) == 1 + 4  # with the header
+
+
+def test_a_clone_on_a_branch_not_utf8_is_skipped(root: Path, raw: str) -> None:
+    odd = clone(root / "proj", root / "odd")
+    git(odd, "switch", "--quiet", "--create", raw)
+    result = runner.invoke(app, ["scan", str(root), "-v", "--yes"])
+    assert result.exit_code == 0, result.output
+    [row] = [line for line in result.output.splitlines() if "odd" in line]
+    assert row.split()[:2] == [f"{root}/odd", "skip"]
+    assert "branch raw-\\xff is not UTF-8; rename it with `git branch -m`" in row

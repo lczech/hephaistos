@@ -4,7 +4,17 @@ from pathlib import Path
 import pytest
 
 from hephaistos.core.utils.paths import short_path
-from hephaistos.core.utils.text import escaped, number_text, program_text, size_text
+from hephaistos.core.utils.text import (
+    NotUTF8Error,
+    check_utf8,
+    escaped,
+    is_utf8,
+    number_text,
+    program_text,
+    size_text,
+    utf8,
+)
+from support import RAW
 
 
 def test_counts_with_their_nouns() -> None:
@@ -53,3 +63,16 @@ def test_short_paths_are_escaped(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     monkeypatch.setenv("HOME", str(tmp_path))
     assert short_path(tmp_path / "new\nline") == "~/new\\nline"
     assert short_path(Path("/tab\there")) == "/tab\\there"
+
+
+def test_takes_only_utf8_names() -> None:
+    assert is_utf8("ünï 😀")
+    assert not is_utf8(RAW)
+    assert not is_utf8("a\ud800")  # a lone surrogate as JSON escapes it, not a byte
+    check_utf8("ünï", "branch", "rename it")
+    with pytest.raises(NotUTF8Error, match=r"^branch raw-\\xff is not UTF-8; rename it$"):
+        check_utf8(RAW, "branch", "rename it")
+
+
+def test_replaces_bytes_not_utf8_in_text_to_show() -> None:
+    assert (utf8(RAW), utf8("ünï")) == ("raw-\ufffd", "ünï")

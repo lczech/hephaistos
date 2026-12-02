@@ -166,7 +166,7 @@ def candidate(typed: Path, location: git.Location) -> Candidate:
     return Candidate(
         resolved_path=location.top,
         display_path=display_path,
-        snapshot=git.snapshot(location),
+        snapshot=state.checked(git.snapshot(location)),
     )
 
 
