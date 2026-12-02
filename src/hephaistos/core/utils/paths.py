@@ -90,11 +90,22 @@ def os_machine_id() -> str | None:
     return None
 
 
+def paths_text(path: Path) -> str:
+    """The text of a file that holds paths, e.g. /proc/self/mountinfo, as file names decode.
+
+    A path that is not UTF-8 keeps its bytes, as `surrogateescape` keeps them (`os.fsdecode`).
+    """
+    return os.fsdecode(path.read_bytes())
+
+
 def read_stripped(path: Path) -> str:
-    """The text of a small file, e.g. of /proc, without whitespace around; empty if unreadable."""
+    """The text of a small file, e.g. of /proc, without whitespace around; empty if unreadable.
+
+    Also if it is not UTF-8, as these hold IDs and numbers: not one to use with bytes replaced.
+    """
     try:
         return path.read_text(encoding="utf-8").strip()
-    except OSError:  # e.g. not there, or gone meanwhile
+    except (OSError, UnicodeDecodeError):  # e.g. not there, or gone meanwhile
         return ""
 
 
@@ -315,7 +326,7 @@ def parse_mountinfo(text: str) -> list[MountInfo]:
 def mount_of(path: Path, mounts: list[MountInfo] | None = None) -> MountInfo:
     """The mount that `path` (resolved, existing or not) lies on."""
     if mounts is None:
-        mounts = parse_mountinfo(Path("/proc/self/mountinfo").read_text(encoding="utf-8"))
+        mounts = parse_mountinfo(paths_text(Path("/proc/self/mountinfo")))
     resolved = Path(os.path.realpath(path))
     candidates = [mount for mount in mounts if resolved.is_relative_to(mount.mount_point)]
     if not candidates:

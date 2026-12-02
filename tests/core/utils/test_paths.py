@@ -19,7 +19,9 @@ from hephaistos.core.utils.paths import (
     make_private,
     mount_of,
     parse_mountinfo,
+    paths_text,
     private_directory,
+    read_stripped,
     shell_path,
     stat_or_none,
     tree_size,
@@ -97,6 +99,20 @@ def test_mount_of_takes_deepest_mount() -> None:
 
 def test_mount_of_takes_later_mount_on_same_point() -> None:
     assert mount_of(Path("/mnt/x"), parse_mountinfo(MOUNTINFO)).fstype == "tmpfs"
+
+
+def test_paths_text_keeps_paths_not_utf8(tmp_path: Path, raw: str) -> None:
+    """One mount so named, anywhere, is no reason to fail finding another."""
+    info = tmp_path / "mountinfo"
+    info.write_bytes(MOUNTINFO.encode() + b"50 33 0:61 / /mnt/raw-\xff rw - tmpfs tmpfs rw\n")
+    mounts = parse_mountinfo(paths_text(info))
+    assert mount_of(Path("/mnt/x"), mounts).fstype == "tmpfs"
+    assert mount_of(Path(f"/mnt/{raw}/y"), mounts).mount_point == Path(f"/mnt/{raw}")
+
+
+def test_small_files_not_utf8_read_as_unreadable(tmp_path: Path) -> None:
+    (tmp_path / "machine-id").write_bytes(b"\xff\n")
+    assert read_stripped(tmp_path / "machine-id") == ""
 
 
 def test_mount_of_this_machine() -> None:

@@ -40,12 +40,13 @@ def _warn_once(ps: str, how: str, message: str, *args: object) -> None:
 
 
 class CommandError(Exception):
-    """A command that did not start, or did not end within its timeout; says why, as Python does.
+    """A command that did not start, did not end within its timeout, or printed what is not UTF-8.
 
+    Says why, as Python does.
     `missing` where its program is not there, `timed_out` where it did not end in time.
     """
 
-    def __init__(self, error: OSError | subprocess.SubprocessError | str) -> None:
+    def __init__(self, error: OSError | subprocess.SubprocessError | ValueError | str) -> None:
         """From what `subprocess` raised, or why we did not start the command."""
         super().__init__(str(error))
         self.missing = isinstance(error, FileNotFoundError)
@@ -340,6 +341,8 @@ def run(
             out, err = process.communicate(timeout=timeout)
         except subprocess.TimeoutExpired as error:
             raise CommandError(error) from None  # stopped by `started`
+        except UnicodeDecodeError as error:  # strict, unless `errors` says otherwise
+            raise CommandError(f"{command[0]} printed what is not UTF-8: {error}") from None
     return subprocess.CompletedProcess(process.args, process.returncode, out, err)
 
 

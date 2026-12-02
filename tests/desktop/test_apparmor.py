@@ -25,6 +25,14 @@ def test_the_profile_lets_this_electron_create_user_namespaces() -> None:
     assert not apparmor.is_installed(ELECTRON.with_name("moved"))
 
 
+def test_a_profile_not_utf8_is_not_ours() -> None:
+    apparmor.INSTALLED.parent.mkdir()
+    apparmor.INSTALLED.write_bytes(apparmor.profile_text(ELECTRON).encode() + b"# raw-\xff\n")
+    assert apparmor.is_installed(ELECTRON)  # comments are ignored, also those not UTF-8
+    apparmor.INSTALLED.write_bytes(b"raw-\xff\n")
+    assert not apparmor.is_installed(ELECTRON)
+
+
 def test_an_electron_reached_through_a_link_counts_as_the_linked_one(tmp_path: Path) -> None:
     electron = tmp_path / "main" / "dist" / "electron"
     electron.parent.mkdir(parents=True)

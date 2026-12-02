@@ -63,7 +63,7 @@ Each run of other characters becomes a `-`, as on GitHub (`My Thesis` → `My-Th
 `display_path` is the absolute path as typed, with symlinks kept.
 Display shortens the home directory to `~`.
 Worktrees under their Clone show relative to it.
-A path's Filesystem is found through its mount, in `/proc/self/mountinfo`.
+A path's Filesystem is found through its mount, in `/proc/self/mountinfo`, read as paths are, so that a mount point that is not UTF-8 keeps its bytes.
 
 ## Remotes and root commits
 

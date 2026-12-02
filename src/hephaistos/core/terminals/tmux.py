@@ -46,7 +46,13 @@ from hephaistos.core.terminals.tmux_stream import (
 from hephaistos.core.utils import logs, processes
 from hephaistos.core.utils import scopes as scopes_module
 from hephaistos.core.utils.errors import HephaistosError
-from hephaistos.core.utils.paths import HOME_VARIABLE, Paths, stat_or_none, write_atomically
+from hephaistos.core.utils.paths import (
+    HOME_VARIABLE,
+    Paths,
+    paths_text,
+    stat_or_none,
+    write_atomically,
+)
 from hephaistos.core.utils.scopes import UserManager
 from hephaistos.core.utils.text import escaped, is_utf8
 
@@ -286,7 +292,7 @@ def scope_of(pid: int | None) -> str | None:
     if pid is None:
         return None
     try:
-        text = Path(f"/proc/{pid}/cgroup").read_text(encoding="utf-8")
+        text = paths_text(Path(f"/proc/{pid}/cgroup"))
     except OSError:
         return None
     for line in text.splitlines():

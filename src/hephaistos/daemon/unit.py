@@ -110,6 +110,10 @@ def installed_text() -> str | None:
         text = unit_file().read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
+    except UnicodeDecodeError:  # ours is UTF-8
+        raise ForeignUnitError(
+            f"{unit_file()} is not UTF-8, so not written by hephaistos; leaving it alone"
+        ) from None
     if not text.startswith(MARKER):
         raise ForeignUnitError(f"{unit_file()} was not written by hephaistos; leaving it alone")
     return text

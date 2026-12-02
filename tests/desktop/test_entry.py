@@ -64,3 +64,13 @@ def test_an_entry_quoted_without_the_string_escapes_is_the_same_installation(
     files.entry.write_text(mine.replace("\\\\", "\\"), encoding="utf-8")
     assert files.entry.read_text(encoding="utf-8") != mine
     assert entry.installation_differences(files, mine) == []
+
+
+def test_an_entry_not_utf8_is_another_installation(tmp_path: Path) -> None:
+    files = entry.Files.from_environment({"XDG_DATA_HOME": str(tmp_path)})
+    files.entry.parent.mkdir(parents=True)
+    files.entry.write_bytes(b"[Desktop Entry]\nExec=/bin/raw-\xff desktop open\n")
+    mine = entry.entry_text(Path("/bin/hephaistos"), {})
+    assert entry.installation_differences(files, mine) == [
+        Difference("command", "/bin/raw-\ufffd desktop open", "/bin/hephaistos desktop open")
+    ]

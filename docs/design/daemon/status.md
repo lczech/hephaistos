@@ -16,7 +16,7 @@ The checks, in `daemon/checks.py`, each part adding its own:
   A version tmux does not name, e.g. `master`, counts as new enough.
 - SQLite: that of Python, at least 3.37.
 - systemd: its version; a note without user services.
-- The unit, with systemd: a note if not installed or disabled; a problem if a unit not written by hephaistos is in the way, its program is gone, or, asked from a shell, its environment differs from that of this shell.
+- The unit, with systemd: a note if not installed or disabled; a problem if a unit not written by hephaistos is in the way, as one that is not UTF-8 is not, its program is gone, or, asked from a shell, its environment differs from that of this shell.
   So is systemd failing to say how the unit is, after it answered, e.g. stuck under load: the Daemon still starts, and `daemon status` shows its unit as unknown.
   A Daemon does not compare its own: it is the one the unit runs, or another on purpose, e.g. a scratch one.
 - Linger, with the unit enabled: a note if off, as the Daemon then stops at logout; fine where someone is logged in while it should run, as on a laptop, not on an always-on Machine.

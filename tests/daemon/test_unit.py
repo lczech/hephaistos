@@ -30,6 +30,13 @@ def _pid(paths: Paths) -> int:
     return found.pid
 
 
+def test_a_unit_not_utf8_is_not_ours() -> None:
+    unit.unit_file().parent.mkdir(parents=True)
+    unit.unit_file().write_bytes(b"[Unit]\nDescription=raw-\xff\n")
+    with pytest.raises(unit.ForeignUnitError, match="is not UTF-8, so not written by hephaistos"):
+        unit.installed_text()
+
+
 def test_unit_text_round_trip() -> None:
     env = {"HEPHAISTOS_HOME": "/data/100% mine", "XDG_DATA_HOME": "", "OTHER": "x"}
     text = unit.unit_text(Path('/opt/my "tools"/hephaistos'), env)

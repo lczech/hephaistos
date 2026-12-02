@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from hephaistos.core.utils import processes
-from support import Reaped, Spawn, eventually, process_state, shell_script
+from support import RAW, Reaped, Spawn, eventually, process_state, shell_script
 
 
 @pytest.fixture
@@ -35,6 +35,14 @@ def test_run_says_why_a_command_did_not_run_or_failed(tmp_path: Path) -> None:
     assert processes.failure_text(said) == "nope"
     silent = processes.run(["sh", "-c", "exit 3"], timeout=5)
     assert processes.failure_text(silent) == "exit code 3"
+
+
+def test_run_refuses_output_not_utf8() -> None:
+    """Text it prints is read strictly: such bytes in it are not taken as other text."""
+    with pytest.raises(processes.CommandError, match="printf printed what is not UTF-8"):
+        processes.run(["printf", "raw-\\377"], timeout=5)
+    lenient = processes.run(["printf", "raw-\\377"], timeout=5, errors="surrogateescape")
+    assert lenient.stdout == RAW
 
 
 def test_without_a_terminal_or_gone(detached: int) -> None:
