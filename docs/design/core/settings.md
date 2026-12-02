@@ -27,7 +27,7 @@ A missing key leaves the setting to the layer below.
 
 ## Checking
 
-Settings are checked against typed sections (`Settings` in `config.py`), with limits: ranges for numbers, patterns for text, e.g. a colour `#rrggbb` (`Matches`).
+Settings are checked against typed sections (`Settings` in `config.py`), with limits: ranges for numbers, which are finite (not `inf` or `nan`, which TOML allows), patterns for text, e.g. a colour `#rrggbb` (`Matches`).
 Unknown keys, wrong types and wrong values fail, naming the file or variable and the key.
 A broken config stops every command except `--help`, `--version`, `log`, `config` and `daemon`.
 Those run on the defaults, with a warning; `daemon run` does not start.

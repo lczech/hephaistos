@@ -137,6 +137,9 @@ def test_files_for() -> None:
         ("[machine]\nchassis = {a = 1}\n", r'machine.chassis must be one of .*, not \{"a": 1\}'),
         ('[git]\ntimeout = "1m"\n', 'git.timeout must be a number, not "1m"'),
         ("[git]\ntimeout = 0\n", "git.timeout must be more than 0, not 0.0"),
+        ("[git]\ntimeout = inf\n", "git.timeout must be a finite number, not inf"),
+        ("[git]\ntimeout = 1e1000\n", "git.timeout must be a finite number, not inf"),
+        ("[terminals]\nkill_after_seconds = nan\n", "must be a finite number, not nan"),
         ("[observe]\nworkers = 0\n", "observe.workers must be at least 1, not 0"),
         ("[observe]\nworkers = 2.5\n", "observe.workers must be an integer, not 2.5"),
         ("[scan]\ndepth = true\n", "scan.depth must be an integer, not true"),
@@ -193,6 +196,11 @@ def test_invalid_files(tmp_path: Path, text: str, message: str) -> None:
     ("variable", "value", "message"),
     [
         ("HEPHAISTOS_GIT_TIMEOUT", "1m", 'HEPHAISTOS_GIT_TIMEOUT: must be a number, not "1m"'),
+        (
+            "HEPHAISTOS_GIT_TIMEOUT",
+            "inf",
+            "HEPHAISTOS_GIT_TIMEOUT: must be a finite number, not inf",
+        ),
         ("HEPHAISTOS_SCAN_DEPTH", "-1", "HEPHAISTOS_SCAN_DEPTH: must be at least 0, not -1"),
         ("HEPHAISTOS_LOG_LEVEL", "loud", "HEPHAISTOS_LOG_LEVEL: must be one of debug, info"),
         (

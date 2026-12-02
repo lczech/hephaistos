@@ -11,6 +11,7 @@ Each process loads its settings once and activates them; the Core reads them whe
 import difflib
 import json
 import logging
+import math
 import os
 import re
 import socket
@@ -394,6 +395,8 @@ def _checked(leaf: _Leaf, value: object, where: str) -> object:
     number = isinstance(value, int | float) and not isinstance(value, bool)
     if kind is float and number:
         value = float(cast("float", value))
+        if not math.isfinite(value):  # TOML has inf and nan, and 1e1000 is inf
+            raise ConfigError(f"{where} must be a finite number, not {value}")
     elif kind is not int or not isinstance(value, int) or isinstance(value, bool):
         expected = "a number" if kind is float else "an integer"
         raise ConfigError(f"{where} must be {expected}, not {_value_text(value)}")
