@@ -62,7 +62,7 @@ def test_a_failure_is_logged_once_in_a_row(
     def answering(body: str) -> None:
         shell_script(systemctl, body)
 
-    with caplog.at_level(logging.INFO, logger="hephaistos.core.utils.scopes"):
+    with caplog.at_level(logging.INFO, logger=scopes.log.name):
         for body, timeout in (
             ("echo 'No medium found' >&2; exit 1", scopes.TIMEOUT),
             ("exec sleep 10", unanswered),
@@ -75,7 +75,8 @@ def test_a_failure_is_logged_once_in_a_row(
                     scopes.detect()
         answering("exit 1")
         scopes.detect()
-    assert [(record.levelno, record.getMessage()) for record in caplog.records] == [
+    logged = [(r.levelno, r.getMessage()) for r in caplog.records if r.name == scopes.log.name]
+    assert logged == [
         (logging.INFO, "not using systemd scopes: No medium found"),
         (
             logging.WARNING,

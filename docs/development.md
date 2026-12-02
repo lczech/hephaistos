@@ -168,7 +168,9 @@ A fixture that reaches more on purpose, as `systemd_keeper` reaches the real sys
 The guards (`tests/conftest.py`, `tests/guards.py`) catch accidents, failing the test or the run; they are no sandbox, as an audit hook of Python can be bypassed, and are never loosened to let a test pass.
 They miss what a subprocess does but by its environment, writes through a file descriptor or `os.open` with `dir_fd`, a database attached in SQLite, tmux servers of the user under other names, and the Server of the real Daemon where its config sets `server.port = 0`, as its port is not known when the tests start.
 A process started with an environment of its own escapes them: build that environment on `os.environ`.
-The report of a failed test lists each process of the run still running, with the state of each of its threads and the kernel function it waits in, and the stacks of each Python one; and the stacks of the threads of pytest where it runs more than one (`tests/failures.py`).
+Our loggers log at DEBUG in the tests (`tests/conftest.py`), so that the report of a failed test shows their records at every level, as pytest captures them, locally as in CI; those of other libraries stay at WARNING.
+A test that checks the records of `caplog` takes those of the logger it checks, by `record.name`, as others log too.
+The report of a failed test also lists each process of the run still running, with the state of each of its threads and the kernel function it waits in, and the stacks of each Python one; and the stacks of the threads of pytest where it runs more than one (`tests/failures.py`).
 Each Python process of the run dumps its stacks at SIGURG, as `tests/startup/sitecustomize.py` has it, which `site` imports from `PYTHONPATH`; one started with an environment of its own does not, and one that executes another program no longer does, and ignores SIGURG, as by default.
 So a failure seen once, in CI, says where things stood.
 pytest keeps the temporary directories of failed tests only (`tmp_path_retention_policy`), e.g. their database and logs, beside the homes that `guarded` makes for each test.

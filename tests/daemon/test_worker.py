@@ -436,9 +436,9 @@ def test_clones_failing_leave_the_terminals_observed(
 
     monkeypatch.setattr(terminals, "observe", failing)
     caplog.clear()
-    with caplog.at_level(logging.WARNING, logger=worker.__name__):
+    with caplog.at_level(logging.WARNING, logger=worker.log.name):
         assert worker.observed(paths) == PassFailed("unexpected KeyError: 'x'", ANY)  # both failed
-    assert [record.getMessage() for record in caplog.records] == [
+    assert [r.getMessage() for r in caplog.records if r.name == worker.log.name] == [
         "terminals not observed: tmux is gone"  # the pass says the failure of the Clones
     ]
 
@@ -454,9 +454,9 @@ def test_both_failing_log_that_of_the_terminals_with_its_traceback(
 
     monkeypatch.setattr(observer, "observe", broken)
     monkeypatch.setattr(terminals, "observe", unexpected)
-    with caplog.at_level(logging.WARNING, logger=worker.__name__):
+    with caplog.at_level(logging.WARNING, logger=worker.log.name):
         assert worker.observed(paths) == PassFailed("unexpected KeyError: 'x'", ANY)
-    [record] = caplog.records
+    [record] = [r for r in caplog.records if r.name == worker.log.name]
     assert record.levelno == logging.ERROR
     said, traceback = record.getMessage().split("\n", 1)
     assert said == "terminals not observed: unexpected ValueError: bad"

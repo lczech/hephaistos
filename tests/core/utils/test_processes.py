@@ -50,7 +50,7 @@ def test_ps_missing_is_warned_of_once(caplog: pytest.LogCaptureFixture) -> None:
         assert processes.foreground_groups([1], ps="/nonexistent/hephaistos-test/ps") == {}
     missing = "/nonexistent/hephaistos-test/ps not found:"
     said = f"{missing} cannot determine which program runs in each terminal"
-    assert [record.getMessage() for record in caplog.records] == [said]
+    assert [r.getMessage() for r in caplog.records if r.name == processes.log.name] == [said]
 
 
 def fake_ps(tmp_path: Path, script: str) -> str:
@@ -69,7 +69,7 @@ def test_reads_what_ps_lists_even_where_it_fails(
         tmp_path, r"""printf '  101   101\n  102    -1\nps: junk\n 103 104 105\n'; exit 1"""
     )
     assert processes.foreground_groups([101, 102, 103], ps=ps) == {101: 101}
-    assert caplog.records == []
+    assert [r for r in caplog.records if r.name == processes.log.name] == []
 
 
 def test_ps_failing_is_warned_of_once(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -77,7 +77,7 @@ def test_ps_failing_is_warned_of_once(tmp_path: Path, caplog: pytest.LogCaptureF
     ps = fake_ps(tmp_path, "echo 'ps: cannot read /proc' >&2; exit 1")
     for _ in range(2):
         assert processes.foreground_groups([101], ps=ps) == {}
-    assert [record.getMessage() for record in caplog.records] == [
+    assert [r.getMessage() for r in caplog.records if r.name == processes.log.name] == [
         f"{ps} failed with status 1: 'ps: cannot read /proc'"
     ]
 

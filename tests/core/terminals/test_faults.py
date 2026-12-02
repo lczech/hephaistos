@@ -120,11 +120,11 @@ def test_systemd_stuck_when_creating(
     script(tmp_path, "systemd-run", 'shift 5; exec "$@"')
     monkeypatch.setenv("PATH", f"{stuck.parent}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setattr(scopes, "TIMEOUT", 0.3)
-    with caplog.at_level(logging.WARNING, logger="hephaistos.core.utils.scopes"):
+    with caplog.at_level(logging.WARNING, logger=scopes.log.name):
         created = actions.create(set_up, tmp_path, name="api", keeper=keeper)
     assert created.status is TerminalStatus.OPEN  # without a scope of its own
     assert keeper.user_manager is None
-    assert [record.getMessage() for record in caplog.records] == [
+    assert [r.getMessage() for r in caplog.records if r.name == scopes.log.name] == [
         "systemctl --user timed out after 0.3 s; not using systemd scopes"
     ]
 

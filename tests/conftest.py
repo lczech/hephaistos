@@ -2,6 +2,7 @@ import contextlib
 import dataclasses
 import fnmatch
 import functools
+import logging
 import os
 import subprocess
 import sys
@@ -64,7 +65,11 @@ def pytest_configure(config: pytest.Config) -> None:
     another (EncodingWarning), where the run has PYTHONWARNDEFAULTENCODING=1, as CI sets it;
     `filterwarnings` makes that an error. Each Python process the run starts warns so whatever
     the run has, and fails on it.
+
+    Our loggers log at DEBUG, so that the report of a failed test shows their records at every
+    level, as pytest captures them; a test that checks records takes those of its logger only.
     """
+    logging.getLogger("hephaistos").setLevel(logging.DEBUG)
     os.environ["PYTHONWARNDEFAULTENCODING"] = "1"
     # After any filters given, as the last that matches a warning decides.
     given = os.environ.get("PYTHONWARNINGS")

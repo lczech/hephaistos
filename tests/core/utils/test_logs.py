@@ -205,6 +205,13 @@ def test_start_logs_at_its_level_also_from_loggers_set_lower(tmp_path: Path) -> 
     assert [line["message"] for line in _lines(path)] == ["kept"]
 
 
+def test_debug_records_of_ours_are_captured(caplog: pytest.LogCaptureFixture) -> None:
+    """For the report of a failed test, as tests/conftest.py sets our loggers; others not."""
+    logging.getLogger("hephaistos.test").debug("ours")
+    logging.getLogger("elsewhere").debug("theirs")
+    assert caplog.record_tuples == [("hephaistos.test", logging.DEBUG, "ours")]
+
+
 WRITER = """
 import logging, sys
 from pathlib import Path

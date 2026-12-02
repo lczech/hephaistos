@@ -330,11 +330,11 @@ def test_the_end_of_the_pane_once() -> None:
 
 def test_unknown_notifications_are_logged_once(caplog: pytest.LogCaptureFixture) -> None:
     state = known(b"%0")
-    with caplog.at_level(logging.INFO, logger=tmux_stream.__name__):
+    with caplog.at_level(logging.INFO, logger=tmux_stream.log.name):
         state.notification(b"%brand-new-for-this-test 1")
         state.notification(b"%brand-new-for-this-test 2")
         state.notification(b"%session-changed $1 t")
-    assert [r.getMessage() for r in caplog.records] == [
+    assert [r.getMessage() for r in caplog.records if r.name == tmux_stream.log.name] == [
         "ignored a notification of tmux: b'%brand-new-for-this-test 1'"
     ]
 

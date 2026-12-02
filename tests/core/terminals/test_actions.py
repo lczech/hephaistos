@@ -724,9 +724,10 @@ def test_lost_ones_are_logged(
 ) -> None:
     actions.create(set_up, proj, name="api")
     actions.create(set_up, proj, name="web")
-    with caplog.at_level(logging.INFO, logger="hephaistos.core.state.terminals"):
+    logger = terminals.log.name
+    with caplog.at_level(logging.INFO, logger=logger):
         lose_all(keeper, set_up)
-    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
+    assert [(r.levelname, r.getMessage()) for r in caplog.records if r.name == logger] == [
         ("WARNING", "the tmux server exited: 2 terminals lost"),
     ]
 
