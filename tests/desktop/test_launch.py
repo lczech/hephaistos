@@ -90,3 +90,18 @@ def test_a_long_log_starts_anew(paths: Paths, tmp_path: Path, size: int, *, kept
         launch.open_desktop(desktop, paths, Path("/bin/hephaistos"), os.environ)
     assert log.read_text().endswith("old\nnew\n" if kept else "new\n")
     assert (log.stat().st_size > size) is kept
+
+
+@pytest.mark.usefixtures("quick")
+def test_a_log_removed_as_it_is_looked_at_starts_anew(
+    paths: Paths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desktop = launch.find(desktop_checkout(tmp_path, "echo new; exit 1"))
+
+    def found(_: Path) -> bool:  # then removed before its size is read, e.g. by the user
+        return True
+
+    monkeypatch.setattr(Path, "is_file", found)
+    with pytest.raises(launch.DesktopError):
+        launch.open_desktop(desktop, paths, Path("/bin/hephaistos"), os.environ)
+    assert paths.desktop_log.read_text() == "new\n"

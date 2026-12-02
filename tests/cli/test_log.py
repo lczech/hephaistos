@@ -2,7 +2,7 @@ import dataclasses
 import json
 import os
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -123,6 +123,26 @@ def test_prune(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
     everything = runner.invoke(app, ["log", "prune", "--yes"])
     assert everything.output.startswith("Deleted 1 log file (")
     assert [day for day, _ in logs.day_files(paths.state_dir)] == [today]
+
+
+def test_prune_leaves_out_a_file_deleted_meanwhile(
+    paths: Paths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime.now(UTC)
+    for days in (40, 8):
+        _write(paths, now - timedelta(days=days), f"{days} days ago")
+    listed = logs.day_files
+
+    def deleted_once_listed(directory: Path) -> list[tuple[date, Path]]:
+        found = listed(directory)
+        found[0][1].unlink()  # as a `log prune` beside this one would
+        monkeypatch.setattr(logs, "day_files", listed)
+        return found
+
+    monkeypatch.setattr(logs, "day_files", deleted_once_listed)
+    result = runner.invoke(app, ["log", "prune", "--keep", "7d", "--yes"])
+    assert result.exit_code == 0, result.output
+    assert result.output.startswith("Deleted 1 log file (")
 
 
 @pytest.mark.usefixtures("paths")

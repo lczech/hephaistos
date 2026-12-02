@@ -42,6 +42,16 @@ def test_written_where_missing_then_not_again_for_a_day(repo: Path) -> None:
     assert commit_graph.refresh_soon(repo) is None
 
 
+def test_a_file_removed_as_it_is_looked_at_is_missing(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def found(_: Path) -> bool:  # then removed before its age is read, e.g. by `git gc`
+        return True
+
+    monkeypatch.setattr(Path, "is_file", found)
+    assert commit_graph.age(repo) is None
+
+
 def test_written_again_once_a_day_old_with_the_new_commits(repo: Path) -> None:
     assert commit_graph.write(repo)
     git(repo, "commit", "--quiet", "--allow-empty", "--message", "newer")

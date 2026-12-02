@@ -131,7 +131,12 @@ def prune(
     if not old:
         typer.echo("Nothing to prune")
         return
-    size = sum(path.stat().st_size for _, path in old)
+    size = 0
+    for _, path in old:
+        try:
+            size += path.stat().st_size
+        except FileNotFoundError:  # deleted meanwhile, e.g. by the daily deletion
+            continue
     if not yes:
         typer.echo(f"Log files in {short_path(directory)} to delete:")
         typer.echo(f"  {_days_text(old[0][0], old[-1][0])}: {number_text(len(old), 'file')}")

@@ -40,9 +40,12 @@ def age(top: Path) -> float | None:
     info = _objects(top)
     if info is None:
         return None
-    ages = [
-        time.time() - (info / name).stat().st_mtime for name in _FILES if (info / name).is_file()
-    ]
+    ages: list[float] = []
+    for name in _FILES:
+        try:
+            ages.append(time.time() - (info / name).stat().st_mtime)
+        except FileNotFoundError:  # none, or removed meanwhile, e.g. by `git gc`
+            continue
     return min(ages) if ages else None
 
 

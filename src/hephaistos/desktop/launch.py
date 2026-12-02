@@ -81,8 +81,12 @@ def _log(paths: Paths) -> Path:
     """Where Electron's output goes; a long one starts anew, the running Desktop keeps its own."""
     private_directory(paths.state_dir)
     log = paths.desktop_log
-    if log.is_file() and log.stat().st_size > LOG_LIMIT:
-        log.unlink()
+    try:
+        long = log.stat().st_size > LOG_LIMIT
+    except FileNotFoundError:  # none yet, or removed meanwhile
+        long = False
+    if long:
+        log.unlink(missing_ok=True)
     return log
 
 
