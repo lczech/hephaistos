@@ -109,6 +109,23 @@ def test_a_token_renewed_while_read_is_seen(paths: Paths, monkeypatch: pytest.Mo
     assert known.current() == token.token(paths)
 
 
+def test_a_token_renewed_while_created_is_seen(
+    paths: Paths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    known = TokenFile(paths)
+    read = token.token
+
+    def renewed_right_after(paths: Paths) -> str:
+        value = read(paths)  # creates it: there was none
+        token.renew(paths)  # as a concurrent `daemon token --renew` would
+        return value
+
+    monkeypatch.setattr(token, "token", renewed_right_after)
+    known.current()
+    monkeypatch.setattr(token, "token", read)
+    assert known.current() == token.token(paths)
+
+
 def test_matches() -> None:
     assert token.matches("abc", "abc")
     assert not token.matches("abd", "abc")
