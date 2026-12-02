@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hephaistos.core import config
-from hephaistos.core.utils import processes
+from hephaistos.core.utils import processes, scopes
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.installation import Difference, inline_text
 from hephaistos.core.utils.paths import PATH_VARIABLES, Paths
@@ -223,8 +223,7 @@ def user_environment() -> dict[str, str]:
         return {}
     if result.returncode != 0:
         return {}
-    pairs = (line.partition("=") for line in result.stdout.splitlines())
-    return {name: value for name, _, value in pairs if name}
+    return scopes.parse_environment(result.stdout)
 
 
 def _require_systemd() -> None:

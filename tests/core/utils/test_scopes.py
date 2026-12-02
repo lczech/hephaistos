@@ -22,13 +22,36 @@ UNICODE=$'café'
 no equals sign
 =no name
 """
-    assert scopes.parse_environment(text) == {
+    separated = "SEPARATED=a\u2028b\n"  # a line end to `splitlines`, not to systemctl
+    assert scopes.parse_environment(text + separated) == {
         "HOME": "/home/u",
         "EMPTY": "",
         "URLS": "https://a.example https://b.example ",
         "QUOTED": "a 'quote'\tone\nline",
         "UNICODE": "café",
+        "SEPARATED": "a\u2028b",
     }
+
+
+@pytest.mark.parametrize(
+    ("line", "value"),
+    [
+        ("V=/home/u", "/home/u"),  # nothing special: as it is
+        ("V=café", "café"),  # 255: UTF-8 left plain
+        ("V=$'café'", "café"),  # 239: quoted for its bytes past ASCII, which it leaves
+        ("V=$'a b'", "a b"),  # whitespace
+        ("V=$'*.txt;x'", "*.txt;x"),  # characters special to the shell
+        ("V=$'it\\'s \"quoted\"'", 'it\'s "quoted"'),  # `'` escaped, `"` not
+        ("V=$'a\\\\b'", "a\\b"),  # a backslash
+        ("V=$'a\\tb\\nc'", "a\tb\nc"),  # tab and newline
+        ("V=$'a\\rb'", "a\rb"),  # 255: another control character, escaped
+        ("V=$'a\rb'", "a\rb"),  # 239: as it is
+        ("V=$'raw-\\377'", "raw-\udcff"),  # 255: a byte that is not UTF-8, in octal
+    ],
+)
+def test_environment_as_systemd_writes_it(line: str, value: str) -> None:
+    """Lines as `shell_maybe_quote(…, ESCAPE_POSIX)` of systemd 239 and 255 writes them."""
+    assert scopes.parse_environment(f"{line}\n") == {"V": value}
 
 
 def test_command_runs_in_a_scope() -> None:

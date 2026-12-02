@@ -380,7 +380,7 @@ def test_output_of_systemctl_that_is_not_utf8_is_read(
         "#!/bin/sh\n"
         'case "$*" in\n'
         "  --version) printf 'systemd 255 (\\377)\\n' ;;\n"
-        "  '--user show-environment') printf 'LANG=C\\nNAME=\\377\\n' ;;\n"
+        "  '--user show-environment') printf 'LANG=C\\nNAME=\\377\\nTAB=$\\047a\\\\tb\\047\\n' ;;\n"
         "  *) printf 'Failed \\377\\n' >&2; exit 1 ;;\n"
         "esac\n",
         encoding="utf-8",
@@ -388,7 +388,8 @@ def test_output_of_systemctl_that_is_not_utf8_is_read(
     systemctl.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     assert unit.version() == "systemd 255 (\udcff)"
-    assert unit.user_environment() == {"LANG": "C", "NAME": "\udcff"}
+    # As systemctl writes a value with special characters: `TAB=$'a\tb'`
+    assert unit.user_environment() == {"LANG": "C", "NAME": "\udcff", "TAB": "a\tb"}
     with pytest.raises(unit.SystemdError) as failed:
         unit.unit_state()
     assert str(failed.value).endswith("failed: Failed \udcff")

@@ -169,12 +169,19 @@ def _empty(block: str) -> bool:
 
 
 def parse_environment(text: str) -> dict[str, str]:
-    """Variables from `systemctl show-environment`; lines it cannot read are skipped.
+    r"""Variables from `systemctl show-environment`; lines it cannot read are skipped.
 
-    It writes `NAME=value`, or `NAME=$'…'` with C escapes where a value has special characters.
+    It writes `NAME=value`, or `NAME=$'…'` where a value holds whitespace or a character special
+    to the shell: "dollar-single-quote escaping" (systemctl(1)), by `shell_maybe_quote(…,
+    ESCAPE_POSIX)` in src/basic/escape.c of systemd 239 and 255. Both escape `\` and `'` with a
+    backslash, and a newline and a tab as `\n` and `\t`; 255 writes other control characters and
+    bytes that are not UTF-8 as C escapes too (`cescape_char`: `\r`, octal `\377`), and leaves
+    UTF-8 unquoted, where 239 leaves them as they are, quoted. Each line ends at a LF; not at what
+    else `splitlines` takes for a line end, as U+2028. `--output=json`, from systemd 250, is the
+    format to read instead, once systemd 239 (RHEL 8) is no longer supported.
     """
     variables: dict[str, str] = {}
-    for line in text.splitlines():
+    for line in text.split("\n"):
         name, equals, value = line.partition("=")
         if not equals or not name:
             continue
