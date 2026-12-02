@@ -53,22 +53,15 @@ def heads(top: Path) -> Heads:
     Its main working tree, unless bare, then its Worktrees; not those whose directory is gone,
     which git calls prunable, nor, counted, those whose path or branch is not UTF-8.
     """
-    output = git.read(top, "worktree", "list", "--porcelain")
     found: list[Head] = []
     skipped = 0
-    for at, record in enumerate(output.split("\n\n")):
-        lines = record.splitlines()
-        if not lines or not lines[0].startswith("worktree "):
-            continue
-        fields: dict[str, str] = {}
-        for line in lines[1:]:
-            key, _, value = line.partition(" ")
-            fields[key] = value
+    for at, record in enumerate(git.worktree_list(top)):
+        fields = record.attributes
         if "bare" in fields or "prunable" in fields:
             continue
         commit = fields.get("HEAD")
         branch = fields.get("branch")
-        path = lines[0].removeprefix("worktree ")
+        path = record.path
         if not is_utf8(path) or (branch is not None and not is_utf8(branch)):
             skipped += 1  # named again as they are, never with their bytes replaced; left out
             continue

@@ -36,6 +36,13 @@ def test_heads_of_the_main_working_tree_and_its_worktrees(repo: Path, tmp_path: 
     assert graph.heads(tmp_path / "wt").found == found  # the same from any of them
 
 
+@pytest.mark.parametrize("end", ["\r", "\u2028"])  # line ends to `splitlines`, not to git
+def test_heads_whose_paths_hold_a_line_end_other_than_lf(tmp_path: Path, end: str) -> None:
+    repo = create(tmp_path / f"repo{end}main")
+    git(repo, "worktree", "add", "--quiet", "-b", "odd", str(tmp_path / f"a{end}b"))
+    assert [head.path for head in graph.heads(repo).found] == [repo, tmp_path / f"a{end}b"]
+
+
 def test_heads_not_utf8_are_left_out(repo: Path, tmp_path: Path, raw: str) -> None:
     git(repo, "worktree", "add", "--quiet", str(tmp_path / raw), "feature")
     git(repo, "worktree", "add", "--quiet", "-b", raw, str(tmp_path / "on-raw"), "old")

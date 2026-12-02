@@ -469,13 +469,16 @@ def test_a_worktree_on_an_unborn_branch_has_no_head(tmp_path: Path, object_forma
     assert (linked.head, linked.branch) == (None, "pages")
 
 
-def test_paths_with_a_carriage_return_come_back_as_they_are(tmp_path: Path) -> None:
-    repo = create(tmp_path / "repo")
-    odd = tmp_path / "a\rb"
+@pytest.mark.parametrize("end", ["\r", "\u2028"])  # line ends to `splitlines`, not to git
+def test_paths_with_a_line_end_other_than_lf_come_back_as_they_are(
+    tmp_path: Path, end: str
+) -> None:
+    repo = create(tmp_path / f"repo{end}main")
+    odd = tmp_path / f"a{end}b"
     git(repo, "worktree", "add", "--quiet", "-b", "odd", str(odd))
     [linked] = worktrees(repo, locate(repo).common_dir)
     assert linked.path == odd
-    assert locate(odd).top == odd
+    assert (locate(odd).top, locate(odd).main) == (odd, repo)
     assert git_facts.run(repo, "hash-object", "--stdin", stdin="x\r\n").returncode == 0
 
 

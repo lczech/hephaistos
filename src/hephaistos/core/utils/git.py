@@ -410,8 +410,7 @@ def locate(path: Path) -> Location:
     main = None
     if Path(git_dir).resolve() != common:
         # The first entry of `worktree list` is the main working tree, or the bare repository.
-        first = read(path, "worktree", "list", "--porcelain").split("\n", 1)[0]
-        main = Path(first.removeprefix("worktree ")).resolve()
+        main = Path(worktree_list(path)[0].path).resolve()
     return Location(top=top, main=main, common_dir=common, bare=bare == "true")
 
 
@@ -551,6 +550,38 @@ def is_null(object_id: str) -> bool:
 
 
 @dataclass(frozen=True)
+class WorktreeRecord:
+    """A working tree as `git worktree list --porcelain` lists it: its path and its attributes.
+
+    Attributes by name, e.g. `HEAD`, `branch`, `bare`, `locked`, `prunable`; a flag holds "".
+    """
+
+    path: str  # as git gives it, bytes that are not UTF-8 as surrogates
+    attributes: Mapping[str, str]
+
+
+def worktree_list(path: Path) -> list[WorktreeRecord]:
+    """The working trees of the repository at `path`: the main one, or the bare repository, first.
+
+    Records end at an empty line and fields at a LF, as git writes them; not at what else
+    `splitlines` takes for a line end, as CR or U+2028, which a path may hold. A path holding a LF
+    is not supported: `--porcelain -z` (git 2.36) is the native format for it, to switch to once
+    MIN_VERSION allows.
+    """
+    found: list[WorktreeRecord] = []
+    for record in read(path, "worktree", "list", "--porcelain").split("\n\n"):
+        first, *fields = record.split("\n")
+        if not first.startswith("worktree "):
+            continue  # after the last record
+        attributes: dict[str, str] = {}
+        for field in filter(None, fields):  # the output may end with a LF
+            key, _, value = field.partition(" ")
+            attributes[key] = value
+        found.append(WorktreeRecord(first.removeprefix("worktree "), attributes))
+    return found
+
+
+@dataclass(frozen=True)
 class LinkedWorktree:
     """A linked worktree as git lists it; the main working tree is not one."""
 
@@ -587,19 +618,12 @@ def _worktree_names(common_dir: Path) -> dict[Path, str]:
 
 def worktrees(top: Path, common_dir: Path) -> tuple[LinkedWorktree, ...]:
     """The linked worktrees of the repository at `top`, including those whose directory is gone."""
-    # Without -z, which needs git 2.36: paths with newlines are not supported.
-    output = read(top, "worktree", "list", "--porcelain")
+    listed = worktree_list(top)
     names = _worktree_names(common_dir)
     found: list[LinkedWorktree] = []
-    for record in output.split("\n\n")[1:]:  # the first is the main working tree
-        lines = record.split("\n")  # not splitlines(): a path may hold a `\r`
-        if not lines or not lines[0].startswith("worktree "):
-            continue
-        path = Path(lines[0].removeprefix("worktree "))
-        attributes: dict[str, str] = {}
-        for line in lines[1:]:
-            key, _, value = line.partition(" ")
-            attributes[key] = value
+    for record in listed[1:]:  # the first is the main working tree
+        path = Path(record.path)
+        attributes = record.attributes
         name = names.get(path.resolve())
         if name is None:
             continue  # being created or removed right now
