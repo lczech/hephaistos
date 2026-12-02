@@ -230,7 +230,7 @@ describe("the Status View", () => {
     serve({ ...routes(), "GET /api/status": gone.route, "GET /api/daemon": gone.route });
     const { client } = renderWithQueries(<App />);
     await waitFor(() => expect(screen.getAllByText("Could not load: gone")).toHaveLength(2));
-    await gone.askAgain(client);
+    gone.askAgain(client);
     expect(screen.getAllByText("Could not load: gone")).toHaveLength(2);
     expect(screen.queryByText("Checking…")).toBeNull();
     await gone.answer();

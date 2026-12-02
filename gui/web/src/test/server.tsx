@@ -1,6 +1,11 @@
 // A stand-in for the Server, and the answers it gives.
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  defaultScheduler,
+  notifyManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { vi } from "vitest";
@@ -8,7 +13,6 @@ import type { Schemas } from "../api/client";
 import { QUERY_DEFAULTS } from "../api/queries";
 import { builtFor } from "../version";
 import { delayed, refetching } from "./fuzz";
-import { sleep } from "./view";
 
 type Route = (request: Request) => Response | Promise<Response>;
 
@@ -57,12 +61,18 @@ export function renderWithQueries(ui: ReactNode) {
   return { ...render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>), client };
 }
 
-/** Asks again for every query, waiting a while for the View to show that it does. */
-export async function askAgain(client: QueryClient): Promise<void> {
-  await act(async () => {
-    void client.invalidateQueries();
-    await sleep(50);
-  });
+/**
+ * Asks again for every query, the answers still to come, and returns once the View shows that it
+ * asks. TanStack Query tells the View on a later task (`setTimeout`, its default scheduler), after
+ * `act` ended; told at once instead, within `act`, the View draws the refetch before this returns.
+ */
+export function askAgain(client: QueryClient): void {
+  notifyManager.setScheduler((notify) => notify());
+  try {
+    act(() => void client.invalidateQueries());
+  } finally {
+    notifyManager.setScheduler(defaultScheduler);
+  }
 }
 
 /**
@@ -80,9 +90,9 @@ export function failing(message: string, status = 500) {
         ? failed()
         : new Promise((resolve) => waiting.push(() => resolve(failed())));
     },
-    async askAgain(client: QueryClient): Promise<void> {
+    askAgain(client: QueryClient): void {
       held = [];
-      await askAgain(client);
+      askAgain(client);
     },
     async answer(): Promise<void> {
       const waiting = held ?? [];

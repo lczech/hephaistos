@@ -756,7 +756,7 @@ describe("the Changes View", () => {
     await screen.findByText(/was removed/);
     let reply = (_: Response) => {};
     answer = () => new Promise((resolve) => (reply = resolve));
-    await askAgain(client); // answered below
+    askAgain(client); // answered below
     expect(screen.getByText(/was removed/)).toBeInTheDocument();
     expect(screen.queryByText("Loading changes…")).toBeNull();
     expect(screen.queryByRole("list")).toBeNull();

@@ -130,7 +130,7 @@ describe("the Log View", () => {
     serve({ "GET /api/log": log.route });
     const { client } = renderWithQueries(<Log />);
     await screen.findByText("Could not load: gone");
-    await log.askAgain(client);
+    log.askAgain(client);
     expect(screen.getByText("Could not load: gone")).toBeInTheDocument();
     await log.answer();
     expect(screen.getByText("Could not load: gone")).toBeInTheDocument();

@@ -340,7 +340,7 @@ describe("the Diff View", () => {
       <Diff initial={{ ...STAGED, from: "main", to: "working-tree" }} />,
     );
     await screen.findByText(/no such revision: main/);
-    await diff.askAgain(client);
+    diff.askAgain(client);
     expect(screen.getByText(/no such revision: main/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Since HEAD" })).toBeInTheDocument();
     expect(screen.queryByText("Loading the diff…")).toBeNull();

@@ -594,7 +594,7 @@ describe("the History View of a Checkout gone", () => {
     expect(screen.queryByRole("treegrid")).toBeNull();
     let reply = (_: Response) => {};
     answer = () => new Promise((resolve) => (reply = resolve));
-    await askAgain(client); // answered below
+    askAgain(client); // answered below
     expect(screen.getByText(/was removed/)).toBeInTheDocument();
     expect(screen.queryByRole("treegrid")).toBeNull();
     await act(async () => reply(gone()));

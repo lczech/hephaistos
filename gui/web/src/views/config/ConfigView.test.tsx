@@ -62,7 +62,7 @@ describe("the Config View", () => {
     serve({ "GET /api/config": config.route, "GET /api/info": () => json(info()) });
     const { client } = renderWithQueries(<ConfigView />);
     await screen.findByText("Could not load: gone");
-    await config.askAgain(client);
+    config.askAgain(client);
     expect(screen.getByText("Could not load: gone")).toBeInTheDocument();
     await config.answer();
     expect(screen.getByText("Could not load: gone")).toBeInTheDocument();

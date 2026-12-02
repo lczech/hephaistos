@@ -280,7 +280,7 @@ describe("the Repositories View", () => {
     serve({ "GET /api/info": () => json(info()), "GET /api/repositories": repositories.route });
     const { client } = renderWithQueries(<Repositories />);
     await screen.findByText("Could not load: boom");
-    await repositories.askAgain(client);
+    repositories.askAgain(client);
     expect(screen.getByText("Could not load: boom")).toBeInTheDocument();
     await repositories.answer();
     expect(screen.getByText("Could not load: boom")).toBeInTheDocument();

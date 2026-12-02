@@ -529,7 +529,7 @@ describe("the Explorer View", () => {
     await userEvent.click(await screen.findByText("closed"));
     await screen.findByText(/^Could not load/);
     const icon = () => screen.getByText("closed").closest("[data-column]")?.querySelector("svg");
-    await closed.askAgain(client);
+    closed.askAgain(client);
     expect(screen.getByText(/^Could not load/)).toBeInTheDocument();
     expect(icon()).toHaveClass("lucide-folder-lock");
     await closed.answer();
