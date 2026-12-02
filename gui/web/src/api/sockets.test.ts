@@ -74,12 +74,21 @@ describe("a silence", () => {
     expect(lost()).toBe(1);
   });
 
-  it("counts by the monotonic clock, which a suspend does not move", () => {
+  it("counts by the monotonic clock, which a step of the wall clock does not move", () => {
     const { silence, lost } = watched();
     silence.open();
-    vi.setSystemTime(Date.now() + 10 * SILENCE); // the wall clock jumps, as over a suspend
+    vi.setSystemTime(Date.now() + 10 * SILENCE); // also as over a suspend that clock stops in
     vi.advanceTimersByTime(1_000);
     expect(lost()).toBe(0);
+  });
+
+  it("is lost at the first look after a suspend, where the monotonic clock ran on over it", () => {
+    const { silence, lost } = watched();
+    silence.open();
+    const now = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 10 * SILENCE);
+    vi.advanceTimersByTime(1_000); // the first look, none while suspended
+    expect(lost()).toBe(1);
+    now.mockRestore();
   });
 
   it("is not watched once stopped", () => {

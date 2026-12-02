@@ -32,7 +32,8 @@ A WebSocket closed with 1012 ("service restart"), as uvicorn closes each one whe
 A WebSocket that does not open within 10 s, or once open brings no message for 25 s, counts as lost, for the live connection and the streams alike (`CONNECT`, `SILENCE` and `Silence` in `api/sockets.ts`): the Server accepts a WebSocket before it waits for the token, and once it admitted the token sends a message at least every 10 s, a heartbeat where it has nothing else to send ([live](../daemon/server.md#live)).
 So a connection stuck before it opens, or half open after a suspend, is dropped and made again, which focus, the network coming back and typing cannot do, as they cannot tell it from one that is fine.
 The Server sends a large Screen in parts, so that each comes within the silence on a slow link too ([terminals](../daemon/server.md#terminals)).
-Both count by the monotonic clock of the page (`performance.now`), not the wall clock, which jumps over a suspend or an NTP step: so a connection that is fine is not dropped on waking, before its heartbeat could come.
+Both count by the monotonic clock of the page (`performance.now`), which a step of the wall clock, e.g. by NTP, does not move.
+Whether that clock runs on over a suspend differs between browsers and systems: where it stops, a connection stays live on waking until a silence after it; where it runs on, the connection counts as lost at the first look after waking, and is made again.
 The status bar says live, or since when disconnected; the health icon turns lost, and the Status View says what to check.
 Since when is a time of the wall clock; the time left until the next try ("trying again in 8 s") counts by the clock of the page, as the wait itself does.
 

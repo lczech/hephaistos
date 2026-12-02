@@ -83,9 +83,11 @@ const WATCH_INTERVAL = 1_000; // between looks for a silence
  * it sends nothing else. Focus, the network coming back and typing cannot tell such a one from
  * one that is fine, so only its silence does.
  *
- * It counts by the monotonic clock of the page (`performance.now`), not the wall clock, which
- * jumps over a suspend or an NTP step: so a connection that is fine is not taken for lost on
- * waking, before its heartbeat could come.
+ * It counts by the monotonic clock of the page (`performance.now`), which a step of the wall
+ * clock, e.g. by NTP, does not move. Whether that clock runs on over a suspend differs between
+ * browsers and systems (https://developer.mozilla.org/en-US/docs/Web/API/Performance/now#ticking_during_sleep):
+ * where it stops, a connection stays live on waking until a silence after it; where it runs on,
+ * the connection counts as lost at the first look after waking, and is made again.
  */
 export class Silence {
   private heardAt = 0;
