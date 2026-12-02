@@ -74,8 +74,8 @@ free_port() {
     echo "$port"
 }
 
-version() { # of an npm package, from its package.json
-    "$python" -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$1" 2>/dev/null
+version() { # of an npm package, from its package.json, which JSON has in UTF-8
+    "$python" -c 'import json, sys; print(json.load(open(sys.argv[1], "rb"))["version"])' "$1"
 }
 
 # The Python environment, the npm packages when their lock changed, and the GUI and Desktop.
@@ -90,7 +90,11 @@ build() {
     # Main's Electron: AppArmor lets only that binary use Chromium's sandbox (`desktop install`).
     theirs="$main/gui/node_modules/electron"
     [ -x "$theirs/dist/electron" ] || die "the main checkout has no Electron: \`hephaistos desktop install\` there"
-    [ "$(version "$gui/node_modules/electron/package.json")" = "$(version "$theirs/package.json")" ] ||
+    ours=$(version "$gui/node_modules/electron/package.json") ||
+        die "cannot read the version of this worktree's Electron"
+    wanted=$(version "$theirs/package.json") ||
+        die "cannot read the version of the main checkout's Electron"
+    [ "$ours" = "$wanted" ] ||
         die "this worktree's Electron is not the main checkout's version; try it once main has it"
     dist="$gui/node_modules/electron/dist"
     [ -L "$dist" ] || rm -rf "$dist"

@@ -65,21 +65,21 @@ def synthetic(path: Path, worktrees: int) -> Path:
     for number in range(FILES):
         file = path / "src" / f"d{number // 100}" / f"f{number}.txt"
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(f"{path.name} {number}\n")
+        file.write_text(f"{path.name} {number}\n", encoding="utf-8")
     run("add", "--all")
     run("commit", "--quiet", "--message", "initial")
     for number in range(COMMITS):
-        with (path / "src" / "d0" / "f0.txt").open("a") as file:
+        with (path / "src" / "d0" / "f0.txt").open("a", encoding="utf-8") as file:
             file.write(f"{number}\n")
         run("commit", "--quiet", "--all", "--message", f"change {number}")
     run("push", "--quiet", "--set-upstream", "origin", "main")
     for number in range(worktrees):
         tree = path.with_name(f"{path.name}-wt{number}")
         run("worktree", "add", "--quiet", "-b", f"task{number}", str(tree))
-        with (tree / "src" / "d1" / f"f{100 + number}.txt").open("a") as file:
+        with (tree / "src" / "d1" / f"f{100 + number}.txt").open("a", encoding="utf-8") as file:
             file.write("dirty\n")
-        (tree / f"untracked{number}.txt").write_text("new\n")
-    with (path / "src" / "d2" / "f200.txt").open("a") as file:
+        (tree / f"untracked{number}.txt").write_text("new\n", encoding="utf-8")
+    with (path / "src" / "d2" / "f200.txt").open("a", encoding="utf-8") as file:
         file.write("dirty\n")
     return path
 
