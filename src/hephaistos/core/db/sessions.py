@@ -28,7 +28,7 @@ from hephaistos.core.utils.paths import Paths, mount_of, private_directory
 
 MIN_SQLITE = (3, 37, 0)  # STRICT tables
 SCHEMA_VERSION = 6  # one more with each change to the schema
-SCHEMA = files("hephaistos.core.db").joinpath("schema.sql").read_text()
+SCHEMA = files("hephaistos.core.db").joinpath("schema.sql").read_text(encoding="utf-8")
 # Until migrations exist, any change to the schema makes existing databases outdated; the hash
 # also catches a change that forgot to count up the version.
 SCHEMA_HASH = hashlib.sha256(SCHEMA.encode()).hexdigest()[:16]

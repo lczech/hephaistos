@@ -107,7 +107,7 @@ def unit_text(executable: Path, env: Mapping[str, str]) -> str:
 def installed_text() -> str | None:
     """Our unit as installed; None if there is none. Raises ForeignUnitError for a unit not ours."""
     try:
-        text = unit_file().read_text()
+        text = unit_file().read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
     if not text.startswith(MARKER):
@@ -281,7 +281,7 @@ def install(executable: Path, env: Mapping[str, str]) -> Installed:
     if old != new:
         path = unit_file()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(new)
+        path.write_text(new, encoding="utf-8")
         _systemctl("daemon-reload")
         state = unit_state()
         if old is not None and state is not None and state.active_state == "active":

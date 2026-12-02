@@ -93,7 +93,7 @@ def _log(paths: Paths) -> Path:
 def _ending(log: Path, lines: int = 5) -> str:
     """The last lines of the log, to show why Electron ended."""
     try:
-        text = log.read_text(errors="replace").strip()
+        text = log.read_text(encoding="utf-8", errors="replace").strip()
     except OSError:
         return ""
     return "\n".join(text.splitlines()[-lines:])

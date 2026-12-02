@@ -16,7 +16,7 @@ MODE = 0o600
 def _read(path: Path) -> str | None:
     """The token in `path`; None if there is none, or the file is empty."""
     try:
-        return path.read_text().strip() or None
+        return path.read_text(encoding="utf-8").strip() or None
     except FileNotFoundError:
         return None
 

@@ -93,7 +93,7 @@ def os_machine_id() -> str | None:
 def read_stripped(path: Path) -> str:
     """The text of a small file, e.g. of /proc, without whitespace around; empty if unreadable."""
     try:
-        return path.read_text().strip()
+        return path.read_text(encoding="utf-8").strip()
     except OSError:  # e.g. not there, or gone meanwhile
         return ""
 
@@ -306,7 +306,7 @@ def parse_mountinfo(text: str) -> list[MountInfo]:
 def mount_of(path: Path, mounts: list[MountInfo] | None = None) -> MountInfo:
     """The mount that `path` (resolved, existing or not) lies on."""
     if mounts is None:
-        mounts = parse_mountinfo(Path("/proc/self/mountinfo").read_text())
+        mounts = parse_mountinfo(Path("/proc/self/mountinfo").read_text(encoding="utf-8"))
     resolved = Path(os.path.realpath(path))
     candidates = [mount for mount in mounts if resolved.is_relative_to(mount.mount_point)]
     if not candidates:

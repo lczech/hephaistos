@@ -1,4 +1,5 @@
 import itertools
+import os
 import re
 import sqlite3
 import subprocess
@@ -32,6 +33,18 @@ def _clock(paths: Paths) -> Timestamp:
 def test_tables_match_schema() -> None:
     in_schema = set(re.findall(r"CREATE TABLE (\w+)", SCHEMA))
     assert in_schema == {table.value for table in Table}
+
+
+def test_schema_is_read_as_utf8_whatever_the_locale() -> None:
+    """Its comments are not all ASCII; another encoding would fail, or hash it otherwise."""
+    # ASCII, as Python leaves it with neither UTF-8 mode nor the C locale coerced to C.UTF-8.
+    env = os.environ | {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+    code = "from hephaistos.core.db.sessions import SCHEMA_HASH; print(SCHEMA_HASH)"
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, encoding="utf-8", env=env, check=False
+    )
+    assert (result.returncode, result.stdout.strip()) == (0, sessions.SCHEMA_HASH), result.stderr
+    assert not SCHEMA.isascii()
 
 
 def test_table_categories() -> None:
@@ -163,7 +176,7 @@ def test_concurrent_writers_wait_and_keep_the_clock_in_commit_order(
         spawned(
             [sys.executable, "-c", WRITER, f"writer{index}", str(sessions_each), str(start)],
             stderr=subprocess.PIPE,
-            text=True,
+            encoding="utf-8",
         )
         for index in range(writers)
     ]

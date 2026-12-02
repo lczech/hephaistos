@@ -267,7 +267,7 @@ def write(directory: Path, status: Status) -> None:
 def read(directory: Path) -> Status | None:
     """The status file in `directory`; None if there is none, or it cannot be read."""
     try:
-        return _status_from(json.loads((directory / STATUS_NAME).read_text()))
+        return _status_from(json.loads((directory / STATUS_NAME).read_text(encoding="utf-8")))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 

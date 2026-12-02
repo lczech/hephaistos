@@ -120,7 +120,7 @@ def installation_differences(files: Files, text: str) -> list[Difference]:
     that one written with other escapes is the same.
     """
     try:
-        installed = _command(files.entry.read_text())
+        installed = _command(files.entry.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return []
     wanted = _command(text)

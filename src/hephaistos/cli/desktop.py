@@ -87,7 +87,7 @@ def install(
         typer.echo(f"Already installed: {apparmor.INSTALLED}")
         return
     source = private_directory(Paths.from_environment().state_dir) / f"{apparmor.NAME}.apparmor"
-    source.write_text(apparmor.profile_text(desktop.electron))
+    source.write_text(apparmor.profile_text(desktop.electron), encoding="utf-8")
     typer.echo(
         f"Electron's sandbox needs an AppArmor profile on this machine; {short_path(source)}"
         " has it. Installing and loading it needs root:"

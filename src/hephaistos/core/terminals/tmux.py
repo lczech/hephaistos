@@ -269,7 +269,7 @@ def scope_of(pid: int | None) -> str | None:
     if pid is None:
         return None
     try:
-        text = Path(f"/proc/{pid}/cgroup").read_text()
+        text = Path(f"/proc/{pid}/cgroup").read_text(encoding="utf-8")
     except OSError:
         return None
     for line in text.splitlines():
@@ -310,7 +310,7 @@ def daemon_pid(status_file: Path) -> int | None:
     One that crashed leaves its process named, which another may have taken since.
     """
     try:
-        found: object = json.loads(status_file.read_text())
+        found: object = json.loads(status_file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     if not isinstance(found, dict):
@@ -629,7 +629,7 @@ class TmuxKeeper:
         Atomically, as other processes may start a server from it meanwhile.
         """
         try:
-            if self.config_file.read_text() == self.config:
+            if self.config_file.read_text(encoding="utf-8") == self.config:
                 return
         except OSError:
             pass

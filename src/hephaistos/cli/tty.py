@@ -88,13 +88,24 @@ def choose(heading: str, options: Sequence[str], prompt: str) -> int:
 
 
 def page(text: str) -> None:
-    """Prints `text`; on a tty through $PAGER (else less), as git does."""
+    """Prints `text`; on a tty through $PAGER (else less), as git does.
+
+    The pager gets it in the encoding of stdout, the tty it shows it on, as `typer.echo` writes
+    it there; a character that encoding lacks shows as `?`.
+    """
     if not sys.stdout.isatty():
         typer.echo(text)
         return
     command = shlex.split(os.environ.get("PAGER") or PAGER)
     env = os.environ | {"LESS": os.environ.get("LESS", LESS)}
     try:
-        subprocess.run(command, input=text + "\n", text=True, env=env, check=False)  # noqa: S603 - the pager of the user
+        subprocess.run(  # noqa: S603 - the pager of the user
+            command,
+            input=text + "\n",
+            encoding=sys.stdout.encoding,
+            errors="replace",
+            env=env,
+            check=False,
+        )
     except OSError:
         typer.echo(text)

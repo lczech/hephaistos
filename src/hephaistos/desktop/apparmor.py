@@ -47,7 +47,7 @@ def _rules(text: str) -> list[str]:
 def is_installed(electron: Path) -> bool:
     """Whether our profile is installed for the Electron at this path, as its rules go."""
     try:
-        return _rules(INSTALLED.read_text()) == _rules(profile_text(electron))
+        return _rules(INSTALLED.read_text(encoding="utf-8")) == _rules(profile_text(electron))
     except OSError:
         return False
 

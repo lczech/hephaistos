@@ -29,7 +29,7 @@ def _address(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
 
 def _holder(port: int, table: Path) -> int | None:
     try:
-        lines = table.read_text().splitlines()[1:]
+        lines = table.read_text(encoding="utf-8").splitlines()[1:]
     except OSError:
         return None
     for line in lines:

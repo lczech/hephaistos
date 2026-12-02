@@ -766,7 +766,7 @@ def root_commits(location: Location, *, include_head: bool = True) -> tuple[str,
 def _shallow_commits(common_dir: Path) -> set[str]:
     """The commits a shallow repository is cut off at, as its `shallow` file lists them."""
     try:
-        return set((common_dir / "shallow").read_text().split())
+        return set((common_dir / "shallow").read_text(encoding="utf-8").split())
     except FileNotFoundError:  # not shallow, or no longer
         return set()
 

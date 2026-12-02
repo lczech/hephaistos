@@ -322,13 +322,19 @@ def _waited(
 def run(
     command: Sequence[str], *, timeout: float, errors: str | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """Runs `command`, its output read as text, by `errors` if given, as `started` starts it.
+    """Runs `command`, its output read as UTF-8, by `errors` if given, as `started` starts it.
 
+    UTF-8 whatever the locale: systemctl, for one, prints the environment in the bytes it holds,
+    which `scopes` takes for UTF-8 as it undoes their escapes.
     Its exit code is not checked (`failure_text`); raises CommandError where it does not start,
     or does not end within `timeout` seconds, after which it is stopped (`stop`).
     """
     with started(
-        command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors=errors
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
+        errors=errors,
     ) as process:
         try:
             out, err = process.communicate(timeout=timeout)
@@ -432,7 +438,7 @@ def _name(proc: Path, pid: int) -> str | None:
         first = (directory / "cmdline").read_bytes().partition(b"\0")[0]
         if first:
             return program_name(first.decode(errors="replace"))
-        return (directory / "comm").read_text(errors="replace").strip()
+        return (directory / "comm").read_text(encoding="utf-8", errors="replace").strip()
     except OSError:  # gone meanwhile
         return None
 
@@ -453,7 +459,7 @@ def _stat(proc: Path, pid: int) -> list[str] | None:
     The name ends at the last `)`, as it may hold one itself.
     """
     try:
-        text = (proc / str(pid) / "stat").read_text(errors="replace")
+        text = (proc / str(pid) / "stat").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
     return text.rpartition(")")[2].split()
