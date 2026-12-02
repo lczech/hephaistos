@@ -11,8 +11,8 @@
   "scripts": {
     "types": "openapi-typescript web/openapi.json --output web/src/api/schema.d.ts --silent && node scripts/linguist.mjs",
     "dev": "npm run types && vite web",
-    "build": "npm run types && tsc -p web && vite build web && tsc -p desktop/tsconfig.build.json",
-    "typecheck": "npm run types && tsc -p web && tsc -p desktop",
+    "build": "npm run types && tsc -p web && vite build web && tsc -b desktop/tsconfig.build.json",
+    "typecheck": "npm run types && tsc -p web && tsc -b desktop shared",
     "check": "npm run typecheck && vitest run",
     "lint": "biome check",
     "format": "biome check --write",

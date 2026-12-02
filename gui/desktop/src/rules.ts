@@ -15,34 +15,6 @@ export function destination(url: string, server: string | null): "window" | "bro
   return parsed.protocol === "https:" || parsed.protocol === "http:" ? "browser" : "none";
 }
 
-/**
- * A link as it may be shown or logged: the value of a `token` in its query or fragment as `…`,
- * as the Server logs a query; e.g. a link that opens a GUI, `http://127.0.0.1:8264/#token=…`.
- */
-export function shownLink(url: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return url;
-  }
-  const hidden = (pairs: string) =>
-    pairs
-      .split("&")
-      .map((pair) => {
-        const [name = ""] = pair.split("=", 1);
-        let decoded = name;
-        try {
-          decoded = decodeURIComponent(name.replaceAll("+", " "));
-        } catch {} // malformed: as it is
-        return decoded.trim().toLowerCase() === "token" ? `${name}=…` : pair;
-      })
-      .join("&");
-  const { href, search, hash } = parsed;
-  const base = href.slice(0, href.length - search.length - hash.length);
-  return `${base}${search && `?${hidden(search.slice(1))}`}${hash && `#${hidden(hash.slice(1))}`}`;
-}
-
 // What the page may ask for, each for a feature that needs it: copying, e.g. About in the Status
 // View; reading the clipboard, for Paste in the right-click menu of the Terminal View.
 const ALLOWED = new Set(["clipboard-sanitized-write", "clipboard-read"]);

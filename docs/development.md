@@ -17,6 +17,7 @@ The commands to run are in the [README](../README.md#development).
   A pass, a listing or a request over many Clones, Worktrees, Terminals or files never fails as a whole for one of them; the patterns for it are in [ideas/robustness.md](ideas/robustness.md).
 - Text from outside is UTF-8 only: a name or path we act on or store is checked where it enters (`check_utf8`, `is_utf8` in `core/utils/text.py`), and that one item refused, or left out and counted, its bytes escaped in the message and never replaced, as that may name another; replacement (`utf8`) is for text only shown, and the content of a Terminal stays bytes.
   Tests of such input use `support.RAW` and the fixture `raw`.
+- Secrets never reach logs or messages: the secrets we know, as the token, are hidden wherever text is logged or shown (`core/utils/redaction.py`); a URL is redacted only through its parser, where we hold it as one (`git.without_credentials`, `gui/shared/redaction.ts`); free text is never scanned for what looks like a secret, and a password in a git remote is the user's own, which git's own output keeps.
 - The package version stays 0.1.0 until things are reasonably stable; only the API version moves ([ADR 004](decisions/004-server.md)).
 
 ## Commits
@@ -98,6 +99,7 @@ Its types are generated from the API's schema, `gui/web/openapi.json`, which the
 Styles are CSS modules plus one theme file of named values, with no component library so far.
 Vite builds into `gui/web/dist/` (not in git), which the Server serves.
 `gui/package.json` is one npm package for the GUI and the Desktop, and Electron's app.
+What both import lives in `gui/shared/`, a project of its own for Vitest and for `tsc`, by project references: `tsc -b` builds it to `gui/shared/dist/` before the Desktop, which imports that output by its path, the same from `desktop/src/` and `desktop/dist/`; the tests of the Desktop take the source instead (`resolve.alias` in `gui/vitest.config.ts`).
 Packages may not run code when installed (`ignore-scripts` in `gui/.npmrc`), so Electron's binary, which its install script would download, comes from `npm run fetch-electron`, after `npm ci`, which empties `node_modules` first.
 A merge that changes `gui/package-lock.json` installs nothing in a checkout: the main checkout needs both again before it builds, and its Electron also runs the windows of worktrees.
 

@@ -3,3 +3,4 @@ dist/
 web/src/api/schema.d.ts
 web/src/components/files/linguist.json
 .vitest/
+*.tsbuildinfo

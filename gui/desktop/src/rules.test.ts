@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowed, destination, type Key, keyAction, shownLink } from "./rules.js";
+import { allowed, destination, type Key, keyAction } from "./rules.js";
 
 const SERVER = "http://127.0.0.1:8264";
 
@@ -12,20 +12,6 @@ describe("where the page may go", () => {
     expect(destination("file:///etc/passwd", SERVER)).toBe("none");
     expect(destination("vscode://file/x", SERVER)).toBe("none");
     expect(destination("not a url", SERVER)).toBe("none");
-  });
-});
-
-describe("a link as shown", () => {
-  it("hides the value of a token in its query or fragment, however spelt, and nothing else", () => {
-    for (const [link, shown] of [
-      ["http://127.0.0.1:8264/#token=abc", "http://127.0.0.1:8264/#token=…"],
-      ["http://h/p?a=1&%74oken=abc&b#x", "http://h/p?a=1&%74oken=…&b#x"],
-      ["http://h/?TOKEN%20=abc", "http://h/?TOKEN%20=…"],
-      ["https://example.org/a?tokens=1#top", "https://example.org/a?tokens=1#top"],
-      ["not a link", "not a link"],
-    ]) {
-      expect(shownLink(link as string)).toBe(shown);
-    }
   });
 });
 

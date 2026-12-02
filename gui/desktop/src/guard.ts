@@ -3,7 +3,8 @@
 
 import { join } from "node:path";
 import type { Session, WebContents } from "electron";
-import { allowed, destination, type KeyAction, keyAction, shownLink } from "./rules.js";
+import { redactedUrl } from "../../shared/dist/redaction.js";
+import { allowed, destination, type KeyAction, keyAction } from "./rules.js";
 
 const ABORTED = -3; // a load that a newer one replaced
 
@@ -44,7 +45,8 @@ export function guard(
   // Neither shows a token the link may hold.
   const open = (url: string) => {
     openExternal(url).catch((error: unknown) => {
-      const shown = shownLink(url);
+      const shown = redactedUrl(url) ?? "a link that could not be read";
+      // The link as given, wherever Electron repeats it; nothing else of its text is scanned.
       const reason = (error instanceof Error ? error.message : String(error)).replaceAll(
         url,
         shown,

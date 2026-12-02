@@ -164,7 +164,15 @@ export default defineConfig({
           },
         },
       },
-      { test: { name: "desktop", root: "desktop", environment: "node" } },
+      {
+        test: { name: "desktop", root: "desktop", environment: "node" },
+        // The Desktop imports what `gui/shared/` builds (`tsc -b`); its tests take the source.
+        resolve: {
+          alias: [{ find: /^(.*)\/shared\/dist\/(.*)\.js$/, replacement: "$1/shared/$2.ts" }],
+        },
+      },
+      // What both the GUI and the Desktop import.
+      { test: { name: "shared", root: "shared", environment: "node" } },
     ],
   },
 });

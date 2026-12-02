@@ -20,7 +20,7 @@ An error of the watch, after which Node has closed it, goes to the log of the De
 
 The page stays on the Server, whether it navigates or a response redirects it (`will-navigate` and `will-redirect` of Electron); other web pages open in the browser.
 A link that the system cannot open there (`shell.openExternal` of Electron rejects, e.g. with no browser set) is shown in a message box of the window, an error naming the link and the reason Electron gives (`dialog.showMessageBox`), and goes to the log of the Desktop.
-Neither shows the value of a `token` in the query or fragment of the link, which is `…` there (`shownLink` in `rules.ts`), as the Server logs a query.
+Neither shows the credentials of the link or a `token` of its query or fragment: the link is parsed by `URL` and shown redacted wherever it appears, or as "a link that could not be read" where `URL` cannot read it (`gui/shared/redaction.ts`, [logs](../core/logs.md#secrets)).
 The page gets no Node, and is refused permission requests, except two for the page of its own Server: writing to the clipboard, for copying, e.g. About in the Status View, and reading it, for Paste in the right-click menu of the Terminal View.
 Its one preload script (`src/preload.cts`) gives the page what the Desktop adds, as one object of named functions, `window.hephaistosDesktop` (`src/exposed.ts`), by `contextBridge` of Electron, each added with the feature that needs it, never Node or raw IPC.
 So far it holds `pathForFile`, the path of a file by `webUtils.getPathForFile` of Electron, for files dropped onto a Terminal View ([Terminal](../gui/views.md#terminal)).
