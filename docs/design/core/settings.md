@@ -19,6 +19,7 @@ Preferences shared by all Machines belong in the Registry layer, once it exists;
 ## Format
 
 TOML, with one or two levels of sections, named by topic.
+Its files are read as UTF-8, as TOML has it, whatever the locale: `tomllib` decodes them from bytes.
 `[gui]` holds what only the GUI uses; e.g. `[gui.diff]` holds the limits of its diffs, though the Server applies some of them.
 Every setting has a real value, never null.
 "Unset" behaviour gets a name (`time_format = "auto"`) or a natural number (0).

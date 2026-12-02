@@ -493,7 +493,7 @@ def descriptions(text: str) -> dict[str, str]:
     return found
 
 
-DEFAULTS_TEXT = files("hephaistos.core").joinpath("defaults.toml").read_text()
+DEFAULTS_TEXT = files("hephaistos.core").joinpath("defaults.toml").read_text(encoding="utf-8")
 _DEFAULT_VALUES = _table(tomllib.loads(DEFAULTS_TEXT), "defaults.toml")
 DEFAULTS = _built(Settings, _DEFAULT_VALUES)
 DESCRIPTIONS = descriptions(DEFAULTS_TEXT)  # by key, e.g. `git.timeout`
@@ -545,7 +545,8 @@ def _file_layer(path: Path) -> Layer:
     """What a config file sets."""
     source = str(path)
     try:
-        data = tomllib.loads(path.read_text())
+        with path.open("rb") as file:  # TOML is UTF-8, which `tomllib` decodes, not the locale
+            data = tomllib.load(file)
     except FileNotFoundError:
         return Layer(source, {}, exists=False, path=path)
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:

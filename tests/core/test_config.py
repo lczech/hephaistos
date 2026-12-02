@@ -1,5 +1,8 @@
 import dataclasses
+import os
 import re
+import subprocess
+import sys
 import tomllib
 from importlib.resources import files
 from pathlib import Path
@@ -8,6 +11,7 @@ import pytest
 
 from hephaistos.core import config
 from hephaistos.core.config import DEFAULTS, ConfigError, LogLevel, TimeFormat, load
+from support import Spawn
 
 
 def test_defaults_file_sets_every_setting() -> None:
@@ -190,6 +194,29 @@ def test_invalid_files(tmp_path: Path, text: str, message: str) -> None:
     with pytest.raises(ConfigError, match=message) as info:
         load(tmp_path, "laptop", {})
     assert str(path) in str(info.value)
+
+
+LOADING = """
+import sys
+from pathlib import Path
+from hephaistos.core import config
+print(ascii(config.load(Path(sys.argv[1]), "laptop", {}).settings.gui.text.font))
+"""
+
+
+def test_files_are_read_as_utf_8_whatever_the_locale(tmp_path: Path, spawned: Spawn) -> None:
+    (tmp_path / "config.toml").write_text('[gui.text]\nfont = "Caf\u00e9 Sans"\n', encoding="utf-8")
+    # The locale C with UTF-8 mode off, where Python reads text as ASCII by default.
+    ascii_locale = {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+    loading = spawned(
+        [sys.executable, "-c", LOADING, str(tmp_path)],
+        env=os.environ | ascii_locale,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    output, errors = loading.communicate(timeout=60)
+    assert (loading.returncode, output, errors) == (0, "'Caf\\xe9 Sans'\n", "")
 
 
 @pytest.mark.parametrize(
