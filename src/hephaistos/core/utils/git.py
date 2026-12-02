@@ -344,6 +344,16 @@ def _log_ignored_variables() -> None:
         log.debug("ignoring git's variables %s", ", ".join(ignored))
 
 
+def lines(output: str) -> list[str]:
+    """The lines of what git listed, e.g. refs: ended at a LF alone, as git ends them.
+
+    Not at what else `splitlines` takes for a line end, as CR or U+2028, which a name may hold;
+    a ref name holds no LF (git check-ref-format), so this frames it whole. Empty lines are left
+    out, as the one after the last LF.
+    """
+    return [line for line in output.split("\n") if line]
+
+
 def read(path: Path, *args: str, stdin: str | None = None) -> str:
     """The output of git without the final newline; raises GitError if it fails."""
     result = run(path, *args, stdin=stdin)
@@ -549,7 +559,7 @@ def status(top: Path) -> Status:
 def branches(top: Path) -> tuple[str, ...]:
     """The local branches' names, sorted."""
     output = read(top, "for-each-ref", "--format=%(refname)", "refs/heads")
-    return tuple(sorted(line.removeprefix("refs/heads/") for line in output.splitlines()))
+    return tuple(sorted(line.removeprefix("refs/heads/") for line in lines(output)))
 
 
 def is_null(object_id: str) -> bool:
@@ -578,11 +588,11 @@ def worktree_list(path: Path) -> list[WorktreeRecord]:
     """
     found: list[WorktreeRecord] = []
     for record in read(path, "worktree", "list", "--porcelain").split("\n\n"):
-        first, *fields = record.split("\n")
+        first, *fields = lines(record) or [""]
         if not first.startswith("worktree "):
             continue  # after the last record
         attributes: dict[str, str] = {}
-        for field in filter(None, fields):  # the output may end with a LF
+        for field in fields:
             key, _, value = field.partition(" ")
             attributes[key] = value
         found.append(WorktreeRecord(first.removeprefix("worktree "), attributes))
@@ -693,12 +703,13 @@ def _reflog(top: Path, *args: str) -> list[ReflogEntry]:
         "--walk-reflogs",
         "--no-show-signature",
         "--date=iso-strict",
+        "-z",  # each entry ends at a NUL: its message may hold a CR or U+2028
         "--format=%H%x1f%gD%x1f%gs",
         *args,
     )
     found: list[tuple[str, str, datetime, str]] = []
-    for line in output.splitlines():
-        new, selector, message = line.split("\x1f", 2)
+    for entry in filter(None, output.split("\0")):
+        new, selector, message = entry.split("\x1f", 2)
         ref, _, date = selector.rpartition("@{")
         found.append((ref, new, datetime.fromisoformat(date.removesuffix("}")), message))
     previous: dict[str, str] = {}
@@ -758,7 +769,7 @@ def remote_reflogs(top: Path) -> list[ReflogEntry]:
         "--format=%(if)%(symref)%(then)%(else)%(refname)%(end)",
         "refs/remotes",
     )
-    refs = [ref for ref in listed.splitlines() if ref]
+    refs = lines(listed)
     return _reflog(top, *refs, "--") if refs else []
 
 

@@ -223,6 +223,21 @@ def test_refs_of_a_clone(repo: Path, tmp_path: Path) -> None:
     assert refs(copy).branch is None
 
 
+def test_refs_whose_names_hold_a_line_end_other_than_lf(repo: Path) -> None:
+    """U+2028 and U+0085, which `splitlines` ends a line at and git does not."""
+    names = ["a\u2028b", "c\x85d"]
+    git(repo, "switch", "--quiet", "--orphan", "aside")
+    aside = _commit(repo, "aside")
+    git(repo, "switch", "--quiet", "main")
+    for name in names:
+        git(repo, "branch", name, aside)
+    git(repo, "branch", "--delete", "--force", "aside")
+    assert {ref.name for ref in refs(repo).refs if ref.kind == "branch"} >= set(names)
+    found = by_hash(repo, aside, None, None, all_refs=False)  # on those branches alone
+    assert found is not None
+    assert {ref.name for ref in found.refs} == set(names)
+
+
 def test_refs_not_utf8_are_left_out(repo: Path, raw: str) -> None:
     """With their bytes replaced, `raw-\\xff` would name the other branch, `raw-�`, as git
     resolves it."""

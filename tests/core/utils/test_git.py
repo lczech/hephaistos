@@ -983,3 +983,26 @@ def test_a_failure_of_git_shows_no_token_of_the_server(
         git_facts.read(repo, "rev-parse", "--verify", "--end-of-options", f"x{known}")
     assert "x…" in str(failed.value)
     assert "k" * 20 not in str(failed.value)
+
+
+#: What `splitlines` takes for a line end and git does not: names and subjects may hold them.
+NOT_LF = ("\u2028", "\x85")
+
+
+def test_branches_whose_names_hold_a_line_end_other_than_lf(tmp_path: Path) -> None:
+    repo = create(tmp_path / "repo")
+    names = [f"a{end}b" for end in NOT_LF]
+    for name in names:
+        git(repo, "branch", name)
+    assert branches(repo) == tuple(sorted([*names, "main"]))
+
+
+def test_reflogs_whose_messages_hold_a_line_end_other_than_lf(tmp_path: Path) -> None:
+    """git keeps them in a reflog message, where it writes a CR as a space."""
+    repo = create(tmp_path / "repo")
+    for end in NOT_LF:
+        commit(repo, f"subject with{end}end")
+    git(repo, "update-ref", "refs/remotes/origin/a\u2028b", "HEAD")
+    messages = [entry.message for entry in reflog(repo)]
+    assert messages[:2] == [f"commit: subject with{end}end" for end in reversed(NOT_LF)]
+    assert [entry.ref for entry in remote_reflogs(repo)] == ["refs/remotes/origin/a\u2028b"]

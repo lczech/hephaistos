@@ -128,7 +128,7 @@ def refs(top: Path) -> Refs:
     )
     found: list[Ref] = []
     skipped: list[RefKind] = []
-    for line in listed.splitlines():
+    for line in git.lines(listed):
         name, target, peeled, symref = line.split("\0")
         if symref or not (kind_name := _kind_name(name)):  # e.g. `origin/HEAD`, naming another
             continue
@@ -426,7 +426,7 @@ def _leading(top: Path, commit: str, known: Refs, *, count: int | None = None) -
         f"--contains={commit}",
         *(prefix for prefix, _ in _KINDS),
     )
-    names = set(listed.splitlines())  # those not UTF-8 are in no Ref
+    names = set(git.lines(listed))  # those not UTF-8 are in no Ref
     return tuple(ref for ref in known.refs if ref.full in names)
 
 

@@ -142,7 +142,7 @@ def _ahead_behind(top: Path, default: str) -> dict[str, tuple[int, int]] | None:
     if listed.returncode != 0:
         return None
     found: dict[str, tuple[int, int]] = {}
-    for line in listed.stdout.splitlines():
+    for line in git.lines(listed.stdout):
         name, _, counts = line.partition("\0")
         ahead, behind = counts.split()
         if is_utf8(name):  # as `history.refs` lists branches

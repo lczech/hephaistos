@@ -85,6 +85,13 @@ def test_branches_ahead_and_behind_the_default_branch(repo: Path) -> None:
     assert graph.standings(repo, None, refs(repo)) == {}
 
 
+def test_branches_whose_names_hold_a_line_end_other_than_lf_are_counted(repo: Path) -> None:
+    """U+2028, which `splitlines` ends a line at and git does not, in one call of git."""
+    git(repo, "branch", "a\u2028b", "feature")
+    found = graph.standings(repo, "main", refs(repo))
+    assert found["a\u2028b"] == found["feature"]
+
+
 def test_counted_one_by_one_where_git_cannot_at_once(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
