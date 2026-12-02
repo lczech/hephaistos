@@ -25,7 +25,9 @@ WRITE_TIMEOUT = 600.0  # s: writing walks all commits once, which in large repos
 _FILES = ("commit-graph", "commit-graphs/commit-graph-chain")  # whole, or in layers (`--split`)
 
 _lock = threading.Lock()
-_tried: dict[Path, float] = {}  # the object directory of a Clone → when last tried, monotonic
+# The object directory of a Clone → when last tried, by the monotonic clock, which stops while
+# the Machine is suspended on Linux: so the day between tries counts awake hours there.
+_tried: dict[Path, float] = {}
 _running: dict[Path, threading.Thread] = {}
 
 

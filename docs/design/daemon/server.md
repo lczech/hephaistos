@@ -98,6 +98,7 @@ It lists in the order of `git log`, or by date or topologically (`order`), each 
 In either order, git walks all commits before listing the first, unless the commit-graph file of git holds them (`core/utils/commit_graph.py`, [ADR 004](../../decisions/004-server.md)).
 A walk in an order writes it in the background, where it is missing or a day old: `git commit-graph write --reachable --split`, which adds the commits new since as a layer.
 Each Clone is tried at most once a day in a process, whether it worked or not, and a failure is logged; walks never wait for it, and go on without it, only slower.
+That day is one of the monotonic clock, which stops while the Machine is suspended on Linux: there it counts awake hours only.
 `git.write_commit_graph = false` turns it off.
 A graph of a Clone walks its branches (`branches`): all local ones, or those of its Checkouts and the default branch, with the HEADs of all its Checkouts, detached ones too, which `--branches` misses; less those hidden (`hide`).
 Its pages go on by skipping, from the same branches, as with `all`.
