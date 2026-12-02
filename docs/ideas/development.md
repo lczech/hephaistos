@@ -29,7 +29,14 @@ Each is checked against the source again before its change, as the files may hav
 - Tests wrap coroutines in `asyncio.run(asyncio.wait_for(…))` (32 places, e.g. `tests/daemon/test_worker.py`, `test_main.py`); the anyio pytest plugin, already installed, runs them as tests of their own.
 - Click and pydantic: a re-prompt loop in `cli/tty.py` is `typer.prompt(type=click.IntRange(1, n))`; the merge of `$defs` in `daemon/server/app.py` is `TypeAdapter.json_schemas`; options parsed in the body of `cli/files.py` and `cli/log.py` take `typer.Option(parser=…)`; the pager in `cli/tty.py` is partly `click.echo_via_pager`.
 - dockview `adjacentGroupInDirection` against our geometry in `layout/beside.ts`; the centre point may differ in uneven layouts, so check its tests first.
-- Small ones: `Date.now()` for elapsed time in `gui/desktop/src/connecting.ts` (a monotonic clock is the rule); the own store of `layout/tooltips.ts` against `createAtom` of `@tanstack/react-store`, as `notice.ts` uses; `listText` in `text.ts` against `Intl.ListFormat`, unless it must match the CLI; `escapeRegExp` against `RegExp.escape` (ES2025), once the lib of TypeScript has it.
+- Small ones: the own store of `layout/tooltips.ts` against `createAtom` of `@tanstack/react-store`, as `notice.ts` uses; `listText` in `text.ts` against `Intl.ListFormat`, unless it must match the CLI.
+
+Found 2026-12-02 by an audit of parsing on the ci-fixes-2 branch; not urgent, as none shows a fault in what we write and read:
+
+- The status file of the Daemon (`daemon/status.py`) checks its JSON field by field, as a `TypeAdapter(Status).validate_json(strict=True)` would; but it takes an integer duration and a missing key with a default, writes `Z` for UTC, reads fewer forms of ISO dates, and refuses a lone surrogate escaped in a message, so the keys required and the dates taken are settled first.
+- The constraints of settings (`AtLeast`, `Matches` and their checks in `core/config.py`) are `Field(strict=True, ge=…, allow_inf_nan=False, pattern=…)` of Pydantic, leaf by leaf; layers, sources, suggestions and messages stay ours, a `pattern` searches where we match whole, and lax coercion would take `yes` for a boolean.
+- `components/diff/lines.ts` and `height.ts` read the hunks of a patch that `getSingularPatch` of `@pierre/diffs` already parses; but its counts include gaps, it refuses a patch without file headers, which tests give, and its root export would load the renderer before a diff shows, so the cost of loading it is measured first.
+- `RegExp.escape` (Chrome 136, Firefox 134, Safari 18.2) escapes more than `escapeRegExp`, e.g. `abc` as `\x61bc`; it needs the types of TypeScript and a baseline of browsers decided, and no polyfill of our own.
 
 ## Coverage
 
