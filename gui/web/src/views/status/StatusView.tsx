@@ -12,7 +12,7 @@ import { OUTCOME_ICONS } from "../../icons";
 import { writeClipboard } from "../../notice";
 import { counted } from "../../text";
 import { ago, fullTime } from "../../time";
-import { useNow } from "../../useNow";
+import { pageClock, useNow } from "../../useNow";
 import { apiFit, builtFor } from "../../version";
 import { loadErrorText, useKeptError } from "../CheckoutError";
 import { useIsShown } from "../opening";
@@ -27,13 +27,14 @@ type Lost = Extract<Connection, { state: "disconnected" }>;
 type CheckJson = Schemas["CheckJson"];
 
 /** What to check while the live connection is lost. */
-function Disconnected({ connection, now }: { connection: Lost; now: number }) {
+function Disconnected({ connection }: { connection: Lost }) {
   const since = fullTime(connection.since);
+  const pageNow = useNow(1_000, pageClock);
   return (
     <div className={styles.notice} role="status">
       <p>
         No connection to the server of this machine since {since};{" "}
-        {retryText(connection.retryAt, now)}.
+        {retryText(connection.retryAt, pageNow)}.
       </p>
       <p>
         Is the daemon running? <code>hephaistos daemon status</code>; to start it:{" "}
@@ -227,7 +228,7 @@ export function StatusView() {
         </BarEnd>
       </ViewBar>
       <section className={styles.view}>
-        {connection.state === "disconnected" && <Disconnected connection={connection} now={now} />}
+        {connection.state === "disconnected" && <Disconnected connection={connection} />}
         <div className={styles.status} data-stale={stale || undefined}>
           <h2 className={styles.heading}>Setup</h2>
           {status.data === undefined && (

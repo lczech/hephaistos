@@ -4,14 +4,15 @@ import { useDaemon, useInfo } from "../api/queries";
 import { HEALTH_ICONS } from "../icons";
 import { noticeAtom } from "../notice";
 import { ago, fullTime } from "../time";
-import { useNow } from "../useNow";
+import { pageClock, useNow } from "../useNow";
 import { useOpenView } from "../views/opening";
 import { disconnectedText, retryText, useHealth } from "../views/status/health";
 import styles from "./StatusBar.module.css";
 import { TextIcon } from "./TextIcon";
 
-/** The live connection, in a word, and in more words for its tooltip. */
-function connectionText(connection: Connection, now: number): [string, string] {
+/** The live connection, in a word, and in more words for its tooltip; `now` by the wall clock,
+ * `pageNow` by the clock of the page. */
+function connectionText(connection: Connection, now: number, pageNow: number): [string, string] {
   switch (connection.state) {
     case "connecting":
       return ["connecting…", "connecting to the server of this machine"];
@@ -19,7 +20,7 @@ function connectionText(connection: Connection, now: number): [string, string] {
       return ["live", `connected since ${fullTime(connection.since)}`];
     case "disconnected": {
       const since = fullTime(connection.since);
-      const next = retryText(connection.retryAt, now);
+      const next = retryText(connection.retryAt, pageNow);
       return [disconnectedText(connection.since, now), `disconnected since ${since}; ${next}`];
     }
   }
@@ -34,12 +35,13 @@ export function StatusBar() {
   const connection = useConnection();
   const open = useOpenView();
   const now = useNow();
+  const pageNow = useNow(1_000, pageClock);
   const [notice] = useAtom(noticeAtom);
   const { health, reasons } = useHealth();
   const Icon = HEALTH_ICONS[health];
   const lastPass = daemon.data?.watcher?.last_pass;
   const title = `Status: ${reasons.join("; ")}${lastPass ? `; last pass ${ago(lastPass.finished_at, now)}` : ""}`;
-  const [text, details] = connectionText(connection, now);
+  const [text, details] = connectionText(connection, now, pageNow);
   const where =
     info.data &&
     `${info.data.machine.name} · hephaistos ${info.data.version}` +

@@ -4,7 +4,7 @@
 import type { Schemas } from "../../api/client";
 import { type Connection, useConnection } from "../../api/live";
 import { useDaemon, useInfo } from "../../api/queries";
-import { ago, seconds, secondsUntil } from "../../time";
+import { ago, seconds } from "../../time";
 import { useNow } from "../../useNow";
 import { apiFit, builtFor } from "../../version";
 
@@ -58,9 +58,10 @@ export function setupProblems(daemon: Schemas["DaemonJson"]): string[] {
     .map((check) => `${check.name}: ${check.text}`);
 }
 
-/** When the live connection is tried again, e.g. `trying again in 8 s`. */
+/** When the live connection is tried again, e.g. `trying again in 8 s`; both by the clock of the
+ * page (`pageClock`). */
 export function retryText(retryAt: number, now: number): string {
-  const wait = secondsUntil(retryAt, now);
+  const wait = Math.max(0, Math.ceil((retryAt - now) / 1000)); // so that only a time reached is 0
   return wait > 0 ? `trying again in ${seconds(wait)}` : "trying again";
 }
 

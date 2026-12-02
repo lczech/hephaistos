@@ -60,6 +60,8 @@ export const FOCUS_GAP = 10_000; // between passes asked for on gaining focus, w
 export type Connection =
   | { state: "connecting" } // never connected yet
   | { state: "live"; since: number }
+  // `since` by the wall clock, for when; `retryAt` by the clock of the page (`performance.now`),
+  // as the countdown to the next try, which setting the wall clock does not change.
   | { state: "disconnected"; since: number; retryAt: number };
 
 const connection = createAtom<Connection>({ state: "connecting" });
@@ -194,7 +196,7 @@ class LiveConnection {
     const current = connection.get();
     const since = current.state === "disconnected" ? current.since : Date.now();
     const delay = this.retry.later(early);
-    connection.set({ state: "disconnected", since, retryAt: Date.now() + delay });
+    connection.set({ state: "disconnected", since, retryAt: performance.now() + delay });
   }
 }
 

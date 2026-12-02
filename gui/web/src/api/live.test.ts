@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeSocket, lastSocket } from "../test/live";
 import { renderWithQueries, serve } from "../test/server";
 import { takeTokenFromUrl, token } from "../token";
+import { retryText } from "../views/status/health";
 import {
   FOCUS_GAP,
   INVALIDATED,
@@ -218,23 +219,32 @@ describe("the live connection", () => {
     for (let attempt = 0; attempt < 7; attempt++) {
       act(() => lastSocket().drop());
       const { retryAt } = connection();
-      delays.push(retryAt - Date.now());
-      wait(retryAt - Date.now());
+      delays.push(retryAt - performance.now());
+      wait(retryAt - performance.now());
     }
     expect(delays).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, MAX_DELAY, MAX_DELAY]);
     act(() => lastSocket().open());
     act(() => lastSocket().drop());
-    expect(connection().retryAt - Date.now()).toBe(FIRST_DELAY);
+    expect(connection().retryAt - performance.now()).toBe(FIRST_DELAY);
   });
 
   it("connects again soon after the Daemon stopping, and waits no longer after it", () => {
     const { connection } = start();
     act(() => lastSocket().open());
     act(() => lastSocket().drop(1012)); // uvicorn shutting down: the Daemon restarts
-    expect(connection().retryAt - Date.now()).toBe(FIRST_DELAY);
+    expect(connection().retryAt - performance.now()).toBe(FIRST_DELAY);
     wait(FIRST_DELAY);
     act(() => lastSocket().drop()); // not up yet: the first failure, the first wait
-    expect(connection().retryAt - Date.now()).toBe(FIRST_DELAY);
+    expect(connection().retryAt - performance.now()).toBe(FIRST_DELAY);
+  });
+
+  it("counts down to the next try by the clock of the page, which setting the wall clock does not change", () => {
+    const { connection } = start();
+    act(() => lastSocket().drop());
+    vi.setSystemTime(Date.now() - 60_000); // set back, e.g. by NTP
+    expect(retryText(connection().retryAt, performance.now())).toBe("trying again in 1 s");
+    wait(FIRST_DELAY);
+    expect(retryText(connection().retryAt, performance.now())).toBe("trying again");
   });
 
   it("stays disconnected since it was first lost", () => {

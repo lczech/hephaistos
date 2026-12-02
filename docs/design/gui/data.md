@@ -34,6 +34,7 @@ So a connection stuck before it opens, or half open after a suspend, is dropped 
 The Server sends a large Screen in parts, so that each comes within the silence on a slow link too ([terminals](../daemon/server.md#terminals)).
 Both count by the monotonic clock of the page (`performance.now`), not the wall clock, which jumps over a suspend or an NTP step: so a connection that is fine is not dropped on waking, before its heartbeat could come.
 The status bar says live, or since when disconnected; the health icon turns lost, and the Status View says what to check.
+Since when is a time of the wall clock; the time left until the next try ("trying again in 8 s") counts by the clock of the page, as the wait itself does.
 
 ## Failed requests
 
