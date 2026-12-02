@@ -40,6 +40,14 @@ What the platform does not promise, where we rely on it: the filesystem, the clo
   Known and accepted: git lists no HEAD reflog while HEAD is unborn, and reading its file would be a workaround.
 - The Desktop follows the token by watching its directory, which holds the inode it watched: a data directory replaced while the Desktop runs, renamed away and made again, is followed no more.
   Watching a directory above it, and watching anew when the data directory changes, would follow it, if replacing it while the Desktop runs is to be supported.
+- After a write cut short, a record that another process appends next lands on the same line as the half line, as the CLI and the Daemon share the files of a day, so readers skip both and count them in `skipped`; only our own next record starts with a LF.
+  Rare, as a disk fills up within a record; a fix needs a file per process, or a lock across processes. Not urgent.
+
+## Malformed input
+
+Asked for 2026-12-02, after the Host header was found to take `localhost:bogus`: a review of every place that parses or compares values from outside, headers, queries, bodies, paths and the output of programs, for what a malformed value does there, preferring the parser of a library to one of our own.
+Asked for 2026-12-03: property-based tests by Hypothesis, already a dependency for development, for every boundary that reads input from outside or handles secrets: the checks of Host and Origin, request bodies and queries, the checks of UTF-8, comparing and renewing the token, and redacting known secrets and URLs.
+With profiles of settings (`settings.register_profile`, `settings.load_profile`), chosen by a variable of the environment: a small one in CI, a large one for runs overnight.
 
 ## Machines shared with other users
 
