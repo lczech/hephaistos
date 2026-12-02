@@ -64,6 +64,7 @@ from hephaistos.daemon.server.live import (
     INTERVAL,
     REFUSED,
     RENEWED,
+    TOKEN,
     TOKEN_TIME,
     HeartbeatJson,
     LiveTokenJson,
@@ -304,7 +305,6 @@ _RECEIVED: TypeAdapter[Received] = TypeAdapter(
         Discriminator(_kind),
     ]
 )
-_TOKEN = TypeAdapter(LiveTokenJson)  # the token alone, refused before a size without it
 _OPEN = TypeAdapter(StreamOpenJson)
 
 
@@ -803,7 +803,7 @@ async def _opening(websocket: WebSocket) -> tuple[str, tuple[int, int] | None] |
     except (KeyError, RuntimeError):  # binary, not text
         return "", None
     try:
-        given = _TOKEN.validate_json(text)["token"]
+        given = TOKEN.validate_json(text)["token"]  # the token alone, refused before a size
     except ValidationError:
         return "", None
     try:

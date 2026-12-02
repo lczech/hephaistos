@@ -20,10 +20,11 @@ from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any, Literal, TypedDict, cast
+from typing import Literal, TypedDict
 
 import anyio
 from fastapi import WebSocket, WebSocketDisconnect
+from pydantic import TypeAdapter, ValidationError
 
 from hephaistos.core.db.sessions import ReadSession, read_session
 from hephaistos.core.utils import logs
@@ -58,6 +59,11 @@ class LiveTokenJson(TypedDict):
     """The first message, from the client: this Machine's token."""
 
     token: str
+
+
+#: Reads the first message, also of a stream: JSON with text that is valid Unicode, so a token
+#: that is not, e.g. an escaped lone surrogate, is refused as any other wrong one.
+TOKEN = TypeAdapter(LiveTokenJson)
 
 
 class LiveInvalidateJson(TypedDict):
@@ -351,11 +357,9 @@ async def _token(websocket: WebSocket) -> str | None:
     except (KeyError, RuntimeError):  # binary, not text
         return ""
     try:
-        message = json.loads(text)
-    except ValueError:
+        return TOKEN.validate_json(text)["token"]
+    except ValidationError:
         return ""
-    given = cast("dict[str, Any]", message).get("token") if isinstance(message, dict) else None
-    return given if isinstance(given, str) else ""
 
 
 async def _serve(websocket: WebSocket, client: Client) -> None:

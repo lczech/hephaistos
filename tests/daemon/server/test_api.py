@@ -10,7 +10,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
+from starlette.types import Receive, Scope, Send
 from typer.testing import CliRunner
 
 from hephaistos.cli.main import app as cli
@@ -22,7 +24,7 @@ from hephaistos.core.utils import commit_graph, files, logs
 from hephaistos.core.utils.errors import DatabaseBusyError
 from hephaistos.core.utils.paths import Paths, short_path
 from hephaistos.daemon import unit
-from hephaistos.daemon.server import token, web
+from hephaistos.daemon.server import api, token, web
 from hephaistos.daemon.server.app import create_app
 from hephaistos.daemon.server.guard import Counts
 from hephaistos.daemon.watcher.worker import PassFailed
@@ -522,6 +524,111 @@ def test_changes_on_a_branch_not_utf8_are_refused(client: TestClient, repo: Path
         400,
         "branch raw-\\xff is not UTF-8; rename it with `git branch -m`",
     )
+
+
+def test_a_query_not_utf8_is_refused(client: TestClient, tmp_path: Path) -> None:
+    """Not taken as `query-�`, which names another directory."""
+    (tmp_path / "query-\ufffd").mkdir()
+    replaced = client.get(f"/api/files?path={tmp_path}/query-%EF%BF%BD")
+    assert replaced.status_code == 200, replaced.text
+    response = client.get(f"/api/files?path={tmp_path}/query-%FF")
+    assert (response.status_code, response.json()["error"]) == (
+        400,
+        f"the query is not UTF-8: path={tmp_path}/query-\\xff; encode it in UTF-8",
+    )
+
+
+def _with_query(client: TestClient, query: bytes) -> TestClient:
+    """A client whose requests carry `query` as given, bytes that are not ASCII too, which an HTTP
+    client percent-encodes, and uvicorn (by h11) refuses, as ASGI has the query percent-encoded."""
+
+    async def sent(scope: Scope, receive: Receive, send: Send) -> None:
+        await client.app({**scope, "query_string": query}, receive, send)
+
+    return TestClient(sent, base_url=str(client.base_url), headers=dict(client.headers))
+
+
+def test_a_route_refuses_a_query_with_raw_bytes_not_utf8_too() -> None:
+    """Where no Guard comes first, as the routes do not rely on it."""
+    router = APIRouter(route_class=api._UTF8Route)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    @router.get("/q")
+    def asked(path: str) -> str:
+        return path
+
+    bare = FastAPI()
+    bare.include_router(router)
+    response = _with_query(TestClient(bare), b"path=/tmp/raw-\xff").get("/q")
+    assert (response.status_code, response.json()["detail"]) == (
+        400,
+        "the query is not UTF-8: path=/tmp/raw-\\xff; encode it in UTF-8",
+    )
+
+
+def test_a_query_in_raw_utf8_is_taken_as_utf8(client: TestClient, tmp_path: Path) -> None:
+    """Not as Latin-1, which would take it for `cafÃ©`."""
+    (tmp_path / "café").mkdir()
+    (tmp_path / "café" / "inside").touch()
+    query = b"path=" + os.fsencode(tmp_path / "café")
+    response = _with_query(client, query).get("/api/files")
+    assert response.status_code == 200, response.text
+    assert [entry["name"] for entry in response.json()["entries"]] == ["inside"]
+
+
+def _posted(client: TestClient, body: bytes) -> tuple[int, str]:
+    """The status and error of creating a Terminal with this body."""
+    response = client.post(
+        "/api/terminals", content=body, headers={"Content-Type": "application/json"}
+    )
+    return response.status_code, response.json()["error"]
+
+
+_ASCII = '{"directory": "/tmp"}'
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # JSON escapes lone surrogates, which are not Unicode text: as a directory, or a key
+        b'{"directory": "/tmp/\\udcff"}',
+        b'{"directory": "/tmp/\\ud800"}',
+        b'{"\\ud800": 1}',
+        b'{"directory": "/tmp/\xff"}',
+        # `json` takes these, by their first bytes, with a BOM or without
+        _ASCII.encode("utf-16"),
+        _ASCII.encode("utf-16-le"),
+        _ASCII.encode("utf-16-be"),
+        _ASCII.encode("utf-32-le"),
+        _ASCII.encode("utf-32-be"),
+        b'{"directory": ',
+    ],
+)
+def test_a_body_not_json_in_utf8_is_refused(client: TestClient, body: bytes) -> None:
+    status, error = _posted(client, body)
+    assert status == 400
+    # Pydantic says why; its words are only shown
+    assert re.fullmatch(
+        r"the body is not JSON in UTF-8 \(.+ at line 1 column \d+\); send JSON in UTF-8", error
+    )
+
+
+def test_a_body_in_utf8_is_taken_whole(client: TestClient) -> None:
+    """Text that is not ASCII, also as a surrogate pair escaped, as JSON writes `😀`."""
+    body = '{"directory": "café-\\ud83d\\ude00"}'.encode()
+    assert _posted(client, body) == (400, "directory café-😀 is not absolute")
+
+
+def test_a_token_file_not_utf8_is_renewed(
+    client: TestClient, paths: Paths, caplog: pytest.LogCaptureFixture
+) -> None:
+    paths.token.write_bytes(b"\xff\n")
+    response = client.get("/api/info")
+    assert response.status_code == 401  # with the token before
+    renewed = token.token(paths)
+    assert (
+        client.get("/api/info", headers={"Authorization": f"Bearer {renewed}"}).status_code == 200
+    )
+    assert f"the token in {paths.token} is not UTF-8" in caplog.text
 
 
 def test_changes_refused(client: TestClient, repo: Path) -> None:

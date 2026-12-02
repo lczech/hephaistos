@@ -4,6 +4,7 @@ One per Machine, in its data directory, readable only by its user. Whoever can l
 user, e.g. over SSH, can read it (`hephaistos daemon token`); nobody else can.
 """
 
+import logging
 import secrets
 from pathlib import Path
 
@@ -12,12 +13,17 @@ from hephaistos.core.utils.paths import Paths, private_directory, write_atomical
 TOKEN_BYTES = 32  # random bytes; 43 characters of URL-safe base64
 MODE = 0o600
 
+log = logging.getLogger(__name__)
+
 
 def _read(path: Path) -> str | None:
-    """The token in `path`; None if there is none, or the file is empty."""
+    """The token in `path`; None if there is none, or the file is empty or not UTF-8."""
     try:
         return path.read_text(encoding="utf-8").strip() or None
     except FileNotFoundError:
+        return None
+    except UnicodeDecodeError as error:  # not one we wrote: renewed, as if empty
+        log.warning("the token in %s is not UTF-8 (%s): renewing it", path, error.reason)
         return None
 
 
@@ -35,7 +41,7 @@ def token(paths: Paths) -> str:
     path = paths.token
     if (found := _read(path)) is not None:
         return found
-    if path.exists():  # empty: holding no token
+    if path.exists():  # holding no token: empty, or not UTF-8
         return renew(paths)
     private_directory(path.parent)
     value = secrets.token_urlsafe(TOKEN_BYTES)

@@ -294,6 +294,7 @@ def test_a_write_by_another_process_has_the_daemon_look_at_terminals_that_close(
         ({"token": "nope"}, "wrong token; see `hephaistos daemon token`"),
         ({"hello": "there"}, "no token; see `hephaistos daemon token`"),
         ("not JSON", "no token; see `hephaistos daemon token`"),
+        ('{"token": "\\ud800"}', "no token; see `hephaistos daemon token`"),  # not Unicode
     ],
 )
 def test_needs_the_token_first(

@@ -49,8 +49,13 @@ class Counts:
 
 
 def shown_request(request: Request) -> str:
-    """A request's method and path as logged: with its query decoded, but never a token."""
-    pairs = urllib.parse.parse_qsl(request.url.query, keep_blank_values=True)
+    r"""A request's method and path as logged: with its query decoded, but never a token.
+
+    Bytes that are not UTF-8 show as `\xff`, so that the query is the one the request sent.
+    """
+    pairs = urllib.parse.parse_qsl(
+        request.url.query, keep_blank_values=True, errors="backslashreplace"
+    )
     query = "&".join(
         f"{name}={'…' if name.strip().lower() in HIDDEN else value}" for name, value in pairs
     )

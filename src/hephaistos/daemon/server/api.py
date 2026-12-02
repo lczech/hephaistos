@@ -9,14 +9,17 @@ shows them. The files of a Directory, by its absolute path, anywhere this user m
 import asyncio
 import logging
 import socket
+import urllib.parse
 import uuid
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Literal, TypedDict, cast
+from typing import Annotated, Any, Literal, TypedDict, cast, override
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import Field
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.routing import APIRoute
+from pydantic import Field, JsonValue, TypeAdapter, ValidationError
+from starlette.datastructures import QueryParams
 
 from hephaistos.core import config, serialize
 from hephaistos.core.db import raw
@@ -66,6 +69,7 @@ from hephaistos.core.utils import (
 )
 from hephaistos.core.utils.logs import LevelName, ProcessName
 from hephaistos.core.utils.paths import Paths, short_path
+from hephaistos.core.utils.text import escaped
 from hephaistos.daemon import checks, report
 from hephaistos.daemon.about import about as about_of
 from hephaistos.daemon.report import DaemonJson, StatusJson
@@ -80,11 +84,71 @@ DEFAULT_ROWS = 20  # as `db dump` shows
 DEFAULT_RECORDS = 50  # as `log show` shows
 DEFAULT_COMMITS = 50  # a page of a history
 
+
+#: A JSON body: Pydantic refuses one not in UTF-8, or holding a lone surrogate escaped.
+_JSON_BODY: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
+
+
+class _UTF8Request(Request):
+    r"""A request whose query and JSON body hold only UTF-8, as names and paths in them must.
+
+    Starlette replaces bytes that are not UTF-8 in a query with `�`, which may name another
+    file, and parses a body by `json`, which takes lone surrogates escaped, as `\udcff`, and
+    other encodings. Here the query is decoded strictly, and the body parsed by Pydantic, which
+    takes UTF-8 only: either refused with 400, where FastAPI reads them.
+    """
+
+    @property
+    @override
+    def query_params(self) -> QueryParams:
+        if not hasattr(self, "_query_params"):
+            sent = cast("bytes", self.scope["query_string"])
+            try:
+                # Percent-encoded, as ASGI has it; any other byte as Starlette takes it, as UTF-8.
+                query = sent.decode()
+                pairs = urllib.parse.parse_qsl(query, keep_blank_values=True, errors="strict")
+            except UnicodeDecodeError:
+                text = sent.decode(errors="backslashreplace")
+                shown = urllib.parse.unquote(text, errors="backslashreplace")
+                raise HTTPException(
+                    400, f"the query is not UTF-8: {escaped(shown)}; encode it in UTF-8"
+                ) from None
+            self._query_params = QueryParams(pairs)
+        return self._query_params
+
+    @override
+    async def json(self) -> object:
+        if not hasattr(self, "_json"):
+            try:
+                self._json = _JSON_BODY.validate_json(await self.body())
+            except ValidationError as error:
+                found = error.errors(include_url=False)[0]
+                why = found.get("ctx", {}).get("error", found["msg"])
+                raise HTTPException(
+                    400, f"the body is not JSON in UTF-8 ({escaped(why)}); send JSON in UTF-8"
+                ) from None
+        return self._json
+
+
+class _UTF8Route(APIRoute):
+    """A route that reads its request as `_UTF8Request`, as FastAPI has it for custom requests."""
+
+    @override
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def handled(request: Request) -> Response:
+            return await handler(_UTF8Request(request.scope, request.receive))
+
+        return handled
+
+
 # Every answer other than success has one shape; declaring it also replaces the 422 of FastAPI,
 # which this Server never sends (`app.py` answers invalid parameters with 400).
 router = APIRouter(
     prefix="/api",
     responses={"default": {"model": ErrorJson, "description": "Not a success: the error"}},
+    route_class=_UTF8Route,
 )
 
 type Observe = Callable[[Trigger], Awaitable[Done | PassFailed]]  # the Watcher's pass
