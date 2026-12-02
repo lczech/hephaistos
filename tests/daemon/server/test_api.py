@@ -100,6 +100,16 @@ def test_needs_the_token(
     assert re.fullmatch(r"GET /api/info 200 \d+ ms", messages[3])
 
 
+def test_a_malformed_host_is_refused(client: TestClient, counts: Counts) -> None:
+    """As another host is: `localhost` with a port that is no number."""
+    malformed = client.get("/api/info", headers={"Host": "localhost:bogus"})
+    assert (malformed.status_code, malformed.json()["error"]) == (
+        400,
+        "host localhost:bogus not allowed: this server accepts only localhost",
+    )
+    assert counts.refused == 1
+
+
 def test_the_token_counts_only_in_the_header(
     paths: Paths, client: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:

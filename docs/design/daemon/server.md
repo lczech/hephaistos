@@ -49,6 +49,7 @@ Refusals are logged as warnings, never with the token.
 
 Requests must name `localhost` or `127.0.0.1` as their host, against DNS rebinding.
 The check covers all requests, also those for the GUI's files.
+The Host header is read as the authority of a URL, by `urllib.parse.urlsplit`: it must be that whole, a host and maybe a port in range, without user information; the host, in any case as host names are, must be one of the two exactly, so `localhost.` and `[::1]` are refused, as are a missing or malformed header, e.g. `localhost:bogus`.
 
 ## Answers
 

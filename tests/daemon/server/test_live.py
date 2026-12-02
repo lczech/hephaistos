@@ -390,6 +390,7 @@ def test_websockets_that_give_no_token_in_time_wait_no_longer(
     [
         ({"Origin": "https://evil.example"}, "only the page of this server may connect"),
         ({"Host": "evil.example:8264"}, "host evil.example not allowed"),
+        ({"Host": "localhost:bogus"}, "host localhost:bogus not allowed"),  # malformed
     ],
 )
 def test_refuses_other_pages_and_hosts(

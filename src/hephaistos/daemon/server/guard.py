@@ -22,6 +22,7 @@ from starlette.requests import HTTPConnection
 from hephaistos.core.db.sessions import read_session
 from hephaistos.core.registry import machines
 from hephaistos.core.utils.paths import Paths
+from hephaistos.core.utils.text import escaped
 from hephaistos.daemon.server import web
 from hephaistos.daemon.server.errors import error_response
 from hephaistos.daemon.server.token import TokenFile, matches
@@ -63,17 +64,28 @@ def shown_request(request: Request) -> str:
     return f"{request.method} {request.url.path}{f'?{query}' if query else ''}"
 
 
-def _hostname(connection: HTTPConnection) -> str:
-    """The host a request or live connection names, without the port."""
-    host = connection.headers.get("host", "")
-    return host.rpartition(":")[0] if ":" in host else host
-
-
 def _foreign_host(connection: HTTPConnection) -> str | None:
-    """Why a request or live connection is refused for the host it names; None if it is not."""
-    if (host := _hostname(connection)) not in HOSTS:
-        return f"host {host} not allowed: this server accepts only localhost"
-    return None
+    """Why a request or live connection is refused for the host it names; None if it is not.
+
+    The Host header is read as the authority of a URL, by `urlsplit`: it must be that whole, a
+    host and maybe a port in range, without user information, and the host one of HOSTS, which
+    `hostname` gives in lowercase. Anything else, missing or malformed too, is refused.
+    """
+    given = connection.headers.get("host")
+    if given is None:
+        return "no host given: this server accepts only localhost"
+    try:
+        parts = urllib.parse.urlsplit(f"//{given}")
+        _ = parts.port  # raises ValueError for a port that is not a number in range
+    except ValueError:
+        parts = None
+    if parts is None or parts.netloc != given or parts.username is not None:
+        host = given  # malformed: as given
+    elif parts.hostname in HOSTS:
+        return None
+    else:
+        host = parts.hostname or ""
+    return f"host {escaped(host)} not allowed: this server accepts only localhost"
 
 
 def _wrong_token(given: str | None, token: str) -> str | None:
