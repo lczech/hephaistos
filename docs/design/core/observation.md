@@ -23,6 +23,7 @@ A git is stopped so too where its caller gives up, e.g. on Ctrl+C, which no long
 Other commands that hephaistos runs and waits for, e.g. `ps` and `systemctl`, run so too.
 Then one write session stores the results, keeping any State another process observed meanwhile.
 Commands run with `GIT_OPTIONAL_LOCKS=0`, so they never block the user's own.
+git prints commit messages in UTF-8, as we decode its output, whatever the repository or the user set (`-c i18n.logOutputEncoding=UTF-8`).
 
 ## Conditions
 

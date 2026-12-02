@@ -24,7 +24,7 @@ from support import clone, create, git, needs_git
 
 def _commit(repo: Path, message: str, files: dict[str, str] | None = None) -> str:
     for path, text in (files or {}).items():
-        (repo / path).write_text(text)
+        (repo / path).write_text(text, encoding="utf-8")
     git(repo, "add", "--all")
     return support.commit(repo, message)
 
@@ -273,6 +273,15 @@ def test_bodies_of_commits_git_still_has(repo: Path) -> None:
     assert git_facts.bodies(repo, []) == {}
 
 
+def test_messages_in_utf8_whatever_git_is_set_to_show_them_in(repo: Path) -> None:
+    head = support.commit(repo, "café", "--message", "Crème.")
+    git(repo, "config", "i18n.logOutputEncoding", "ISO-8859-1")
+    plain = ["git", "-C", str(repo), "log", "-1", "--format=%s"]
+    assert subprocess.run(plain, capture_output=True, check=True).stdout == b"caf\xe9\n"
+    shown = commit(repo, head).commit
+    assert (shown and shown.subject, git_facts.bodies(repo, [head])) == ("café", {head: "Crème."})
+
+
 def _dated(repo: Path, message: str, parents: list[str], when: int) -> str:
     """A commit of the empty tree, authored and committed `when` seconds after a day in 2023."""
     tree = git(repo, "write-tree")
@@ -281,7 +290,9 @@ def _dated(repo: Path, message: str, parents: list[str], when: int) -> str:
     args = ["git", "-C", str(repo), "commit-tree", tree, "-m", message]
     for parent in parents:
         args += ["-p", parent]
-    return subprocess.run(args, check=True, capture_output=True, text=True, env=env).stdout.strip()
+    return subprocess.run(
+        args, check=True, capture_output=True, encoding="utf-8", env=env
+    ).stdout.strip()
 
 
 @pytest.fixture

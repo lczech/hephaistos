@@ -109,7 +109,8 @@ def _command(path: Path, args: tuple[str, ...]) -> tuple[list[str], dict[str, st
     # whose index stat data is stale is rehashed on every run, until the user's git refreshes it.
     env = {key: value for key, value in os.environ.items() if key not in LOCAL_VARIABLES}
     env["GIT_OPTIONAL_LOCKS"] = "0"
-    return [executable, "-C", str(path), *args], env
+    # Commit messages in UTF-8, as we decode them, whatever `i18n.logOutputEncoding` says.
+    return [executable, "-C", str(path), "-c", "i18n.logOutputEncoding=UTF-8", *args], env
 
 
 def _timed_out(path: Path, args: tuple[str, ...], started: float, timeout: float) -> GitError:
