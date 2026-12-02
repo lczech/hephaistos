@@ -29,6 +29,7 @@ from hephaistos.core.terminals.tmux import SIZED, TmuxKeeper, installation
 from hephaistos.core.utils import scopes
 from hephaistos.core.utils.paths import Paths
 from support import (
+    Gate,
     Reaped,
     cli_json,
     clone,
@@ -735,15 +736,16 @@ def test_a_shell_that_closed_already(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
 def test_a_command_still_starting(
-    keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gate: Gate
 ) -> None:
-    """Said as found: created, with what it was given; it ends a moment later, staying."""
-    monkeypatch.setattr(TmuxKeeper, "user_manager", slow_user_manager(tmp_path))
+    """Said as found: created, with what it was given; it ends once it starts, staying."""
+    monkeypatch.setattr(TmuxKeeper, "user_manager", slow_user_manager(gate))
     lines = ok("create", "-n", "typo", "-d", str(tmp_path), "--", "no-such-program-hephaistos")
     assert lines == [
         f"Created terminal typo in {tmp_path}, with command: no-such-program-hephaistos",
         "  attach with: hephaistos terminal attach typo",
     ]
+    gate.open()
     eventually(lambda: keeper.session("typo").ending)
     assert ok("list")[1].split()[:3] == ["typo", "ended", "(status"]
 

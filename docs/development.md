@@ -177,6 +177,7 @@ pytest keeps the temporary directories of failed tests only (`tmp_path_retention
 CI puts them outside the checkout (`--basetemp`), where git would take the checkout for the repository of a test that has none, and uploads them when a test fails, one artifact per Python version.
 Tests marked `tmux` run real tmux, each on a socket of its own, its server ended afterwards; `scripts/test_tmux_versions.sh` runs them with every tmux minor version since 3.2a, installed from conda-forge by micromamba.
 tmux needs its socket, which the Claude Code sandbox blocks: run them outside it.
+A script that must act only after a step of the test, e.g. once its Terminal was observed, waits at a `Gate` (`tests/support.py`), a FIFO that the test opens then, never for a time, which a loaded machine can exceed.
 Hypothesis generates names, paths, arguments and values, and checks that they reach tmux and the program intact and come back so, with each tmux version.
 Tests marked `stress` race processes against each other, e.g. a soak test creating, renaming and killing Terminals at random while another process observes; races show under load, so `scripts/test_under_load.sh` runs them in a loop while the whole suite runs beside them, and CI does so on every push.
 Where the systemd user manager answers, a few of them also check the scopes of the Terminals; elsewhere those skip.

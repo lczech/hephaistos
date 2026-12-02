@@ -27,6 +27,7 @@ from hephaistos.core.utils.ids import Timestamp, new_id
 from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.scopes import UserManager
 from support import (
+    Gate,
     Reaped,
     Spawn,
     eventually,
@@ -202,9 +203,10 @@ def settled(keeper: TmuxKeeper, monkeypatch: pytest.MonkeyPatch) -> TmuxKeeper:
 
 
 @pytest.fixture
-def slow(keeper: TmuxKeeper, tmp_path: Path) -> TmuxKeeper:
-    """A Keeper on the same socket, with slow scopes; see `slow_user_manager`."""
-    return keeper_like(keeper, detect_user_manager=lambda: slow_user_manager(tmp_path))
+def slow(keeper: TmuxKeeper, gate: Gate) -> TmuxKeeper:
+    """A Keeper on the same socket, with scopes that start what they run once `gate` opens; see
+    `slow_user_manager`."""
+    return keeper_like(keeper, detect_user_manager=lambda: slow_user_manager(gate))
 
 
 @pytest.mark.parametrize(
@@ -228,12 +230,13 @@ def test_a_command_that_ended_already_is_created_ended(
 
 
 def test_a_command_still_starting_is_created_open(
-    set_up: Paths, slow: TmuxKeeper, proj: Path
+    set_up: Paths, slow: TmuxKeeper, proj: Path, gate: Gate
 ) -> None:
     """Then it ends as any command does, staying with its screen."""
     command = ["no-such-program-hephaistos"]
     created = actions.create(set_up, proj, name="quick", command=command, keeper=slow)
     assert created.status is TerminalStatus.OPEN  # its wrapper still waits
+    gate.open()
     eventually(lambda: slow.session("quick").ending)
     actions.observer.observe(set_up, slow)
     state = stored(set_up)["quick"]
@@ -254,12 +257,13 @@ def test_a_shell_that_closed_already(set_up: Paths, settled: TmuxKeeper, proj: P
 
 
 def test_a_shell_still_starting_is_created_open(
-    set_up: Paths, slow: TmuxKeeper, proj: Path
+    set_up: Paths, slow: TmuxKeeper, proj: Path, gate: Gate
 ) -> None:
     """Then it closes as any shell that exits does."""
     environment = {"SHELL": "/bin/false"}
     created = actions.create(set_up, proj, name="quick", keeper=slow, environment=environment)
     assert created.status is TerminalStatus.OPEN
+    gate.open()
     eventually(lambda: not slow.sessions())
     actions.observer.observe(set_up, slow)
     assert stored(set_up) == {}
@@ -1072,11 +1076,13 @@ def test_close_an_ended_one_whose_session_went(
 
 
 def test_a_command_that_ends_while_running_is_kept(
-    set_up: Paths, keeper: TmuxKeeper, proj: Path
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, gate: Gate
 ) -> None:
     """With how and when, through observations that come after."""
-    actions.create(set_up, proj, name="job", command=["sh", "-c", "sleep 0.5; kill -TERM $$"])
+    command = ["sh", "-c", f"read _ < {gate.quoted}; kill -TERM $$"]
+    actions.create(set_up, proj, name="job", command=command)
     assert stored(set_up)["job"].status is TerminalStatus.OPEN
+    gate.open()
     eventually(lambda: keeper.session("job").ending)
     for _ in range(3):
         actions.observer.observe(set_up, keeper)
@@ -1220,14 +1226,18 @@ def test_a_closing_one_shows_nothing(
 
 
 def test_an_ended_one_closed_with_a_job_left_is_closing(
-    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped
+    set_up: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped, gate: Gate
 ) -> None:
     """A job its command left, e.g. by nohup, keeps it closing too, once closed by hephaistos."""
-    # Its shell waits for nohup to ignore SIGHUP, which its end sends to its process group.
-    script = "nohup sleep 600 >/dev/null 2>&1 & sleep 0.5; exit 1"
+    script = f"nohup sleep 600 >/dev/null 2>&1 & read _ < {gate.quoted}; exit 1"
     created = actions.create(set_up, proj, name="job", command=["sh", "-c", script], keeper=keeper)
+    # Its shell ends once nohup ignores SIGHUP, which that end sends to its process group: nohup
+    # runs sleep only then.
+    variable = ("HEPHAISTOS_TERMINAL", str(created.id))
+    eventually(lambda: "sleep" in [process.name for process in processes.with_variable(*variable)])
+    gate.open()
     eventually(lambda: keeper.session("job").ending)
-    left = processes.with_variable("HEPHAISTOS_TERMINAL", str(created.id))
+    left = processes.with_variable(*variable)
     reaped.extend(process.pid for process in left)
     assert [process.name for process in left] == ["sleep"]
     closed = actions.close(set_up, "job", keeper=keeper)

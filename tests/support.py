@@ -1,7 +1,8 @@
 """Helpers for tests: names that are not UTF-8, git repositories, running the CLI as its entry
 point does, free ports, a stand-in for the Watcher, the API's schema, systemd's answers, a
-checkout with a Desktop, the texts of tracked files, waiting for a condition, signals to the
-processes of a test, and those it leaves behind."""
+checkout with a Desktop, the texts of tracked files, waiting for a condition, gates that hold a
+script until the test lets it go on, signals to the processes of a test, and those it leaves
+behind."""
 
 import contextlib
 import errno
@@ -10,6 +11,7 @@ import json
 import os
 import re
 import select
+import shlex
 import signal
 import socket
 import subprocess
@@ -293,12 +295,32 @@ def eventually[T](check: Callable[[], T | None], timeout: float = 20.0) -> T:
     return result
 
 
-def slow_user_manager(directory: Path) -> UserManager:
-    """A user manager whose `systemd-run` is a stand-in, in `directory`, that starts what it runs
-    only after 0.3 s: as slow as systemd can be, which the observation after creating a Terminal
-    comes before. Never the systemd of the user."""
-    wrapper = directory / "slow-systemd-run"
-    script = 'while [ "$1" != -- ]; do shift; done; shift; sleep 0.3; exec "$@"'
+class Gate:
+    """A FIFO at which a script waits, `read _ < path`, until the test opens it: so what the
+    script does next comes after a step of the test however loaded the machine, never after a
+    time it could miss."""
+
+    def __init__(self, path: Path) -> None:
+        os.mkfifo(path)
+        self.path = path
+        self.quoted = shlex.quote(str(path))  # for a script
+
+    def open(self) -> None:
+        """Lets the script go on; waits until the script opens the FIFO too, if it did not yet."""
+        with self.path.open("w", encoding="utf-8") as fifo:
+            fifo.write("\n")
+
+
+def slow_user_manager(gate: Gate) -> UserManager:
+    """A user manager whose `systemd-run` is a stand-in, beside `gate`, that starts the program of
+    a Terminal, in a scope it names (`--unit`), only once `gate` opens, and the tmux server at
+    once: as slow as systemd can be, so that the observation after creating a Terminal comes
+    before. For one Terminal; never the systemd of the user."""
+    wrapper = gate.path.parent / "slow-systemd-run"
+    script = (
+        f'while [ "$1" != -- ]; do case "$1" in --unit=*) read _ < {gate.quoted};; esac; shift;'
+        ' done; shift; exec "$@"'
+    )
     shell_script(wrapper, script)
     return UserManager(str(wrapper), dict(os.environ))
 

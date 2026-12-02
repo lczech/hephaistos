@@ -40,6 +40,7 @@ from hephaistos.core.terminals.keeper import (
 )
 from hephaistos.core.terminals.tmux import TmuxKeeper
 from support import (
+    Gate,
     Reaped,
     eventually,
     keeper_like,
@@ -291,11 +292,13 @@ def replayed(keeper: TmuxKeeper, tmp_path: Path, data: bytes, size: tuple[int, i
     replay = tmp_path / f"{name}.bin"
     replay.write_bytes(data)
     done = tmp_path / f"{name}.done"
-    script = f"sleep 0.3; stty -opost; cat {replay}; touch {done}; exec sleep 600"
+    sized = Gate(tmp_path / f"{name}.sized")
+    script = f"read _ < {sized.quoted}; stty -opost; cat {replay}; touch {done}; exec sleep 600"
     columns, rows = map(str, size)
     tmux(keeper, "new-session", "-d", "-s", name, "-x", columns, "-y", rows, "sh", "-c", script)
     # tmux 3.2a starts a detached session at its default size, whatever -x and -y say.
     tmux(keeper, "resize-window", "-t", f"={name}:", "-x", columns, "-y", rows)
+    sized.open()
     eventually(done.exists)
     return f"={name}:"
 

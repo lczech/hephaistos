@@ -50,6 +50,7 @@ from hephaistos.core.utils import processes
 from hephaistos.core.utils import scopes as scopes_module
 from hephaistos.core.utils.scopes import UserManager
 from support import (
+    Gate,
     Reaped,
     eventually,
     everything,
@@ -866,11 +867,12 @@ def test_a_session_made_by_hand_counts_as_a_shell(keeper: TmuxKeeper, tmp_path: 
     assert ending(keeper, "ours").exit_status == 1
 
 
-def test_a_pane_split_by_hand_closes_alone(keeper: TmuxKeeper, tmp_path: Path) -> None:
+def test_a_pane_split_by_hand_closes_alone(keeper: TmuxKeeper, tmp_path: Path, gate: Gate) -> None:
     """A shell in a pane added by hand closes when it exits, as tmux does; the Terminal stays."""
     new(keeper, "api", tmp_path, "sleep", "600")
-    tmux(keeper, "split-window", "-t", "=api:", "sh -c 'sleep 0.2; exit 1'")
+    tmux(keeper, "split-window", "-t", "=api:", "sh", "-c", f"read _ < {gate.quoted}; exit 1")
     assert keeper.session("api").panes == 2
+    gate.open()
     assert eventually(lambda: keeper.session("api").panes == 1)
     assert keeper.session("api").ending is None
 

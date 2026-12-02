@@ -26,6 +26,7 @@ from hephaistos.core.utils.paths import HOME_VARIABLE, PATH_VARIABLES, Paths
 from hephaistos.desktop import apparmor
 from support import (
     KILLED_END,
+    Gate,
     Reaped,
     Spawn,
     clone,
@@ -243,6 +244,12 @@ def paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Paths:
 def raw(tmp_path: Path) -> str:
     """`support.RAW`, a name holding a byte that is not UTF-8, which `tmp_path` takes."""
     return raw_name(tmp_path)
+
+
+@pytest.fixture
+def gate(tmp_path: Path) -> Gate:
+    """A `support.Gate` in `tmp_path`, at which a script waits until the test opens it."""
+    return Gate(tmp_path / "gate")
 
 
 @pytest.fixture

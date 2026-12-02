@@ -17,7 +17,7 @@ from hephaistos.core.utils import scopes
 from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.scopes import UserManager
 from hephaistos.daemon.watcher import worker
-from support import Reaped, Spawn, eventually, executable, keeper_like, stored, tmux
+from support import Gate, Reaped, Spawn, eventually, executable, keeper_like, stored, tmux
 
 pytestmark = pytest.mark.tmux
 
@@ -67,13 +67,14 @@ def test_created_then_ended(machine: Paths, keeper: TmuxKeeper, boot: Path, tmp_
 
 
 def test_one_that_cannot_be_read_keeps_its_row(
-    machine: Paths, keeper: TmuxKeeper, boot: Path, tmp_path: Path
+    machine: Paths, keeper: TmuxKeeper, boot: Path, tmp_path: Path, gate: Gate
 ) -> None:
     odd = tmp_path / "x\t\x1f\ty"  # the separator of our listing, exactly
     odd.mkdir()
-    script = 'sleep 1; cd "$1" && exec sleep 600'  # listed first, as created
+    script = f'read _ < {gate.quoted}; cd "$1" && exec sleep 600'  # listed first, as created
     keeper.create(uuid.uuid4(), "api", tmp_path, ["sh", "-c", script, "sh", str(odd)], {})
     observe(machine, keeper, boot)
+    gate.open()
     eventually(lambda: not keeper.sessions())  # listed, but no longer read
     assert keeper.listing().unreadable
     result = observe(machine, keeper, boot)
@@ -86,17 +87,18 @@ def test_one_that_cannot_be_read_keeps_its_row(
 
 
 def test_one_whose_directory_cannot_be_looked_at_keeps_its_row(
-    machine: Paths, keeper: TmuxKeeper, boot: Path, tmp_path: Path
+    machine: Paths, keeper: TmuxKeeper, boot: Path, tmp_path: Path, gate: Gate
 ) -> None:
     """Its current directory, as tmux prints it, holds what may be an escape, `\\b`, but its
     parent cannot be searched, so whether that path exists cannot be told: the others go on."""
     locked = tmp_path / "locked"
     odd = locked / "a\\b"
     odd.mkdir(parents=True)
-    script = 'sleep 1; cd "$1" && exec sleep 600'  # listed first, as created
+    script = f'read _ < {gate.quoted}; cd "$1" && exec sleep 600'  # listed first, as created
     keeper.create(uuid.uuid4(), "api", tmp_path, ["sh", "-c", script, "sh", str(odd)], {})
     observe(machine, keeper, boot)
     before = stored(machine)["api"]
+    gate.open()
     eventually(lambda: keeper.session("api").current_directory == odd)
     locked.chmod(0)
     try:
