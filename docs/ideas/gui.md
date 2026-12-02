@@ -52,6 +52,8 @@ A setting for self-hosted forges (e.g. `web.hosts`), and maybe Clones that link 
 
 A service worker (e.g. `vite-plugin-pwa`) that keeps the files of the page, and the TanStack cache persisted, to show last-known data with its time.
 A rebuilt GUI must replace the cached one.
+An HTTPS proxy in front of the Server, e.g. Tailscale Serve, is refused by its checks of Host and Origin (`daemon/server/guard.py`): the page has an `https://` origin, and the Host is not localhost.
+Allowing one needs the trusted external origins configured, never forwarded headers trusted because the connection comes from loopback, where other users connect too, and never `*`.
 
 ## Upstream
 

@@ -41,6 +41,13 @@ What the platform does not promise, where we rely on it: the filesystem, the clo
 - The Desktop follows the token by watching its directory, which holds the inode it watched: a data directory replaced while the Desktop runs, renamed away and made again, is followed no more.
   Watching a directory above it, and watching anew when the data directory changes, would follow it, if replacing it while the Desktop runs is to be supported.
 
+## Machines shared with other users
+
+Found 2026-12-02 by an audit of authentication; the user knows of it and wants it kept as it is for now.
+The GUI trusts its origin, `http://127.0.0.1:<port>`, after `daemon token --url` checked who listens there: once that port is released, e.g. as the Daemon stops or an SSH forward ends, another user of the Machine may listen on it and receive the token from a GUI still open, in its requests and as its live connection and streams connect again, and from `localStorage`, for a page loaded again from there.
+`browse` passes the link with the token to the browser on its command line, which other users may read (`/proc/<pid>/cmdline`).
+A fix needs a design of trust, not a check more: e.g. TLS whose trust comes through SSH, a private socket, or a handoff used once.
+
 ## Data, not messages
 
 The principle is in [development.md](../development.md#principles): decide from what a program gives as data (exit codes, formats we choose, state we check), never from its messages; the user asked for a sweep of it (2026-11-27).
