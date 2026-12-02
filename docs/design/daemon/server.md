@@ -114,6 +114,8 @@ Where a file's history ends, its oldest commit is checked for having renamed it.
 It also names the commit of a hash searched for, with where it is.
 `all=` walks all branches and tags, as `git log --all` does.
 Refs come with their short and full names.
+Refs whose names are not UTF-8 are left out, and counted by kind in `skipped` of `/api/history`; so are the HEADs of Checkouts in the graph whose paths or Branches are not, counted in `skipped` of `/api/graph` with its local Branches left out, each once: a GUI would name them again with their bytes replaced, which may be other refs.
+The history of a Checkout on such a Branch is refused, as its changes are.
 
 ## Files
 

@@ -6,6 +6,7 @@ whose message has all of its words, in any order and case.
 """
 
 import contextlib
+import logging
 import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
@@ -15,7 +16,9 @@ from typing import Literal
 
 from hephaistos.core.utils import changes, git
 from hephaistos.core.utils.errors import HephaistosError
-from hephaistos.core.utils.text import utf8
+from hephaistos.core.utils.text import check_utf8, escaped, is_utf8, utf8
+
+log = logging.getLogger(__name__)
 
 type RefKind = Literal["branch", "remote", "tag"]
 # Orders listing a commit only after all its children, as a graph needs: newest first otherwise,
@@ -81,6 +84,7 @@ class Refs:
     head: str | None  # its commit; None before the first
     branch: str | None  # None when detached
     refs: tuple[Ref, ...]
+    skipped: tuple[RefKind, ...] = ()  # the kind of each ref left out, as its name is not UTF-8
 
     def at(self, commit: str) -> tuple[Ref, ...]:
         """The refs pointing at a commit."""
@@ -108,7 +112,11 @@ class History:
 
 
 def refs(top: Path) -> Refs:
-    """The Checkout's HEAD, branches, remote-tracking branches and tags."""
+    """The Checkout's HEAD, branches, remote-tracking branches and tags.
+
+    Not refs whose names are not UTF-8, counted by kind: they would be named again with their
+    bytes replaced, which may name another; raises NotUTF8Error if that of HEAD's branch is not.
+    """
     head = git.run(top, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
     branch = git.run(top, "symbolic-ref", "--quiet", "--short", "HEAD")
     listed = git.read(
@@ -119,25 +127,29 @@ def refs(top: Path) -> Refs:
         *(prefix for prefix, _ in _KINDS),
     )
     found: list[Ref] = []
+    skipped: list[RefKind] = []
     for line in listed.splitlines():
         name, target, peeled, symref = line.split("\0")
-        if symref:  # `origin/HEAD`, naming another
+        if symref or not (kind_name := _kind_name(name)):  # e.g. `origin/HEAD`, naming another
             continue
-        if kind_name := _kind_name(name):
-            found.append(Ref(kind_name[1], utf8(name), kind_name[0], peeled or target))
+        if is_utf8(name):
+            found.append(Ref(kind_name[1], name, kind_name[0], peeled or target))
+        else:
+            log.warning("left out ref %s in %s: its name is not UTF-8", escaped(name), top)
+            skipped.append(kind_name[0])
     found.sort(key=lambda ref: [kind for _, kind in _KINDS].index(ref.kind))  # stable: by date
-    return Refs(
-        head.stdout.strip() if head.returncode == 0 else None,
-        branch.stdout.strip() if branch.returncode == 0 and head.returncode == 0 else None,
-        tuple(found),
-    )
+    on = branch.stdout.strip() if branch.returncode == 0 and head.returncode == 0 else None
+    if on is not None:
+        check_utf8(on, "branch", "rename it with `git branch -m`")
+    commit = head.stdout.strip() if head.returncode == 0 else None
+    return Refs(commit, on, tuple(found), tuple(skipped))
 
 
 def _kind_name(name: str) -> tuple[RefKind, str] | None:
     """A ref's kind and short name, by its full name; None for others, e.g. a stash."""
     for prefix, kind in _KINDS:
         if name.startswith(prefix):
-            return kind, utf8(name.removeprefix(prefix))
+            return kind, name.removeprefix(prefix)
     return None
 
 
@@ -414,7 +426,7 @@ def _leading(top: Path, commit: str, known: Refs, *, count: int | None = None) -
         f"--contains={commit}",
         *(prefix for prefix, _ in _KINDS),
     )
-    names = {utf8(name) for name in listed.splitlines()}
+    names = set(listed.splitlines())  # those not UTF-8 are in no Ref
     return tuple(ref for ref in known.refs if ref.full in names)
 
 

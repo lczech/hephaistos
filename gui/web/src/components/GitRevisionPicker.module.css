@@ -161,7 +161,8 @@
 }
 
 .empty,
-.more {
+.more,
+.skipped {
   margin: 0;
   padding: var(--space-1);
   color: var(--text-muted);

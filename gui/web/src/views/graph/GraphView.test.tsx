@@ -83,6 +83,7 @@ const GRAPH: Schemas["GraphJson"] = {
     { name: "main", commit: hash("m"), ahead: null, behind: null, against: null },
   ],
   heads: [MAIN, FEATURE],
+  skipped: { branches: 0, heads: 0 },
 };
 
 /** With branch tips only: two commits of feature left out below its tip, none of main. */
@@ -274,12 +275,25 @@ describe("the Graph View", () => {
     ]);
     expect(asked(requests, "/api/graph").get("clone")).toBe("clone-proj");
     expect(screen.getByRole("heading")).toHaveTextContent("Graph: proj");
+    expect(screen.queryByText(/not shown: (its|their)/)).toBeNull(); // none left out
     // feature, the newest, beside lane 0, that of main; both HEADs of Checkouts, drawn larger.
     expect(nodes()).toEqual([
       { kind: "head", x: "11px" },
       { kind: "head", x: "-1px" },
       { kind: "commit", x: "-1px" },
     ]);
+  });
+
+  it("says which branches and checkouts the Server left out, as not UTF-8", async () => {
+    serveGraph({ graph: { ...GRAPH, skipped: { branches: 1, heads: 2 } } });
+    renderWithQueries(<Graph initial={{ clone: "clone-proj" }} />);
+    await drawn();
+    expect(
+      await screen.findByText(
+        "1 branch not shown: its name is not UTF-8. 2 checkouts not shown: their paths or branches are not UTF-8.",
+      ),
+    ).toBeInTheDocument();
+    await expectSettled();
   });
 
   it("lists by date once toggled, keeping it in the address", async () => {

@@ -16,7 +16,7 @@ import { LayoutToggle } from "../../components/list/LayoutToggle";
 import type { ListHandle } from "../../components/list/List";
 import { BarEnd, BarGroup, Refresh, ViewBar, ViewPage } from "../../components/ViewBar";
 import { pathParts } from "../../paths";
-import { numberText } from "../../text";
+import { numberText, skippedOfText } from "../../text";
 import { useNow } from "../../useNow";
 import { paramValue, paramValues, withParam } from "../address";
 import { Gone, isGone, LoadNote, useKeptError } from "../CheckoutError";
@@ -348,6 +348,14 @@ export function GraphView({ params, setParams, setTitle }: ViewProps) {
   } else if (history.data !== undefined && listed.length === 0) {
     message = hidden.length > 0 ? "No commits on the branches shown." : "No commits yet.";
   }
+  // Below the rows: the branches and Checkouts the Server left out, as their names are not UTF-8.
+  const left = known?.skipped;
+  const notes = [
+    left?.branches && skippedOfText([[left.branches, "branch", "branches"]]),
+    left?.heads &&
+      skippedOfText([[left.heads, "checkout"]], ["path or branch", "paths or branches"]),
+  ].flatMap((note) => (note ? [`${note}.`] : []));
+  message = [message, ...notes].filter(Boolean).join(" ") || null;
   if (isGone(error)) {
     return (
       <ViewPage>

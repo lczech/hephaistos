@@ -19,6 +19,7 @@ from hephaistos.core.utils.history import (
     history,
     refs,
 )
+from hephaistos.core.utils.text import NotUTF8Error
 from support import clone, create, git, needs_git
 
 
@@ -220,6 +221,23 @@ def test_refs_of_a_clone(repo: Path, tmp_path: Path) -> None:
     assert [kind for kind, _ in names] == ["branch", "branch", "remote", "tag"]
     git(copy, "switch", "--quiet", "--detach")
     assert refs(copy).branch is None
+
+
+def test_refs_not_utf8_are_left_out(repo: Path, raw: str) -> None:
+    """With their bytes replaced, `raw-\\xff` would name the other branch, `raw-�`, as git
+    resolves it."""
+    git(repo, "branch", raw, "HEAD~1")
+    git(repo, "branch", "raw-\ufffd", "HEAD")
+    found = refs(repo)
+    assert [ref.full for ref in found.refs if ref.name.startswith("raw")] == [
+        "refs/heads/raw-\ufffd"
+    ]
+    assert found.at(git(repo, "rev-parse", "HEAD~1")) == ()
+    git(repo, "tag", f"{raw}-tag", "HEAD~1")
+    assert sorted(refs(repo).skipped) == ["branch", "tag"]  # counted once each
+    git(repo, "switch", "--quiet", raw)
+    with pytest.raises(NotUTF8Error, match=r"^branch raw-\\xff is not UTF-8"):
+        refs(repo)
 
 
 def test_refs_come_most_recent_first_within_each_kind(

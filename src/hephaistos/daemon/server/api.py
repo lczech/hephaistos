@@ -854,7 +854,7 @@ def graph_show(
         heads,
         _checkout_ids(paths),
         standings=graph.standings(top, default, known),
-        detached=graph.detached_standings(top, default, heads),
+        detached=graph.detached_standings(top, default, heads.found),
     )
 
 

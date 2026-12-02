@@ -38,7 +38,7 @@ import {
   shortHash,
   WORKING_TREE,
 } from "../revisions";
-import { atLeast, numberText, searchWords } from "../text";
+import { atLeast, numberText, type Skipped, searchWords, skippedOfText } from "../text";
 import { useDebounced } from "../useDebounced";
 import { loadErrorText } from "../views/CheckoutError";
 import type { Checkout } from "../views/checkout";
@@ -69,6 +69,24 @@ const REF_TABS: Record<Ref["kind"], PickerTab> = {
   remote: "branches",
   tag: "tags",
 };
+const REF_NOUNS: Record<Ref["kind"], readonly [string, string]> = {
+  branch: ["branch", "branches"],
+  remote: ["remote-tracking branch", "remote-tracking branches"],
+  tag: ["tag", "tags"],
+};
+
+/**
+ * The refs of `kinds` that the Server left out, as their names are not UTF-8: `1 branch and
+ * 1 tag not shown: their names are not UTF-8`; undefined if none.
+ */
+export function skippedRefsText(
+  skipped: Schemas["SkippedRefsJson"] | undefined,
+  kinds: Ref["kind"][] = ["branch", "remote", "tag"],
+): string | undefined {
+  const counts = kinds.map((kind): Skipped => [skipped?.[kind] ?? 0, ...REF_NOUNS[kind]]);
+  return counts.some(([n]) => n > 0) ? skippedOfText(counts) : undefined;
+}
+
 // How many of each kind All shows, before a row leading to their tab.
 const ALL_SHOWS = { refs: 5, commits: 10 };
 const MORE = "more:"; // a row leading to a tab, `more:<tab>:<section>`: an ID no Revision has
@@ -456,6 +474,11 @@ function RevisionList({
     const what = TAB_NAMES[shown].toLowerCase();
     return text === "" ? `No ${what}.` : `No ${what} match.`;
   };
+  // The refs of the kinds listed that the Server left out, below all tabs.
+  const listedKinds = (["branch", "remote", "tag"] as const).filter(
+    (kind) => tabs.includes(REF_TABS[kind]) && (kind !== "remote" || withRemotes),
+  );
+  const skipped = skippedRefsText(first?.skipped, listedKinds);
 
   return (
     <Dialog className={styles.dialog} aria-label={label}>
@@ -510,6 +533,7 @@ function RevisionList({
             </Virtualizer>
           </TabPanel>
         </Tabs>
+        {skipped && <p className={styles.skipped}>{skipped}.</p>}
       </Autocomplete>
     </Dialog>
   );

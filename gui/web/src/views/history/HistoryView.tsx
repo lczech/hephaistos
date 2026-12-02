@@ -7,7 +7,7 @@ import {
   useHistory,
   useRepositories,
 } from "../../api/queries";
-import { GitRevisionPicker } from "../../components/GitRevisionPicker";
+import { GitRevisionPicker, skippedRefsText } from "../../components/GitRevisionPicker";
 import { IconButton } from "../../components/IconButton";
 import { useListLayout } from "../../components/list/kept";
 import { LayoutToggle } from "../../components/list/LayoutToggle";
@@ -99,6 +99,9 @@ export function HistoryView({ params, setParams, endTyping, setTitle }: ViewProp
     if (found.length > 0) message = noneFoundText(found, within);
     else message = within === undefined ? "No commits yet." : `No commits changed ${within}.`;
   }
+  // Below the rows: the refs the Server left out, as their names are not UTF-8.
+  const left = skippedRefsText(first?.skipped);
+  message = [message, left && `${left}.`].filter(Boolean).join(" ") || null;
   if (isGone(error)) {
     return (
       <ViewPage>

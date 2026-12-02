@@ -346,6 +346,7 @@ The tree shows only the matches, in the directories holding them, each directory
 It shows the first 1,000 paths matched, in the order listed, and the row says so, as it says when listing stopped at `files.max_paths` or after `files.search_seconds`; its limit counts paths, not matches, as a name may match many times.
 Entries and paths that the Server leaves out, as their names are not UTF-8, are counted in a last row of their directory, and in the find row: "3 items not shown: their names are not UTF-8"; so are files in the Changes View and in the stack of the Diff View.
 Where all the changes of a comparison were left out, these Views say so, not that there are none.
+The History View and the Revision picker say so of refs below their lists, "1 branch and 1 tag not shown: their names are not UTF-8", and the Graph View of Branches and of the Checkouts whose paths or Branches are not UTF-8.
 While it finds again, or lists the paths again below the same Directory, it shows what it found before, in the paths it found it in.
 Their rows show at once from the list, their fields once their directories' listings come; a directory holding matches is asked for once its row comes into view, or near it, not all at once.
 Until it has found something, it says it is finding, rather than show the whole tree.

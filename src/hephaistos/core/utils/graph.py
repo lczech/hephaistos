@@ -12,7 +12,7 @@ from typing import Literal
 
 from hephaistos.core.utils import git
 from hephaistos.core.utils.history import Refs
-from hephaistos.core.utils.text import utf8
+from hephaistos.core.utils.text import is_utf8
 
 # Which branches a graph walks from: all local ones, or those checked out in Checkouts.
 type Branches = Literal["local", "worktrees"]
@@ -39,14 +39,23 @@ class Standing:
     against: str
 
 
-def heads(top: Path) -> tuple[Head, ...]:
+@dataclass(frozen=True)
+class Heads:
+    """The HEADs of the Checkouts of a Clone, and how many were left out (`heads`)."""
+
+    found: tuple[Head, ...]
+    skipped: int = 0
+
+
+def heads(top: Path) -> Heads:
     """The HEADs of the Checkouts of the repository at `top`.
 
     Its main working tree, unless bare, then its Worktrees; not those whose directory is gone,
-    which git calls prunable.
+    which git calls prunable, nor, counted, those whose path or branch is not UTF-8.
     """
     output = git.read(top, "worktree", "list", "--porcelain")
     found: list[Head] = []
+    skipped = 0
     for at, record in enumerate(output.split("\n\n")):
         lines = record.splitlines()
         if not lines or not lines[0].startswith("worktree "):
@@ -59,15 +68,19 @@ def heads(top: Path) -> tuple[Head, ...]:
             continue
         commit = fields.get("HEAD")
         branch = fields.get("branch")
+        path = lines[0].removeprefix("worktree ")
+        if not is_utf8(path) or (branch is not None and not is_utf8(branch)):
+            skipped += 1  # named again as they are, never with their bytes replaced; left out
+            continue
         found.append(
             Head(
-                path=Path(utf8(lines[0].removeprefix("worktree "))),
+                path=Path(path),
                 commit=None if commit is None or set(commit) == {"0"} else commit,
-                branch=None if branch is None else utf8(branch.removeprefix("refs/heads/")),
+                branch=None if branch is None else branch.removeprefix("refs/heads/"),
                 main=at == 0,
             )
         )
-    return tuple(found)
+    return Heads(tuple(found), skipped)
 
 
 def default_branch(top: Path, known: Refs) -> str | None:
@@ -139,7 +152,8 @@ def _ahead_behind(top: Path, default: str) -> dict[str, tuple[int, int]] | None:
     for line in listed.stdout.splitlines():
         name, _, counts = line.partition("\0")
         ahead, behind = counts.split()
-        found[utf8(name)] = (int(ahead), int(behind))
+        if is_utf8(name):  # as `history.refs` lists branches
+            found[name] = (int(ahead), int(behind))
     return found
 
 
@@ -157,7 +171,7 @@ def starts(top: Path, branches: Branches, hidden: Collection[str], known: Refs) 
     `--branches` misses. `worktrees`: the branches checked out in Checkouts, their detached
     HEADs, and the default branch. Less the branches `hidden`, checked out or not.
     """
-    found = heads(top)
+    found = heads(top).found
     # Only branches with commits: one checked out before its first (`git init`, an orphan
     # Worktree) names no commit to walk from, and git fails on it.
     existing = [ref.name for ref in known.refs if ref.kind == "branch"]

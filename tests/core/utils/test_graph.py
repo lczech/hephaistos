@@ -27,23 +27,30 @@ def test_heads_of_the_main_working_tree_and_its_worktrees(repo: Path, tmp_path: 
     git(repo, "worktree", "add", "--quiet", "--detach", str(tmp_path / "loose"), "main~1")
     git(repo, "worktree", "add", "--quiet", str(tmp_path / "gone"), "old")
     shutil.rmtree(tmp_path / "gone")  # prunable: its directory is gone
-    found = graph.heads(repo)
+    found = graph.heads(repo).found
     assert found[0] == Head(repo, git(repo, "rev-parse", "main"), "main", main=True)
     assert set(found[1:]) == {  # in the order git lists them
         Head(tmp_path / "wt", git(repo, "rev-parse", "feature"), "feature", main=False),
         Head(tmp_path / "loose", git(repo, "rev-parse", "main~1"), None, main=False),
     }
-    assert graph.heads(tmp_path / "wt") == found  # the same from any of them
+    assert graph.heads(tmp_path / "wt").found == found  # the same from any of them
+
+
+def test_heads_not_utf8_are_left_out(repo: Path, tmp_path: Path, raw: str) -> None:
+    git(repo, "worktree", "add", "--quiet", str(tmp_path / raw), "feature")
+    git(repo, "worktree", "add", "--quiet", "-b", raw, str(tmp_path / "on-raw"), "old")
+    found = graph.heads(repo)
+    assert ([head.path for head in found.found], found.skipped) == ([repo], 2)
 
 
 def test_no_main_working_tree_in_a_bare_clone(repo: Path, tmp_path: Path) -> None:
     bare = clone(repo, tmp_path / "bare.git", bare=True)
-    assert graph.heads(bare) == ()
+    assert graph.heads(bare) == graph.Heads(())
 
 
 def test_heads_before_the_first_commit(tmp_path: Path) -> None:
     empty = create(tmp_path / "empty", commits=0)
-    assert graph.heads(empty) == (Head(empty, None, "main", main=True),)
+    assert graph.heads(empty) == graph.Heads((Head(empty, None, "main", main=True),))
 
 
 def test_the_default_branch_as_origin_names_it_then_as_git_would(
@@ -171,7 +178,7 @@ def test_a_walk_from_starts_goes_on_in_pages(repo: Path) -> None:
 def test_detached_heads_against_the_default_branch(repo: Path, tmp_path: Path) -> None:
     git(repo, "worktree", "add", "--quiet", "--detach", str(tmp_path / "loose"), "main~2")
     commit(tmp_path / "loose", "aside")
-    found = graph.detached_standings(repo, "main", graph.heads(repo))
+    found = graph.detached_standings(repo, "main", graph.heads(repo).found)
     loose = git(tmp_path / "loose", "rev-parse", "HEAD")
     assert found == {loose: Standing(1, 2, "main")}
-    assert graph.detached_standings(repo, None, graph.heads(repo)) == {}
+    assert graph.detached_standings(repo, None, graph.heads(repo).found) == {}

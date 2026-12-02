@@ -36,7 +36,27 @@ export function counted(n: number, noun: string, more = false): string {
  * names are not UTF-8`.
  */
 export function skippedText(n: number, noun: string): string {
-  return `${counted(n, noun)} not shown: ${n === 1 ? "its name is" : "their names are"} not UTF-8`;
+  return skippedOfText([[n, noun]]);
+}
+
+/** How many of a kind a list leaves out, and the noun for one, and for more if not with `s`. */
+export type Skipped = readonly [n: number, one: string, many?: string];
+
+/**
+ * As `skippedText`, of several kinds, those of none left out: `1 branch and 2 tags not shown:
+ * their names are not UTF-8`. `of` is what is not UTF-8 where not the name, for one and for more.
+ */
+export function skippedOfText(
+  kinds: Skipped[],
+  of: readonly [string, string] = ["name", "names"],
+): string {
+  const shown = kinds.filter(([n]) => n > 0);
+  const total = shown.reduce((sum, [n]) => sum + n, 0);
+  const nouns = shown.map(
+    ([n, one, many = `${one}s`]) => `${numberText(n)} ${n === 1 ? one : many}`,
+  );
+  const whose = total === 1 ? `its ${of[0]} is` : `their ${of[1]} are`;
+  return `${listText(nouns)} not shown: ${whose} not UTF-8`;
 }
 
 /** The words of a search: what is typed, apart at spaces. */

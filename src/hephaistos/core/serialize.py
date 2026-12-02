@@ -880,6 +880,22 @@ class RefJson(TypedDict):
     commit: str
 
 
+class SkippedRefsJson(TypedDict):
+    """How many refs of each kind were left out, as their names are not UTF-8."""
+
+    branch: int
+    remote: int
+    tag: int
+
+
+def _skipped_refs_json(refs: history.Refs) -> SkippedRefsJson:
+    return SkippedRefsJson(
+        branch=refs.skipped.count("branch"),
+        remote=refs.skipped.count("remote"),
+        tag=refs.skipped.count("tag"),
+    )
+
+
 class CommitJson(TypedDict):
     """A commit, with the refs pointing at it."""
 
@@ -1008,6 +1024,7 @@ class HistoryJson(TypedDict):
     head: str | None  # its commit; None before the first
     branch: str | None  # None when detached
     refs: list[RefJson]  # branches, remote-tracking branches, tags; the most recent first in each
+    skipped: SkippedRefsJson  # refs left out, as their names are not UTF-8
     commits: list[CommitJson]
     next: HistoryNextJson | None  # None at the end
     found: FoundCommitJson | None  # on the first page of a search for a hash
@@ -1032,6 +1049,7 @@ def history_json(
         head=refs.head,
         branch=refs.branch,
         refs=[_ref_json(ref) for ref in refs.refs],
+        skipped=_skipped_refs_json(refs),
         commits=[commit_json(commit) for commit in found.commits],
         found=None
         if named is None
@@ -1085,18 +1103,29 @@ class GraphHeadJson(TypedDict):
     against: str | None
 
 
+class GraphSkippedJson(TypedDict):
+    """The local branches and the HEADs of Checkouts left out, as their names are not UTF-8.
+
+    A HEAD is left out for its path or its branch: the branch then counts too, once.
+    """
+
+    branches: int
+    heads: int
+
+
 class GraphJson(TypedDict):
     """What a graph of a Clone shows besides its commits."""
 
     default_branch: str | None  # None if none of those that may be is here
     branches: list[GraphBranchJson]  # the local ones, the most recent first
     heads: list[GraphHeadJson]  # the main working tree first, unless bare
+    skipped: GraphSkippedJson
 
 
 def graph_json(  # noqa: PLR0913 - all that a graph shows
     known: history.Refs,
     default: str | None,
-    heads: Iterable[graph.Head],
+    heads: graph.Heads,
     ids: Mapping[Path, tuple[uuid.UUID, uuid.UUID | None]],
     *,
     standings: Mapping[str, graph.Standing],
@@ -1121,7 +1150,7 @@ def graph_json(  # noqa: PLR0913 - all that a graph shows
             )
         )
     listed: list[GraphHeadJson] = []
-    for head in heads:
+    for head in heads.found:
         clone, worktree = ids.get(head.path.resolve(), (None, None))
         if head.branch is not None:
             standing = standings.get(head.branch)
@@ -1140,7 +1169,12 @@ def graph_json(  # noqa: PLR0913 - all that a graph shows
                 against=None if standing is None else standing.against,
             )
         )
-    return GraphJson(default_branch=default, branches=branches, heads=listed)
+    return GraphJson(
+        default_branch=default,
+        branches=branches,
+        heads=listed,
+        skipped=GraphSkippedJson(branches=known.skipped.count("branch"), heads=heads.skipped),
+    )
 
 
 class GraphLineJson(TypedDict):

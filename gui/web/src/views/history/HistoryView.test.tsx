@@ -50,6 +50,7 @@ function page(
       { name: "origin/main", full: "refs/remotes/origin/main", kind: "remote", commit: HEAD.hash },
       { name: "v1", full: "refs/tags/v1", kind: "tag", commit: HEAD.hash },
     ],
+    skipped: { branch: 0, remote: 0, tag: 0 },
     commits,
     next,
     found,
@@ -91,6 +92,7 @@ describe("the History View", () => {
       "ccccccc HEADmainCommit 3 Lucas 2h ago",
       "ccccccc Commit 2 Lucas 2h ago",
     ]);
+    expect(screen.queryByText(/not shown: (its|their)/)).toBeNull(); // none left out
     expect(screen.getByLabelText("merge")).toBeInTheDocument();
     // Named once the repositories are in, which may answer after the commits.
     await waitFor(() => expect(screen.getByRole("heading")).toHaveTextContent("History: proj"));
@@ -109,6 +111,16 @@ describe("the History View", () => {
     expect(
       within(details).getAllByRole("button", { name: /^Diff of the changes in commit/ }),
     ).toHaveLength(2);
+  });
+
+  it("says which refs the Server left out, as their names are not UTF-8", async () => {
+    const skipped = { branch: 1, remote: 0, tag: 1 };
+    serveHistory(() => json({ ...page([HEAD]), skipped }));
+    renderWithQueries(<History initial={{ clone: "clone-proj" }} />);
+    expect(
+      await screen.findByText("1 branch and 1 tag not shown: their names are not UTF-8."),
+    ).toBeInTheDocument();
+    await expectSettled();
   });
 
   it("names no committer who wrote the commit, and the first commit's parents as none", async () => {

@@ -1798,12 +1798,16 @@
               },
               "title": "Heads",
               "type": "array"
+            },
+            "skipped": {
+              "$ref": "#/components/schemas/GraphSkippedJson"
             }
           },
           "required": [
             "default_branch",
             "branches",
-            "heads"
+            "heads",
+            "skipped"
           ],
           "title": "GraphJson",
           "type": "object"
@@ -1853,6 +1857,25 @@
             "commits"
           ],
           "title": "GraphLinesJson",
+          "type": "object"
+        },
+        "GraphSkippedJson": {
+          "description": "The local branches and the HEADs of Checkouts left out, as their names are not UTF-8.\n\nA HEAD is left out for its path or its branch: the branch then counts too, once.",
+          "properties": {
+            "branches": {
+              "title": "Branches",
+              "type": "integer"
+            },
+            "heads": {
+              "title": "Heads",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "branches",
+            "heads"
+          ],
+          "title": "GraphSkippedJson",
           "type": "object"
         },
         "GroupName": {
@@ -1980,12 +2003,16 @@
               },
               "title": "Refs",
               "type": "array"
+            },
+            "skipped": {
+              "$ref": "#/components/schemas/SkippedRefsJson"
             }
           },
           "required": [
             "head",
             "branch",
             "refs",
+            "skipped",
             "commits",
             "next",
             "found",
@@ -2914,6 +2941,30 @@
             "rows"
           ],
           "title": "SizeJson",
+          "type": "object"
+        },
+        "SkippedRefsJson": {
+          "description": "How many refs of each kind were left out, as their names are not UTF-8.",
+          "properties": {
+            "branch": {
+              "title": "Branch",
+              "type": "integer"
+            },
+            "remote": {
+              "title": "Remote",
+              "type": "integer"
+            },
+            "tag": {
+              "title": "Tag",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "branch",
+            "remote",
+            "tag"
+          ],
+          "title": "SkippedRefsJson",
           "type": "object"
         },
         "SourceJson": {

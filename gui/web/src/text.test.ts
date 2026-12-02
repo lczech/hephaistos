@@ -11,6 +11,8 @@ import {
   searchWords,
   shortId,
   sizeText,
+  skippedOfText,
+  skippedText,
 } from "./text";
 
 describe("text", () => {
@@ -21,6 +23,25 @@ describe("text", () => {
     expect(escaped("\ud800")).toBe("\\xd800"); // another lone surrogate
     expect(escaped("a\u2028b\u2029")).toBe("a\\u2028b\\u2029");
     expect(escaped("ünï-😀 x")).toBe("ünï-😀 x");
+  });
+
+  it("says what a list left out, as its names are not UTF-8, of each kind it left out", () => {
+    expect(skippedText(1, "file")).toBe("1 file not shown: its name is not UTF-8");
+    expect(
+      skippedOfText([
+        [1, "branch", "branches"],
+        [0, "tag"],
+      ]),
+    ).toBe("1 branch not shown: its name is not UTF-8");
+    expect(
+      skippedOfText([
+        [2, "branch", "branches"],
+        [1, "tag"],
+      ]),
+    ).toBe("2 branches and 1 tag not shown: their names are not UTF-8");
+    expect(skippedOfText([[2, "checkout"]], ["path or branch", "paths or branches"])).toBe(
+      "2 checkouts not shown: their paths or branches are not UTF-8",
+    );
   });
 
   it("capitalises the first letter alone", () => {

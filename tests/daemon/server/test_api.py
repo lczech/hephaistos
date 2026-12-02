@@ -854,6 +854,20 @@ def test_graph_of_a_clone_its_branches_and_heads(client: TestClient, repo: Path)
     assert client.get("/api/graph", params={"clone": clone["id"]}).json() == answer
 
 
+def test_history_and_graph_count_refs_and_heads_not_utf8(
+    client: TestClient, repo: Path, raw: str
+) -> None:
+    """Left out, each once: the branch `raw-\\xff`, a tag so named, and the Worktree on it."""
+    [clone] = cli_json("clone", "list")
+    git(repo, "tag", raw)
+    git(repo, "worktree", "add", "--quiet", "-b", raw, str(repo.parent / "on-raw"))
+    history = client.get("/api/history", params={"clone": clone["id"]}).json()
+    assert history["skipped"] == {"branch": 1, "remote": 0, "tag": 1}
+    graph = client.get("/api/graph", params={"clone": clone["id"]}).json()
+    assert graph["skipped"] == {"branches": 1, "heads": 1}
+    assert [head["branch"] for head in graph["heads"]] == ["main", "side"]
+
+
 def test_lines_of_a_graph_as_its_history_lays_them_out(client: TestClient, repo: Path) -> None:
     [clone] = cli_json("clone", "list")
     side = repo.parent / "side"

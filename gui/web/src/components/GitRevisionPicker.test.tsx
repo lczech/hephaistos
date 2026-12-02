@@ -41,7 +41,17 @@ function page(
   next: Schemas["HistoryNextJson"] | null = null,
   found: Schemas["FoundCommitJson"] | null = null,
 ): Schemas["HistoryJson"] {
-  return { head: HEAD_HASH, branch: "main", refs: REFS, commits, next, found, lines: null };
+  const skipped = { branch: 0, remote: 0, tag: 0 };
+  return {
+    head: HEAD_HASH,
+    branch: "main",
+    refs: REFS,
+    skipped,
+    commits,
+    next,
+    found,
+    lines: null,
+  };
 }
 
 function serveHistory(answer: (url: URL) => Response | Promise<Response>): Request[] {
@@ -113,12 +123,25 @@ describe("GitRevisionPicker", () => {
       "… 2 more tags",
       "ccccccc Commit 3",
     ]);
+    expect(screen.queryByText(/not shown: (its|their)/)).toBeNull(); // none left out
     await userEvent.click(screen.getByRole("option", { name: "… 2 more tags" }));
     expect(selectedTab()).toBe("Tags 7");
     await waitFor(() => expect(options()).toContain("v1"));
     await userEvent.click(screen.getByRole("option", { name: "v1" }));
     expect(screen.getByRole("status")).toHaveTextContent(/^refs\/tags\/v1$/);
     expect(screen.getByRole("button", { name: "Revision: v1" })).toBeInTheDocument();
+  });
+
+  it("says which refs of the kinds it lists the Server left out, as not UTF-8", async () => {
+    const skipped = { branch: 1, remote: 2, tag: 1 };
+    serveHistory(() => json({ ...page([commit(3)]), skipped }));
+    renderWithQueries(<Picker tabs={["branches", "commits"]} />);
+    await openPicker();
+    expect(
+      await screen.findByText(
+        "1 branch and 2 remote-tracking branches not shown: their names are not UTF-8.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("picks a branch by its full name, never mistaken for the index", async () => {
