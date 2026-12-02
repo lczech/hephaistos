@@ -36,6 +36,7 @@ The logs and the user data directory of the Desktop can be lost, at the cost of 
 A relative one is made absolute against the current directory once at start, so the systemd unit and the desktop entry get the absolute path.
 Tests always set it, and so can experiments.
 If the current directory was deleted, e.g. a Worktree removed under a shell still in it, a relative `HEPHAISTOS_HOME`, or a relative path given to a command, stops the run with an error; other commands run as usual.
+A `HEPHAISTOS_HOME`, or an XDG directory, whose path is not UTF-8 stops every run at start with an error, as do a checkout or an executable of hephaistos so named when opening the Desktop: the Desktop gets them in its arguments and environment, which Node decodes with `�` for such bytes, naming other files.
 
 Only the user may enter the data and log directories (mode 0700), as home directories on clusters are often open to others.
 Each run makes them so, warning once, and refuses directories that belong to another user.

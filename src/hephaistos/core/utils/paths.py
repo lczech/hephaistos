@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hephaistos.core.utils.errors import HephaistosError
-from hephaistos.core.utils.text import escaped
+from hephaistos.core.utils.text import check_utf8, escaped
 
 DATABASE_NAME = "hephaistos.db"
 HOME_VARIABLE = "HEPHAISTOS_HOME"  # puts all our files under one directory
@@ -258,16 +258,25 @@ class Paths:
 
     @classmethod
     def from_environment(cls, env: Mapping[str, str] = os.environ) -> "Paths":
-        """XDG directories, or everything under HEPHAISTOS_HOME if that is set."""
+        """XDG directories, or everything under HEPHAISTOS_HOME if that is set.
+
+        Raises NotUTF8Error for one whose path is not UTF-8: the Desktop gets them through its
+        environment, which Node decodes with `�` for such bytes, naming other directories.
+        """
         key = machine_key()
         if home := env.get(HOME_VARIABLE):
+            check_utf8(home, HOME_VARIABLE, "set it to a directory whose path is UTF-8")
             base = Path(home)
             return cls(base, base / "data" / key, base / "state" / key)
-        return cls(
+        found = cls(
             xdg_directory(env, "XDG_CONFIG_HOME", ".config") / "hephaistos",
             xdg_directory(env, "XDG_DATA_HOME", ".local/share") / "hephaistos" / key,
             xdg_directory(env, "XDG_STATE_HOME", ".local/state") / "hephaistos" / key,
         )
+        for directory in (found.config_dir, found.data_dir, found.state_dir):
+            remedy = f"set {HOME_VARIABLE} to a directory whose path is UTF-8"
+            check_utf8(str(directory), "the directory", remedy)
+        return found
 
 
 @dataclass(frozen=True)

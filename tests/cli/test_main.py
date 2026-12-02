@@ -88,6 +88,19 @@ def test_names_not_utf8_are_refused_by_click(
     assert "raw-\\xff is not UTF-8" in error
 
 
+def test_a_home_not_utf8_is_refused_at_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], raw: str
+) -> None:
+    home = tmp_path / raw
+    monkeypatch.setenv("HEPHAISTOS_HOME", str(home))
+    assert run_cli(monkeypatch, "setup", "--no-daemon", "--no-desktop") == 1
+    assert capsys.readouterr().err == (
+        f"error: HEPHAISTOS_HOME {tmp_path}/raw-\\xff is not UTF-8;"
+        " set it to a directory whose path is UTF-8\n"
+    )
+    assert not home.exists()
+
+
 def test_a_hostname_not_utf8_is_refused(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("socket.gethostname", lambda: RAW)  # the kernel is not changed
     with pytest.raises(HephaistosError, match=r"^the hostname raw-\\xff is not UTF-8"):

@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from hephaistos.core.utils.paths import Paths
+from hephaistos.core.utils.text import NotUTF8Error
 from hephaistos.desktop import launch
 from support import Reaped, desktop_checkout
 
@@ -23,6 +24,15 @@ def test_found_in_a_checkout_or_says_how_to_make_it(tmp_path: Path) -> None:
     with pytest.raises(launch.DesktopError, match=f"is not built: `cd .* && {NPM} run build`"):
         launch.find(unbuilt)
     assert launch.find(desktop_checkout(tmp_path / "ready", "true")).checkout.name == "checkout"
+
+
+def test_paths_not_utf8_are_refused(paths: Paths, tmp_path: Path, raw: str) -> None:
+    """Electron gets them as arguments and in its environment, where Node would replace those
+    bytes, naming other files."""
+    with pytest.raises(NotUTF8Error, match=r"^the checkout of hephaistos .*raw-\\xff"):
+        launch.find(desktop_checkout(tmp_path / raw, "true"))
+    with pytest.raises(NotUTF8Error, match=r"^the path of hephaistos .*raw-\\xff"):
+        launch.environment({}, paths, tmp_path / raw)
 
 
 def test_its_environment_names_hephaistos_its_user_data_and_the_token(paths: Paths) -> None:

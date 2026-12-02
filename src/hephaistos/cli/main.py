@@ -43,6 +43,7 @@ from hephaistos.core.utils.paths import (
     short_path,
     working_directory,
 )
+from hephaistos.core.utils.text import NotUTF8Error
 from hephaistos.daemon.errors import EX_CONFIG, NotStartedError
 
 DEBUG_OPTION = "--debug"
@@ -145,7 +146,7 @@ def run() -> None:
         absolute_home()
         paths = Paths.from_environment()
         opened = paths.make_private()
-    except (MissingDirectoryError, ForeignDirectoryError) as error:  # before logging starts
+    except (MissingDirectoryError, ForeignDirectoryError, NotUTF8Error) as error:  # before logging
         typer.echo(f"error: {error}", err=True)
         sys.exit(1)
     problem = None

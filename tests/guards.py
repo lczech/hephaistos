@@ -1,6 +1,7 @@
 """What keeps the tests away from the real files and Daemon of the user, and from other Machines:
 the checks of `conftest.py`."""
 
+import contextlib
 import ipaddress
 import os
 import shlex
@@ -23,6 +24,7 @@ from hephaistos.core import config
 from hephaistos.core.terminals.tmux import DEFAULT_SOCKET, TmuxKeeper, socket_name
 from hephaistos.core.utils import processes
 from hephaistos.core.utils.paths import DATABASE_NAME, HOME_VARIABLE, PATH_VARIABLES, Paths
+from hephaistos.core.utils.text import NotUTF8Error
 from hephaistos.daemon import unit
 from hephaistos.desktop import entry
 
@@ -39,7 +41,9 @@ def homes(env: Mapping[str, str]) -> dict[str, str | None]:
     would use with it."""
     found: dict[str, str | None] = {name: env.get(name) for name in HOMES}
     found |= {name: value for name in XDG if (value := env.get(name)) and Path(value).is_absolute()}
-    found[DATABASE] = str(Paths.from_environment(env).database)
+    # The Core refuses directories that are not UTF-8, so it reaches no database there.
+    with contextlib.suppress(NotUTF8Error):
+        found[DATABASE] = str(Paths.from_environment(env).database)
     found[DESKTOP_ENTRY] = str(entry.Files.from_environment(env).entry)
     return found
 

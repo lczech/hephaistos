@@ -25,6 +25,7 @@ from hephaistos.core.utils.paths import (
     tree_size,
     write_atomically,
 )
+from hephaistos.core.utils.text import NotUTF8Error
 
 MOUNTINFO = r"""
 28 33 0:25 / /sys rw,nosuid shared:7 - sysfs sysfs rw
@@ -43,6 +44,14 @@ def test_hephaistos_home_holds_everything(tmp_path: Path) -> None:
     assert paths.data_dir == tmp_path / "data" / key
     assert paths.state_dir == tmp_path / "state" / key
     assert paths.database == tmp_path / "data" / key / "hephaistos.db"
+
+
+def test_directories_not_utf8_are_refused(tmp_path: Path, raw: str) -> None:
+    """The Desktop gets them through its environment, where Node would replace those bytes."""
+    with pytest.raises(NotUTF8Error, match=r"^HEPHAISTOS_HOME .*/raw-\\xff is not UTF-8"):
+        Paths.from_environment({"HEPHAISTOS_HOME": str(tmp_path / raw)})
+    with pytest.raises(NotUTF8Error, match=r"^the directory .*/raw-\\xff/hephaistos/.* is not"):
+        Paths.from_environment({"XDG_DATA_HOME": str(tmp_path / raw)})
 
 
 def test_xdg_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
