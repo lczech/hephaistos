@@ -10,6 +10,19 @@ import typer
 from hephaistos.core import config
 from hephaistos.core.config import TimeFormat
 from hephaistos.core.utils import times
+from hephaistos.core.utils.text import escaped, is_utf8
+
+
+def utf8_only[T: str | list[str] | None](value: T) -> T:
+    """The value of a parameter, a name or an argument; refused unless UTF-8 (`callback=`).
+
+    hephaistos takes such text as it is or not at all, so that Click says which parameter.
+    """
+    for text in [value] if isinstance(value, str) else value or []:
+        if not is_utf8(text):
+            raise typer.BadParameter(f"{escaped(text)} is not UTF-8")
+    return value
+
 
 JsonOption = Annotated[bool, typer.Option("--json", help="Output as JSON.")]
 TimeFormatOption = Annotated[

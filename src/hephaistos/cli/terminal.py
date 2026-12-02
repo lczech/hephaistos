@@ -21,6 +21,7 @@ from hephaistos.cli.output import (
     print_json,
     print_table,
     time_formatter,
+    utf8_only,
 )
 from hephaistos.core import config, serialize
 from hephaistos.core.config import TimeFormat
@@ -44,7 +45,7 @@ app = typer.Typer(
     help="Terminals: shells or commands on this machine that outlive what shows them.",
 )
 
-NameArgument = Annotated[str, typer.Argument(help="Name of the terminal.")]
+NameArgument = Annotated[str, typer.Argument(help="Name of the terminal.", callback=utf8_only)]
 
 
 def _observed(paths: Paths) -> Result:
@@ -153,12 +154,21 @@ def _attached(paths: Paths, name: str) -> NoReturn:
 def create(
     command: Annotated[
         list[str] | None,
-        typer.Argument(help="What it runs, after `--`; else your login shell.", show_default=False),
+        typer.Argument(
+            help="What it runs, after `--`; else your login shell.",
+            show_default=False,
+            callback=utf8_only,
+        ),
     ] = None,
     *,
     name: Annotated[
         str | None,
-        typer.Option("--name", "-n", help="Its name; else the directory name, numbered: proj-1."),
+        typer.Option(
+            "--name",
+            "-n",
+            help="Its name; else the directory name, numbered: proj-1.",
+            callback=utf8_only,
+        ),
     ] = None,
     directory: Annotated[
         Path,
@@ -324,7 +334,9 @@ def _ending_fields(
 @app.command()
 def rename(
     name: NameArgument,
-    new_name: Annotated[str, typer.Argument(help="Its new name.", show_default=False)],
+    new_name: Annotated[
+        str, typer.Argument(help="Its new name.", show_default=False, callback=utf8_only)
+    ],
 ) -> None:
     """Rename a terminal."""
     renamed = actions.rename(Paths.from_environment(), name, new_name)

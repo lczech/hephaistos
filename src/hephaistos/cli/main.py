@@ -28,6 +28,7 @@ from hephaistos.cli import (
     worktree,
 )
 from hephaistos.cli import config as config_command
+from hephaistos.cli.output import utf8_only
 from hephaistos.core import config
 from hephaistos.core.config import ConfigError
 from hephaistos.core.registry import machines
@@ -234,7 +235,10 @@ def _install(part: str, install: Callable[[], None], later: str) -> None:
 def setup(
     name: Annotated[
         str | None,
-        typer.Option(help="Name of this machine. Default: its hostname, or with --reset its name."),
+        typer.Option(
+            help="Name of this machine. Default: its hostname, or with --reset its name.",
+            callback=utf8_only,
+        ),
     ] = None,
     *,
     reset: Annotated[

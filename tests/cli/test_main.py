@@ -13,7 +13,7 @@ from hephaistos.cli.main import app, without_debug
 from hephaistos.core.registry import machines
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths, short_path
-from support import cli_json, logged, run_cli
+from support import RAW, cli_json, logged, run_cli
 
 runner = CliRunner()
 
@@ -63,6 +63,36 @@ def test_errors_are_messages_not_tracebacks(
     message = "hephaistos is not set up on this machine; run `hephaistos setup`"
     assert capsys.readouterr().err == f"error: {message}\n"
     assert logged(paths)[-1]["message"] == f"end: error: {message}"
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["machine", "show", RAW],
+        ["setup", "--name", RAW],
+        ["repo", "show", RAW],
+        ["terminal", "create", "--", "echo", RAW],
+    ],
+)
+def test_names_not_utf8_are_refused_by_click(
+    machine: Paths,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    args: list[str],
+) -> None:
+    """As the entry point gets them from the system, with the byte 0xff in `sys.argv`."""
+    del machine
+    assert run_cli(monkeypatch, *args) == 2  # a usage error
+    error = capsys.readouterr().err
+    assert "Invalid value for" in error
+    assert "raw-\\xff is not UTF-8" in error
+
+
+def test_a_hostname_not_utf8_is_refused(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("socket.gethostname", lambda: RAW)  # the kernel is not changed
+    with pytest.raises(HephaistosError, match=r"^the hostname raw-\\xff is not UTF-8"):
+        machines.set_up(paths, "laptop")
+    assert not paths.data_dir.exists() or not any(paths.data_dir.rglob("*.db"))
 
 
 def test_runs_are_logged_with_their_events(

@@ -14,6 +14,7 @@ from hephaistos.cli.output import (
     print_json,
     print_table,
     time_formatter,
+    utf8_only,
 )
 from hephaistos.core import serialize
 from hephaistos.core.config import TimeFormat
@@ -35,7 +36,10 @@ PathArgument = Annotated[
     Path,
     typer.Argument(help="A path in the clone or its worktrees. Default: the current directory."),
 ]
-RepoOption = Annotated[str | None, typer.Option("--repo", "-r", help="Name of the repository.")]
+RepoOption = Annotated[
+    str | None,
+    typer.Option("--repo", "-r", help="Name of the repository.", callback=utf8_only),
+]
 
 
 ImportHistoryOption = Annotated[

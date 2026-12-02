@@ -15,6 +15,7 @@ from hephaistos.cli.output import (
     print_json,
     print_table,
     time_formatter,
+    utf8_only,
 )
 from hephaistos.cli.worktree import find_worktree
 from hephaistos.core import serialize
@@ -71,7 +72,11 @@ CloneFilterOption = Annotated[
 ]
 WorktreeFilterOption = Annotated[
     str | None,
-    typer.Option("--worktree", help="Only events about this worktree: a path in it, or its name."),
+    typer.Option(
+        "--worktree",
+        help="Only events about this worktree: a path in it, or its name.",
+        callback=utf8_only,
+    ),
 ]
 
 

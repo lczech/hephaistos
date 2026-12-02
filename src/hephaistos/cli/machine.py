@@ -10,6 +10,7 @@ from hephaistos.cli.output import (
     print_json,
     print_table,
     time_formatter,
+    utf8_only,
 )
 from hephaistos.core import serialize
 from hephaistos.core.config import TimeFormat
@@ -89,7 +90,8 @@ def list_(*, as_json: JsonOption = False) -> None:
 @app.command()
 def show(
     name: Annotated[
-        str | None, typer.Argument(help="Name of the machine. Default: this one.")
+        str | None,
+        typer.Argument(help="Name of the machine. Default: this one.", callback=utf8_only),
     ] = None,
     *,
     time_format: TimeFormatOption = None,

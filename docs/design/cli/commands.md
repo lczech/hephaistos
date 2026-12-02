@@ -47,6 +47,7 @@ Entities without a name are addressed by a short ID, the end of their UUID.
 A path in a repository of its own inside a Checkout, nested or a submodule, is refused; git tells which repository a path is in.
 Worktrees can also be addressed by name, asking which one if several Clones have one of that name.
 `clone` commands accept a path in one of the Clone's Worktrees, except `clone unregister`.
+A name, a command or text to search for that is not UTF-8 is refused as a usage error, naming the parameter (`utf8_only` in `cli/output.py`), as no name stored is otherwise; a path that is not is refused where it is used.
 
 ## Output
 

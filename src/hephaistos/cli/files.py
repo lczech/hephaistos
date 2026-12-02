@@ -14,6 +14,7 @@ from hephaistos.cli.output import (
     print_json,
     print_table,
     time_formatter,
+    utf8_only,
 )
 from hephaistos.core import config, serialize
 from hephaistos.core.config import TimeFormat
@@ -181,7 +182,12 @@ def _print_paths(found: file_search.Paths, shown: list[str], *, as_json: bool) -
 
 @app.command()
 def search(  # noqa: PLR0913 - one option per way of matching
-    text: Annotated[str, typer.Argument(help="Text to search for in names; with a `/`, in paths.")],
+    text: Annotated[
+        str,
+        typer.Argument(
+            help="Text to search for in names; with a `/`, in paths.", callback=utf8_only
+        ),
+    ],
     path: DirectoryArgument = None,
     *,
     case: Annotated[bool, typer.Option("--case", help="Match case.")] = False,

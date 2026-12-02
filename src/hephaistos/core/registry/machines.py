@@ -29,6 +29,7 @@ from hephaistos.core.utils import processes
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.paths import Paths, mount_of, os_machine_id
+from hephaistos.core.utils.text import check_utf8, escaped, is_utf8
 
 HOSTNAMECTL_TIMEOUT = 5.0  # seconds; systemd answers over D-Bus
 
@@ -78,12 +79,16 @@ def get(session: ReadSession, machine_id: uuid.UUID) -> Machine:
 
 def by_name(session: ReadSession, name: str) -> Machine:
     """The Machine with this name; raises HephaistosError if there is none."""
-    row = session.conn.execute(
-        f"SELECT {', '.join(COLUMNS)} FROM registry_machines WHERE name = ? AND deleted = 0",  # noqa: S608 - our own constant
-        (name,),
-    ).fetchone()
+    row = (
+        session.conn.execute(
+            f"SELECT {', '.join(COLUMNS)} FROM registry_machines WHERE name = ? AND deleted = 0",  # noqa: S608 - our own constant
+            (name,),
+        ).fetchone()
+        if is_utf8(name)  # no stored name is otherwise
+        else None
+    )
     if row is None:
-        raise HephaistosError(f"no machine named {name}")
+        raise HephaistosError(f"no machine named {escaped(name)}")
     return Machine.from_row(row)
 
 
@@ -156,8 +161,11 @@ def set_up(paths: Paths, name: str | None = None, *, reset: bool = False) -> Mac
     new ID, and keeps the previous name unless given one.
     """
     hostname = socket.gethostname()
+    check_utf8(hostname, "the hostname", "set another with `hostnamectl hostname`")
     if reset and not name and (old := previous(paths)):
         name = old.name
+    if name is not None:
+        check_utf8(name, "the name", "choose another")
     machine = Machine(
         id=new_id(),
         name=name or hostname,

@@ -13,6 +13,7 @@ from hephaistos.cli.output import (
     print_json,
     print_table,
     time_formatter,
+    utf8_only,
 )
 from hephaistos.core import serialize
 from hephaistos.core.config import TimeFormat
@@ -27,7 +28,7 @@ app = typer.Typer(
     no_args_is_help=True, help="Repositories: git repositories you register, with their clones."
 )
 
-NameArgument = Annotated[str, typer.Argument(help="Name of the repository.")]
+NameArgument = Annotated[str, typer.Argument(help="Name of the repository.", callback=utf8_only)]
 
 
 @app.command("list")
@@ -116,7 +117,7 @@ def register(name: NameArgument) -> None:
 @app.command()
 def rename(
     name: NameArgument,
-    new_name: Annotated[str, typer.Argument(help="The new name.")],
+    new_name: Annotated[str, typer.Argument(help="The new name.", callback=utf8_only)],
 ) -> None:
     """Rename a repository."""
     with write_session(Paths.from_environment()) as session:

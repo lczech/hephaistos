@@ -22,6 +22,7 @@ from hephaistos.cli.output import (
     print_json,
     print_table,
     time_formatter,
+    utf8_only,
 )
 from hephaistos.core import serialize
 from hephaistos.core.config import TimeFormat
@@ -40,7 +41,8 @@ TargetArgument = Annotated[
     str,
     typer.Argument(
         help="A path in the worktree, or its name (git's, usually its directory's)."
-        " Default: the current directory."
+        " Default: the current directory.",
+        callback=utf8_only,
     ),
 ]
 

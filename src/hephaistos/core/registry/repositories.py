@@ -19,6 +19,7 @@ from hephaistos.core.utils import git
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.names import Names
+from hephaistos.core.utils.text import escaped, is_utf8
 
 #: The columns of `registry_repositories`, decoded for raw listings.
 DECODERS = records.DECODERS | {
@@ -80,6 +81,8 @@ def register(session: WriteSession, name: str) -> Repository:
 
 def find(session: ReadSession, name: str) -> Repository | None:
     """The Repository with this name, ignoring case; None if there is none."""
+    if not is_utf8(name):  # no stored name is so
+        return None
     row = session.conn.execute(
         "SELECT id, name FROM registry_repositories WHERE name = ? AND deleted = 0", (name,)
     ).fetchone()
@@ -89,7 +92,7 @@ def find(session: ReadSession, name: str) -> Repository | None:
 def by_name(session: ReadSession, name: str) -> Repository:
     """The Repository with this name, ignoring case; raises HephaistosError if there is none."""
     if (repository := find(session, name)) is None:
-        raise HephaistosError(f"no repository named {name}")
+        raise HephaistosError(f"no repository named {escaped(name)}")
     return repository
 
 
