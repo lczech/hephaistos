@@ -25,7 +25,7 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import AsyncGenerator, Coroutine
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
 from functools import partial
 from typing import Annotated, Any, Literal, TypedDict
 
@@ -441,37 +441,103 @@ class Streams:
         size: tuple[int, int],
         token: str,
     ) -> None:
+        """Shows the Terminal until either side closes, as long as the token is not renewed.
+
+        Each lookup (`_find`) and close watches the token too, as a stream does, and nothing is
+        sent after one once the token was renewed meanwhile: the connection is closed then.
+        """
         keeper = TmuxKeeper.from_settings(self._paths)
         given = Given(size)
-        found = await asyncio.to_thread(_find, self._paths, keeper, terminal_id)
+
+        async def lookup() -> Session | StreamGoneJson:
+            return await asyncio.to_thread(_find, self._paths, keeper, terminal_id)
+
+        async def find() -> Session | StreamGoneJson | None:
+            return await self._unless_renewed(websocket, token, lookup)
+
+        found = await find()
         while isinstance(found, Session):
+            if await self._closed_if_renewed(websocket, token):
+                return
             stream = keeper.stream(found, given.size)
             shown, left, asked = await self._pump(websocket, sender, stream, token, given)
             if asked is not None:
-                answer = await asyncio.to_thread(self._close, keeper, terminal_id, asked)
-                if "gone" in answer:
-                    found = answer
-                    break
-                with contextlib.suppress(WebSocketDisconnect, RuntimeError):
-                    await sender.text(answer)
-                if "detached" in answer:
-                    with contextlib.suppress(WebSocketDisconnect, RuntimeError):
-                        await websocket.close()
-                    return
-                found = await asyncio.to_thread(_find, self._paths, keeper, terminal_id)
-                continue  # refused: shown again, if still there
+                close = partial(self._close, keeper, terminal_id, asked)
+                found = await self._closed(websocket, sender, token, close, find)
+                continue
             if left:
                 return
-            found = await asyncio.to_thread(_find, self._paths, keeper, terminal_id)
+            found = await find()
             if isinstance(found, Session) and not shown:  # there, but it cannot be shown
                 raise HephaistosError("tmux could not show the terminal; see the log")
             if isinstance(found, Session):
                 with contextlib.suppress(WebSocketDisconnect, RuntimeError):
                     await websocket.close(AGAIN, "the stream ended; connect again")
                 return
+        if found is None or await self._closed_if_renewed(websocket, token):
+            return
         with contextlib.suppress(WebSocketDisconnect, RuntimeError):  # the client left first
             await sender.text(found)
             await websocket.close()
+
+    async def _closed(
+        self,
+        websocket: WebSocket,
+        sender: Sender,
+        token: str,
+        close: Callable[[], StreamDetachedJson | StreamRefusedJson | StreamGoneJson],
+        find: Callable[[], Awaitable[Session | StreamGoneJson | None]],
+    ) -> Session | StreamGoneJson | None:
+        """What comes after the client asked to close the Terminal (`close`, run in a thread).
+
+        Why it shows nothing, if gone; its session again, if refused, to show it again; None once
+        the connection is done.
+        """
+
+        async def closing() -> StreamDetachedJson | StreamRefusedJson | StreamGoneJson:
+            return await asyncio.to_thread(close)
+
+        answer = await self._unless_renewed(websocket, token, closing)
+        if answer is None or await self._closed_if_renewed(websocket, token):
+            return None
+        if "gone" in answer:
+            return answer
+        with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+            await sender.text(answer)
+        if "detached" in answer:
+            with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+                await websocket.close()
+            return None
+        return await find()
+
+    async def _unless_renewed[T](
+        self, websocket: WebSocket, token: str, work: Callable[[], Awaitable[T]]
+    ) -> T | None:
+        """What `work` gives; None once the token was renewed first, after closing the connection.
+
+        `work` is then cancelled: a thread it waits for runs on to its end, unwaited. What `work`
+        raises is raised as it is, not in the group of the tasks.
+        """
+        done: list[T] = []
+        failed: list[Exception] = []
+        async with anyio.create_task_group() as group:
+
+            async def run() -> None:
+                try:
+                    done.append(await work())
+                except Exception as error:  # noqa: BLE001 - raised again below
+                    failed.append(error)
+                group.cancel_scope.cancel()
+
+            async def watch() -> None:
+                await self._while_token(websocket, token)
+                group.cancel_scope.cancel()
+
+            group.start_soon(run)
+            group.start_soon(watch)
+        if failed:
+            raise failed[0]
+        return done[0] if done else None
 
     def _close(
         self, keeper: TmuxKeeper, terminal_id: uuid.UUID, asked: CloseJson
@@ -567,10 +633,16 @@ class Streams:
         """
         while True:
             await asyncio.sleep(INTERVAL)
-            if self._guard.token() != token:
-                with contextlib.suppress(WebSocketDisconnect, RuntimeError):
-                    await websocket.close(REFUSED, RENEWED)
+            if await self._closed_if_renewed(websocket, token):
                 return
+
+    async def _closed_if_renewed(self, websocket: WebSocket, token: str) -> bool:
+        """Whether the token was renewed since the connection was admitted; it is closed then."""
+        if self._guard.token() == token:
+            return False
+        with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+            await websocket.close(REFUSED, RENEWED)
+        return True
 
 
 def close_reason(text: str) -> str:

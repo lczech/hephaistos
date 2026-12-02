@@ -727,6 +727,35 @@ def test_a_stream_closes_once_the_token_is_renewed(
         assert closed.value.code == streams.REFUSED
 
 
+def test_a_stream_closes_without_output_once_the_token_is_renewed_as_it_finds_its_terminal(
+    client: TestClient, paths: Paths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Finding the Terminal may take an observation, unbounded; nothing of it comes after."""
+    entered, release = threading.Event(), threading.Event()
+    real = streams._find  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    def held(*args: Any) -> Any:  # noqa: ANN401 - as `_find`
+        entered.set()
+        assert release.wait(20), "never released"  # a bound for a failed test
+        return real(*args)
+
+    monkeypatch.setattr(streams, "_find", held)
+    monkeypatch.setattr(streams, "INTERVAL", 0.05)  # how soon it looks: no evidence of what it saw
+    terminal = created(client, tmp_path, command=["sleep", "600"])
+    try:
+        with connect(client, terminal["id"]) as socket:
+            opened(socket, paths)
+            assert entered.wait(20)
+            token.renew(paths)
+            # Closed, as the first thing it receives, while the lookup is still held.
+            with pytest.raises(WebSocketDisconnect) as closed:
+                received(socket)
+            assert closed.value.code == streams.REFUSED
+            assert not release.is_set()
+    finally:
+        release.set()
+
+
 @pytest.fixture
 def silent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Streams whose client never answers, e.g. as their tmux server is stopped; the file that
