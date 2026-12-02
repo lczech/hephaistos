@@ -28,9 +28,22 @@ They come from reading the source: each needs a test that shows it before its fi
    It could be skipped, as an entry without a name already is.
 5. A recorded Worktree whose directory became a symlink that loops makes `Path.resolve()` raise `RuntimeError`: in `recorded_checkout`, used for each Terminal and for paths given to the CLI, behind `/api/graph`, and in the scan of the registry.
 6. Listing files: `_holds` (core/utils/files.py) calls `is_dir()` outside any `try`, so a symlink into a directory that cannot be searched fails the whole listing; entry names and paths found by the search that are not UTF-8 fail it with 500.
+   An audit (2026-12-02, C2 in `.agents/scratch/ci-round4/contract-report.md` of the main checkout) showed it for `/api/files` with one name holding the byte 0xff: a fix needs a decided representation of file names in the API, text to show apart from an identity that names the file again, as a name with its bytes replaced may name another file.
 7. `clone list --refresh` and `worktree list --refresh` show nothing when observing fails, where `terminal list` shows the last state with a warning.
 8. Reading the log: one day file deleted meanwhile, or unreadable, fails `/api/log`, `hephaistos log` and the counts in `/api/status`; bad lines are already skipped one by one.
 9. One check of the Daemon raising an unexpected error (e.g. `PermissionError` reading the installed unit) drops all checks.
+
+## Contracts of the platform
+
+What the platform does not promise, where we rely on it: the filesystem, the clock and the inputs given.
+
+- Settings as input: a setting is checked by its type and limits, and a number must be finite; a review of each setting as input, its type, range and, for a path, what it must name, would find what else a value can break, as `inf` broke the timeouts of git.
+- The token is created by a hard link (`os.link` in `write_atomically`, `core/utils/paths.py`), so that it never replaces one created meanwhile; FAT, exFAT and some FUSE and SMB mounts have no hard links, and there the Daemon fails to create its token, with an error.
+  A fallback is possible if a data directory on such a filesystem is ever needed.
+- The cursor of the HEAD reflog on an unborn branch (a new repository, or an orphan branch) is a time, that of its first read ([observation](../design/core/observation.md)): a clock set back can skip the activity there that follows.
+  Known and accepted: git lists no HEAD reflog while HEAD is unborn, and reading its file would be a workaround.
+- The Desktop follows the token by watching its directory, which holds the inode it watched: a data directory replaced while the Desktop runs, renamed away and made again, is followed no more.
+  Watching a directory above it, and watching anew when the data directory changes, would follow it, if replacing it while the Desktop runs is to be supported.
 
 ## Data, not messages
 
