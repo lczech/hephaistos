@@ -11,6 +11,7 @@ from hephaistos.core.db.sessions import read_session, write_session
 from hephaistos.core.db.tables import Table
 from hephaistos.core.observers import terminals as observer
 from hephaistos.core.state.terminals import GoneBecause, TerminalStatus
+from hephaistos.core.terminals import actions
 from hephaistos.core.terminals.keeper import KeeperError, Session
 from hephaistos.core.terminals.tmux import ID_OPTION, TmuxKeeper
 from hephaistos.core.utils import scopes
@@ -112,6 +113,30 @@ def test_one_whose_directory_cannot_be_looked_at_keeps_its_row(
     assert stored(machine)["web"].status is TerminalStatus.OPEN
     said = "terminal api not observed: cannot parse its directory from the tmux output"
     assert result.problems == (f"{said}: Permission denied",)
+
+
+def test_one_in_a_directory_not_utf8_keeps_its_row(  # noqa: PLR0913, PLR0917 - fixtures
+    machine: Paths, keeper: TmuxKeeper, boot: Path, tmp_path: Path, raw: str, gate: Gate
+) -> None:
+    """Its directory is restored as it is stored: never with its bytes replaced, which may name
+    another, here `raw-�`."""
+    odd = tmp_path / raw
+    odd.mkdir()
+    (tmp_path / "raw-\ufffd").mkdir()
+    script = f'read _ < {gate.quoted}; cd "$1" && exec sleep 600'
+    keeper.create(uuid.uuid4(), "api", tmp_path, ["sh", "-c", script, "sh", str(odd)], {})
+    observe(machine, keeper, boot)
+    before = stored(machine)["api"]
+    gate.open()
+    eventually(lambda: "api" not in {session.name for session in keeper.sessions()})
+    keeper.create(uuid.uuid4(), "web", tmp_path, None, {})
+    result = observe(machine, keeper, boot)
+    assert stored(machine)["api"] == before
+    assert stored(machine)["web"].status is TerminalStatus.OPEN
+    assert result.problems == (
+        f"terminal api not observed: its current directory {tmp_path}/raw-\\xff is not UTF-8",
+    )
+    assert actions.restored_in(before) == (tmp_path, "")
 
 
 def test_one_that_cannot_be_adopted_leaves_the_others_observed(

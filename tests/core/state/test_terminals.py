@@ -240,14 +240,6 @@ def test_names_rotated_by_hand(
     }
 
 
-def test_names_alike_once_stored_keep_their_rows(machine: Paths) -> None:
-    # The database holds bytes that are not UTF-8 as U+FFFD, so these two names store alike.
-    first, second = new_id(), new_id()
-    update(machine, session("x\udcff", first))
-    update(machine, session("x\udcff", first), session("x\udcfe", second))
-    assert {state.id for state in stored(machine).values()} == {first}
-
-
 def test_a_lost_one_renamed_onto_a_taken_name(machine: Paths) -> None:
     api, web = new_id(), new_id()
     update(machine, session("api", api), session("web", web), running=True)

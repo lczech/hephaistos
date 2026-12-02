@@ -335,14 +335,14 @@ def default_name(session: ReadSession, directory: Path, refused: Collection[str]
 def _write(session: WriteSession, state: TerminalState) -> None:
     """Stores the State of a Terminal, replacing its previous one.
 
-    Its names and paths as UTF-8 holds them: a session started by hand where they are not, or a
-    `cd` there, must not stop observation. A name another Terminal holds raises IntegrityError,
-    never replaces that one.
+    Its names and paths are UTF-8, as the Keeper reads only such sessions; its program, only
+    shown, as UTF-8 holds it. A name another Terminal holds raises IntegrityError, never replaces
+    that one.
     """
     stored = {
         "id": state.id,
-        "name": utf8(state.name),
-        "directory": utf8(str(state.directory)),
+        "name": state.name,
+        "directory": str(state.directory),
         "command": None if state.command is None else json.dumps(list(state.command)),
         "status": state.status.value,
         "boot_id": state.boot_id,
@@ -350,7 +350,7 @@ def _write(session: WriteSession, state: TerminalState) -> None:
         "active_at": unix_ms(state.active_at),
         "current_directory": None
         if state.current_directory is None
-        else utf8(str(state.current_directory)),
+        else str(state.current_directory),
         "program": utf8(state.program),
         "pid": state.pid,
         "tpgid": state.tpgid,
@@ -393,7 +393,7 @@ def rename_lost(session: WriteSession, state: TerminalState, new_name: str) -> N
     try:
         renamed = session.conn.execute(
             "UPDATE state_terminals SET name = ?, observed_at = ? WHERE id = ?",
-            (utf8(new_name), session.tick(), state.id),
+            (new_name, session.tick(), state.id),
         ).rowcount
     except sqlite3.IntegrityError:
         raise HephaistosError(
@@ -698,17 +698,14 @@ def _names_taken(
 ) -> dict[uuid.UUID, str]:
     """The name each found session gives its Terminal, as stored.
 
-    Not for a session whose row, or the row holding its name, is a newer reading; nor for a
-    second session whose name the database stores like that of another, e.g. two that differ
-    only in bytes that are not UTF-8: their rows stay as they were.
+    Not for a session whose row, or the row holding its name, is a newer reading.
     """
     holders = {state.name: terminal_id for terminal_id, state in known.items()}
     taking: dict[uuid.UUID, str] = {}
     for terminal_id, item in seen.items():
-        name = utf8(item.name)
-        if terminal_id in newer or holders.get(name) in newer or name in taking.values():
+        if terminal_id in newer or holders.get(item.name) in newer:
             continue
-        taking[terminal_id] = name
+        taking[terminal_id] = item.name
     return taking
 
 

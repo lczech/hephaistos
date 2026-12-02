@@ -27,6 +27,7 @@ from hephaistos.core.utils.ids import Timestamp, new_id
 from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.scopes import UserManager
 from support import (
+    RAW,
     Gate,
     Reaped,
     Spawn,
@@ -76,6 +77,12 @@ def test_a_given_name_and_command(set_up: Paths, proj: Path) -> None:
     created = actions.create(set_up, proj, name="build", command=["sleep", "60"])
     assert (created.name, created.command, created.directory) == ("build", ("sleep", "60"), proj)
     assert stored(set_up)["build"].command == ("sleep", "60")
+
+
+def test_a_command_not_utf8_is_refused(set_up: Paths, keeper: TmuxKeeper, proj: Path) -> None:
+    with pytest.raises(HephaistosError, match=r"^argument raw-\\xff is not UTF-8; pass it in an"):
+        actions.create(set_up, proj, command=["echo", RAW])
+    assert keeper.sessions() == []
 
 
 @pytest.mark.parametrize("name", ["", "-x", "a.b", "a:b", "a b", "x" * 65])

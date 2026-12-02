@@ -48,6 +48,7 @@ from hephaistos.core.utils import scopes as scopes_module
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import HOME_VARIABLE, Paths, stat_or_none, write_atomically
 from hephaistos.core.utils.scopes import UserManager
+from hephaistos.core.utils.text import escaped, is_utf8
 
 log = logging.getLogger(__name__)
 
@@ -148,6 +149,22 @@ class _Unread:
 
     terminal_id: uuid.UUID
     why: str
+
+
+def _not_utf8(session: Session) -> str | None:
+    """Why a session is not read: a name or path of it that is not UTF-8; None if all are.
+
+    They are stored, and acted on as they are, e.g. its directory when it is restored: never with
+    their bytes replaced, as that may name another.
+    """
+    for what, text in (
+        ("name", session.name),
+        ("directory", str(session.directory)),
+        ("current directory", str(session.current_directory or "")),
+    ):
+        if not is_utf8(text):
+            return f"its {what} {escaped(text)} is not UTF-8"
+    return None
 
 
 def listable(path: str) -> bool:
@@ -731,6 +748,9 @@ class TmuxKeeper:
             # The path in `error` is one way to read it, so not named.
             why = f"cannot parse its directory from the tmux output: {error.strerror or error}"
             return None if parsed_id is None else _Unread(parsed_id, why)
+        if (why := _not_utf8(session)) is not None:
+            log.warning("left tmux session %s alone: %s", key, why)
+            return None if parsed_id is None else _Unread(parsed_id, why)
         return session, command == "1", marker
 
     def sessions(self) -> list[Session]:
@@ -772,8 +792,8 @@ class TmuxKeeper:
         unreadable: dict[uuid.UUID, str] = {}
         markers: set[str] = set()
         output = result.stdout
-        for escaped, raw in _ESCAPED.items():
-            output = output.replace(escaped, raw)
+        for escape, raw in _ESCAPED.items():
+            output = output.replace(escape, raw)
         for record in output.split(_END):
             if not record or (parsed := self._parsed(record)) is None:
                 continue

@@ -323,7 +323,9 @@ Closing only while detached (`only_detached`), as a Terminal View does once its 
 tmux counts clients in control mode among those attached (`#{session_attached}`), and a client no longer once its process ended, with each version from 3.2a, so a stream closed counts as detached.
 
 A new Terminal starts in an existing directory we can enter, stored with symlinks resolved, whose path is UTF-8, as text in the database is, and holds no separator of our listing (`\x1e`, `\x1f`), as its session would not read back.
-Names and paths only observed, e.g. after a `cd`, are stored with U+FFFD (�) for bytes that are not UTF-8, so that they never stop an observation.
+Its command is refused if an argument is not UTF-8.
+A session whose name, directory or current directory is not UTF-8, e.g. after a `cd`, is not read, as one in a directory the Keeper cannot look at: its row stays as it was, so that restoring it never starts in a directory whose name had its bytes replaced, and one made by hand there is not adopted.
+The program and the title, only shown, have U+FFFD (�) for bytes that are not UTF-8.
 A name given that is taken, by an open, ended or lost Terminal or by a session not observed yet, is refused.
 A default name that another process takes meanwhile moves on to the next free number.
 It returns the Terminal as the observation right after finds it, with no wait: open, or ended, if its command ended already, e.g. a typo, whose message then shows.

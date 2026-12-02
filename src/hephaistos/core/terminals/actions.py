@@ -36,7 +36,7 @@ from hephaistos.core.terminals.tmux import TmuxKeeper, listable, login_shell
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import new_id
 from hephaistos.core.utils.paths import Paths, absolute, short_path, stat_or_none
-from hephaistos.core.utils.text import escaped, is_utf8
+from hephaistos.core.utils.text import check_utf8, escaped, is_utf8
 from hephaistos.core.utils.times import local_time_text
 
 MAX_TRIES = 100  # default names tried while others take them meanwhile
@@ -96,6 +96,12 @@ def _directory(directory: Path) -> Path:
     return resolved
 
 
+def _check_command(command: Sequence[str]) -> None:
+    """Raises NotUTF8Error for an argument that is not UTF-8: a command is stored, and shown."""
+    for argument in command:
+        check_utf8(argument, "argument", "pass it in an environment variable instead")
+
+
 def create(  # noqa: PLR0913 - all but the first two keyword-only
     paths: Paths,
     directory: Path,
@@ -119,6 +125,7 @@ def create(  # noqa: PLR0913 - all but the first two keyword-only
     target = _directory(directory)
     if name is not None:
         NAMES.check(name)
+    _check_command(command or ())
     keeper = keeper or TmuxKeeper.from_settings(paths)
     _observed(paths, keeper)
     refused: set[str] = set()

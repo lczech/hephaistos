@@ -130,11 +130,13 @@ def test_systemd_stuck_when_creating(
 
 
 def test_paths_that_arent_utf8_stop_no_observation(
-    set_up: Paths, keeper: TmuxKeeper, tmp_path: Path
+    set_up: Paths, keeper: TmuxKeeper, tmp_path: Path, raw: str
 ) -> None:
-    odd = tmp_path / os.fsdecode(b"x\xffy")
+    """A session there is left alone: its directory would be stored, and restored, as it is."""
+    odd = tmp_path / raw
     odd.mkdir()
     command = [keeper.binary, "-L", keeper.socket, "new-session", "-d", "-s", "mine", "-c"]
     subprocess.run([*command, str(odd), "sleep 600"], check=True)  # by hand, there
+    subprocess.run([*command[:-2], "theirs", "-c", str(tmp_path), "sleep 600"], check=True)
     assert observer.observe(set_up, keeper).changes is not None
-    assert stored(set_up)["mine"].directory == tmp_path / "x\ufffdy"
+    assert list(stored(set_up)) == ["theirs"]

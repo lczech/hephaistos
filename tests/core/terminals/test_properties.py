@@ -16,7 +16,7 @@ from hephaistos.core.terminals import actions
 from hephaistos.core.terminals.tmux import TmuxKeeper, listable
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
-from hephaistos.core.utils.text import escaped, utf8
+from hephaistos.core.utils.text import escaped, is_utf8
 from support import eventually, kill_server
 
 #: What a file name may hold: any bytes but `/` and NUL, also bytes that are not UTF-8.
@@ -100,7 +100,7 @@ def test_any_directory_and_command_come_back(  # noqa: PLR0913 - fixtures, then 
     script = f'printf "%s\\0" "$SSH_AUTH_SOCK" "$@" > "{got}"; exec sleep 600'
     command = ["sh", "-c", script, "sh", *arguments]
     environment = {"SSH_AUTH_SOCK": value, "PATH": os.environ["PATH"]}
-    if utf8(name) != name:
+    if not is_utf8(name):
         with pytest.raises(HephaistosError, match="is not UTF-8"):
             actions.create(set_up, directory, command=command, environment=environment)
         return
