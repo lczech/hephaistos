@@ -303,6 +303,23 @@ def test_a_killed_worker_is_reported(paths: Paths) -> None:
     asyncio.run(killed())
 
 
+@pytest.mark.usefixtures("repo")
+def test_a_worker_killed_by_a_signal_with_no_name_is_reported(paths: Paths) -> None:
+    unnamed = signal.SIGRTMIN + 1  # realtime: Python names only the first and the last
+
+    async def killed() -> None:
+        started = await Worker.started(paths)
+        assert started.pid is not None
+        signal_own(started.pid, unnamed)
+        try:
+            with pytest.raises(WorkerDiedError, match=rf"^killed by signal {unnamed}$"):
+                await started.run_pass()
+        finally:
+            started.stop()
+
+    asyncio.run(killed())
+
+
 def test_a_busy_database_is_retried(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(worker, "BUSY_RETRY_DELAYS", (0.0, 0.0, 0.0))
     attempts: list[int] = []

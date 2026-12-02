@@ -16,7 +16,6 @@ until none is. Terminals record no Events.
 import json
 import logging
 import re
-import signal
 import sqlite3
 import uuid
 from collections.abc import Collection, Mapping, Sequence
@@ -32,6 +31,7 @@ from hephaistos.core.terminals.keeper import Session
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import Timestamp
 from hephaistos.core.utils.names import Names
+from hephaistos.core.utils.processes import signal_name
 from hephaistos.core.utils.text import escaped, number_text, program_text, utf8
 from hephaistos.core.utils.times import ms_datetime, unix_ms
 
@@ -212,16 +212,6 @@ class TerminalState:
             closed_at=_optional_datetime(row["closed_at"]),
             still_running=tuple(json.loads(row["still_running"])),
         )
-
-
-def signal_name(number: int | None) -> str | None:
-    """The name of a signal on this Machine, e.g. `SIGTERM`; None for none, or a number unnamed."""
-    if number is None:
-        return None
-    try:
-        return signal.Signals(number).name
-    except ValueError:
-        return None
 
 
 def ending_text(state: TerminalState) -> str:

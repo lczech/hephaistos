@@ -33,7 +33,17 @@ from hephaistos.core.state import terminals as terminal_states
 from hephaistos.core.state.checkouts import CheckoutState
 from hephaistos.core.state.terminals import TerminalState
 from hephaistos.core.state.worktrees import WorktreeState
-from hephaistos.core.utils import changes, file_search, files, git, graph, history, logs, tips
+from hephaistos.core.utils import (
+    changes,
+    file_search,
+    files,
+    git,
+    graph,
+    history,
+    logs,
+    processes,
+    tips,
+)
 from hephaistos.core.utils.ids import Timestamp, id_datetime
 from hephaistos.core.utils.paths import DESKTOP_LOG_NAME, Paths, code_directory, tree_size
 from hephaistos.core.utils.text import number_text
@@ -308,7 +318,7 @@ def terminal_json(
         active_at=state.active_at.isoformat(),
         exit_status=state.exit_status,
         exit_signal=state.exit_signal,
-        exit_signal_name=terminal_states.signal_name(state.exit_signal),
+        exit_signal_name=processes.signal_name(state.exit_signal),
         ended_at=iso_text(state.ended_at),
         ending_known=state.ending_known,
         noticed_at=iso_text(state.noticed_at),

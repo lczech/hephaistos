@@ -53,7 +53,7 @@ from hephaistos.core.terminals.keeper import (
 )
 from hephaistos.core.terminals.tmux import TmuxKeeper
 from hephaistos.core.terminals.tmux_stream import COLOUR, TmuxStream
-from hephaistos.core.utils import logs
+from hephaistos.core.utils import logs, processes
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.times import iso_text
@@ -688,7 +688,7 @@ async def _send_events(sender: Sender, stream: Stream, flow: FlowControl) -> Non
                 ended = EndingJson(
                     exit_status=ending.exit_status,
                     exit_signal=ending.exit_signal,
-                    exit_signal_name=terminals.signal_name(ending.exit_signal),
+                    exit_signal_name=processes.signal_name(ending.exit_signal),
                     ended_at=iso_text(ending.ended_at),
                 )
                 await sender.text(StreamEndedJson(ended=ended))

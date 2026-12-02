@@ -650,3 +650,12 @@ def test_kill_all_reaches_a_group_still_being_stopped_once_its_context_ended(
     finally:
         stopping.join(35)
     assert not stopping.is_alive()
+
+
+def test_a_signal_is_named_as_this_machine_names_it() -> None:
+    assert [processes.signal_name(number) for number in (15, 9, None, 99)] == [
+        "SIGTERM",
+        "SIGKILL",
+        None,
+        None,
+    ]

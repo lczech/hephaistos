@@ -317,7 +317,8 @@ class Worker:
         if code is None:
             return "it stopped responding"
         if code < 0:
-            return f"killed by signal {-code} ({signal.Signals(-code).name})"
+            name = processes.signal_name(-code)
+            return f"killed by signal {-code}" + (f" ({name})" if name else "")
         return f"exit code {code}"
 
     def _signal_group(self, number: signal.Signals) -> None:

@@ -605,15 +605,6 @@ def test_only_running_ones_count_as_open(machine: Paths) -> None:
     assert update(machine, *found).open == 1
 
 
-def test_a_signal_is_named_as_this_machine_names_it() -> None:
-    assert [terminals.signal_name(number) for number in (15, 9, None, 99)] == [
-        "SIGTERM",
-        "SIGKILL",
-        None,
-        None,
-    ]
-
-
 @pytest.mark.parametrize(
     "assignments",
     [

@@ -337,6 +337,16 @@ def run(
     return subprocess.CompletedProcess(process.args, process.returncode, out, err)
 
 
+def signal_name(number: int | None) -> str | None:
+    """The name of a signal on this Machine, e.g. `SIGTERM`; None for none, or a number unnamed."""
+    if number is None:
+        return None
+    try:
+        return signal.Signals(number).name
+    except ValueError:
+        return None
+
+
 def failure_text(result: subprocess.CompletedProcess[str]) -> str:
     """Why a command failed: what it wrote on stderr, else its exit code, as `exit code 1`."""
     return result.stderr.strip() or f"exit code {result.returncode}"
