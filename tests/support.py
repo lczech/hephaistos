@@ -53,7 +53,7 @@ type Spawn = Callable[..., subprocess.Popen[str]]
 def tracked_texts() -> tuple[tuple[str, str], ...]:
     """Each tracked file that is text and ours, by name relative to ROOT, with its text."""
     listed = subprocess.run(
-        ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True
+        ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, encoding="utf-8", check=True
     ).stdout
     texts: list[tuple[str, str]] = []
     for name in filter(None, listed.split("\0")):
@@ -103,9 +103,14 @@ def openapi(paths: Paths) -> dict[str, Any]:
 
 
 def git(path: Path, *args: str) -> str:
-    """Runs git in `path` and returns its output, stripped."""
+    """Runs git in `path` and returns its output, stripped; bytes not UTF-8 as surrogates, as
+    `git.run` keeps them."""
     result = subprocess.run(
-        ["git", "-C", str(path), *args], check=True, capture_output=True, text=True
+        ["git", "-C", str(path), *args],
+        check=True,
+        capture_output=True,
+        encoding="utf-8",
+        errors="surrogateescape",
     )
     return result.stdout.strip()
 
@@ -156,7 +161,7 @@ def submodule(source: Path, superproject: Path, name: str) -> Path:
 @functools.cache
 def git_version() -> tuple[int, ...]:
     """The version of the git that tests run, e.g. `(2, 43, 0)`."""
-    output = subprocess.run(["git", "--version"], check=True, capture_output=True, text=True)
+    output = subprocess.run(["git", "--version"], check=True, capture_output=True, encoding="utf-8")
     match = re.search(r"(\d+)\.(\d+)\.(\d+)", output.stdout)
     assert match is not None, output.stdout
     return tuple(int(part) for part in match.groups())
@@ -215,7 +220,7 @@ def logged(paths: Paths) -> list[dict[str, object]]:
     return [
         json.loads(line)
         for _, path in logs.day_files(paths.state_dir)
-        for line in path.read_text().splitlines()
+        for line in path.read_text(encoding="utf-8").splitlines()
     ]
 
 
@@ -248,7 +253,7 @@ def desktop_checkout(tmp_path: Path, electron: str | None, *, built: bool = True
         (checkout / launch.MAIN).parent.mkdir(parents=True)
         (checkout / launch.MAIN).touch()
     (checkout / "assets").mkdir()
-    (checkout / "assets" / "icon.svg").write_text("<svg/>")
+    (checkout / "assets" / "icon.svg").write_text("<svg/>", encoding="utf-8")
     return checkout
 
 
@@ -293,7 +298,7 @@ def silent_client(pid_file: Path, *, ignoring_sigterm: bool = False) -> list[str
 
 def running(pid_file: Path) -> bool:
     """Whether the child named in `pid_file` runs; one not reaped stays, a zombie."""
-    return Path(f"/proc/{pid_file.read_text().strip()}").exists()
+    return Path(f"/proc/{pid_file.read_text(encoding='utf-8').strip()}").exists()
 
 
 def kill_nothing(_: object, terminal_id: uuid.UUID, *, scoped: bool) -> bool:
@@ -433,7 +438,7 @@ class Reaped:
 
 def executable(path: Path, text: str) -> Path:
     """A program at `path` that is `text`, its `#!` line first; returns `path`."""
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
     path.chmod(0o755)
     return path
 
@@ -446,7 +451,9 @@ def shell_script(path: Path, commands: str) -> Path:
 def process_state(pid: int) -> str:
     """The state of a process as /proc shows it, e.g. `S`, or `Z` for a zombie; empty once gone."""
     try:
-        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0]
+        # The name before the state may be any bytes, as `processes._stat` reads it.
+        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        return text.rpartition(")")[2].split()[0]
     except (OSError, IndexError):  # gone, also while read
         return ""
 
@@ -464,7 +471,11 @@ def tmux(
     `-f` left out) and `-u` if `utf8`; returns its output, failing the test unless it succeeds."""
     options = [*(["-u"] if utf8 else []), "-L", keeper.socket, *(["-f", config] if config else [])]
     result = subprocess.run(
-        [keeper.binary, *options, *args], capture_output=True, text=True, check=False
+        [keeper.binary, *options, *args],
+        capture_output=True,
+        encoding="utf-8",
+        errors="surrogateescape",
+        check=False,
     )
     assert result.returncode == 0, f"tmux {args[0]} failed: {result.stderr}"
     return result.stdout

@@ -23,7 +23,7 @@ def _record(message: str, at: datetime | None = None, **fields: object) -> loggi
 
 
 def _lines(path: Path) -> list[dict[str, object]]:
-    return [json.loads(line) for line in path.read_text().splitlines()]
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
 def test_records_are_json_lines(tmp_path: Path) -> None:
@@ -36,7 +36,7 @@ def test_records_are_json_lines(tmp_path: Path) -> None:
         handler.emit(_record("failed\nbadly", at, exc_info=sys.exc_info()))
 
     path = tmp_path / "logs" / "2026-10-08.jsonl"
-    assert len(path.read_text().splitlines()) == 2
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 2
     first, second = _lines(path)
     assert first == {
         "at": "2026-10-08T12:00:00.123Z",
@@ -78,8 +78,8 @@ def test_records_go_to_the_file_of_their_utc_day(tmp_path: Path) -> None:
 def test_first_record_of_a_day_deletes_files_past_retention(tmp_path: Path) -> None:
     today = date(2026, 10, 8)
     for days in (31, 30, 1):
-        logs.day_file(tmp_path, today - timedelta(days=days)).write_text("{}\n")
-    (tmp_path / "notes.txt").write_text("not a log")
+        logs.day_file(tmp_path, today - timedelta(days=days)).write_text("{}\n", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("not a log", encoding="utf-8")
     handler = logs.DayFileHandler(tmp_path, "cli")  # retention_days = 30
     handler.emit(_record("first", datetime(2026, 10, 8, 9, tzinfo=UTC)))
     assert [day for day, _ in logs.day_files(tmp_path)] == [
@@ -93,8 +93,10 @@ def test_first_record_of_a_day_deletes_files_past_retention(tmp_path: Path) -> N
 def test_a_day_already_begun_deletes_nothing(tmp_path: Path) -> None:
     today = date(2026, 10, 8)
     old = logs.day_file(tmp_path, today - timedelta(days=40))
-    old.write_text("{}\n")
-    logs.day_file(tmp_path, today).write_text("{}\n")  # another process wrote today
+    old.write_text("{}\n", encoding="utf-8")
+    logs.day_file(tmp_path, today).write_text(
+        "{}\n", encoding="utf-8"
+    )  # another process wrote today
     logs.DayFileHandler(tmp_path, "cli").emit(_record("later", datetime(2026, 10, 8, tzinfo=UTC)))
     assert old.exists()
 
@@ -162,7 +164,7 @@ def test_a_failed_write_loses_its_record_and_writing_goes_on(
 
 def test_a_failure_to_write_is_kept_quietly(tmp_path: Path) -> None:
     blocked = tmp_path / "blocked"
-    blocked.write_text("a file where the directory should be")
+    blocked.write_text("a file where the directory should be", encoding="utf-8")
     handler = logs.DayFileHandler(blocked / "logs", "cli")
     handler.emit(_record("lost"))
     assert isinstance(handler.failure, OSError)
@@ -218,7 +220,9 @@ def _write(directory: Path, *lines: str) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     for line in lines:
         at = datetime.fromisoformat(json.loads(line)["at"])
-        with logs.day_file(directory, at.astimezone(UTC).date()).open("a") as file:
+        with logs.day_file(directory, at.astimezone(UTC).date()).open(
+            "a", encoding="utf-8"
+        ) as file:
             file.write(line)
 
 
@@ -252,7 +256,9 @@ def test_read_the_newest_selected_records_newest_first(tmp_path: Path) -> None:
         _line(DAY, "first"),
         _line(DAY + timedelta(minutes=1), "failed", "ERROR", pid=2),
     )
-    with logs.day_file(tmp_path, DAY.date() - timedelta(days=1)).open("a") as file:
+    with logs.day_file(tmp_path, DAY.date() - timedelta(days=1)).open(
+        "a", encoding="utf-8"
+    ) as file:
         file.write("not a record\n")
     everything = logs.read(tmp_path, logs.Selection(), today=DAY.date())
     assert _messages(everything) == ["failed", "first", "warned", "old"]
@@ -305,7 +311,7 @@ def test_read_leaves_out_a_line_still_being_written(tmp_path: Path) -> None:
     _write(tmp_path, _line(DAY, "done"))
     path = logs.day_file(tmp_path, DAY.date())
     complete = path.stat().st_size
-    with path.open("a") as file:
+    with path.open("a", encoding="utf-8") as file:
         file.write('{"at": "2026-10-08T12:00:01+00:00", "le')
     reading = logs.read(tmp_path, logs.Selection(), today=DAY.date())
     assert _messages(reading) == ["done"]
@@ -324,9 +330,9 @@ def test_follow_continues_where_reading_stopped_and_into_the_next_day(tmp_path: 
         sleep=lambda _: None,
     )
     path = logs.day_file(tmp_path, DAY.date())
-    with path.open("a") as file:
+    with path.open("a", encoding="utf-8") as file:
         file.write(_line(DAY, "debug", "DEBUG") + _line(DAY, "after")[:10])
-    with path.open("a") as file:
+    with path.open("a", encoding="utf-8") as file:
         file.write(_line(DAY, "after")[10:])
     after = next(following)
     assert after.record["message"] == "after"

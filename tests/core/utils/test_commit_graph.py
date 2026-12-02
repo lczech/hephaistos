@@ -89,7 +89,9 @@ def test_a_failed_write_is_logged_tried_once_a_day_and_the_walk_goes_on(
 ) -> None:
     layers = _info(repo) / "commit-graphs"
     layers.mkdir(parents=True)
-    (layers / "commit-graph-chain.lock").write_text("")  # as while the git of the user writes it
+    (layers / "commit-graph-chain.lock").write_text(
+        "", encoding="utf-8"
+    )  # as while the git of the user writes it
     with caplog.at_level(logging.WARNING):
         thread = commit_graph.refresh_soon(repo)
         assert thread is not None
@@ -157,7 +159,11 @@ def test_a_write_running_as_this_process_stops_is_stopped_with_what_it_started(
     thread = commit_graph.refresh_soon(repo)
     assert thread is not None
     child = int(
-        eventually(lambda: (tmp_path / "child").exists() and (tmp_path / "child").read_text())
+        eventually(
+            lambda: (
+                (tmp_path / "child").exists() and (tmp_path / "child").read_text(encoding="utf-8")
+            )
+        )
     )
     reaped.append(child)
     processes.stop_all()

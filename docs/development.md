@@ -37,6 +37,8 @@ During development, `uv tool install --editable .` puts `hephaistos` on the path
 Tools: Typer for the CLI (with shell completion), ruff, pyright and pytest.
 The Core keeps its dependencies minimal.
 FastAPI and uvicorn are regular dependencies.
+Text is read and written with its encoding named, UTF-8 for our files and for what git, tmux and systemd print, never that of the locale by default: Ruff checks each call it sees (PLW1514), and the tests each one they run (below).
+PLW1514 is a preview rule: `preview` with `explicit-preview-rules` runs it alone of those, though the stable rules then check as in preview too.
 
 ## Layout
 
@@ -157,6 +159,7 @@ In a worktree, they show their work with `scripts/worktree_gui.sh start`, run ou
 
 pytest tests the Core, with fake plugins standing in for real tools.
 `scripts/test_git_versions.sh` runs them with several git versions.
+In CI they run with `PYTHONWARNDEFAULTENCODING=1`: Python then warns where text is read or written in the encoding of the locale, for want of another (`EncodingWarning`), which `filterwarnings` makes an error; a run without it, e.g. a local one, does not check that, but each Python process a run starts warns so and fails on it (`tests/conftest.py`).
 The tests run in a random order, by pytest-randomly, which names its seed in the header of pytest (hidden by `-q`): `--randomly-seed=<seed>` runs them again in that order.
 Tests never reach the files, services, desktop or Daemon of the user, nor other Machines, and end what they start in the teardown of their fixtures: `spawned` for processes, `reaped` for those they leave behind, `keeper` and `systemd_keeper` for Terminals and what is left of them.
 They signal a process only through a pidfd held once it is found to be of the test, a child or one whose environment names the run (`signal_own`, `reaped`), never by its ID, which another may have taken.

@@ -27,7 +27,7 @@ def no_systemd(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _warn(paths: Paths, at: datetime, level: str) -> None:
     record = {"at": at.isoformat(), "level": level, "process": "cli", "pid": 7, "message": "m"}
-    with logs.day_file(paths.state_dir, at.date()).open("a") as file:
+    with logs.day_file(paths.state_dir, at.date()).open("a", encoding="utf-8") as file:
         file.write(logs.json_text(record) + "\n")
 
 

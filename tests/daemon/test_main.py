@@ -344,7 +344,7 @@ def _daemon(
         | server,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
+        encoding="utf-8",
     )
 
 
@@ -617,7 +617,7 @@ def _git_in_the_server(paths: Paths, slow_git: SlowGit, daemon: subprocess.Popen
 
 def _ended(pid_file: Path) -> bool:
     """Whether the process named in `pid_file` ended, within a few seconds."""
-    pid = int(pid_file.read_text())
+    pid = int(pid_file.read_text(encoding="utf-8"))
     return eventually(lambda: process_state(pid) in {"", "Z"})
 
 

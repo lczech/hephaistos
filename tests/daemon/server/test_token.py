@@ -68,7 +68,7 @@ def test_two_creating_it_at_once_both_give_the_one_kept(
         release.set()
         creating.join(10)
     assert not creating.is_alive()
-    kept = paths.token.read_text().strip()
+    kept = paths.token.read_text(encoding="utf-8").strip()
     assert given == {"first": kept, "second": kept}
     assert _mode(paths) == 0o600
     assert [path.name for path in paths.data_dir.iterdir()] == [TOKEN_NAME]

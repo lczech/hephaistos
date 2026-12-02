@@ -277,11 +277,11 @@ def test_status(tmp_path: Path) -> None:
     origin = create(tmp_path / "origin")
     repo = clone(origin, tmp_path / "repo")
     git(repo, "commit", "--quiet", "--allow-empty", "--message", "ahead")
-    (repo / "staged file").write_text("x")
+    (repo / "staged file").write_text("x", encoding="utf-8")
     git(repo, "add", "staged file")
     (repo / "dir").mkdir()
-    (repo / "dir" / "a").write_text("a")
-    (repo / "dir" / "b").write_text("b")
+    (repo / "dir" / "a").write_text("a", encoding="utf-8")
+    (repo / "dir" / "b").write_text("b", encoding="utf-8")
     found = status(repo)
     assert (found.upstream, found.ahead, found.behind) == ("origin/main", 1, 0)
     assert (found.staged, found.unstaged, found.untracked, found.unmerged) == (1, 0, 1, 0)
@@ -301,7 +301,7 @@ def test_status_with_a_gone_upstream(tmp_path: Path) -> None:
 def test_status_leaves_the_index_alone(tmp_path: Path) -> None:
     """Reading takes no lock that the git of the user would wait for: no stale index refreshed."""
     repo = create(tmp_path / "repo")
-    (repo / "file").write_text("x")
+    (repo / "file").write_text("x", encoding="utf-8")
     git(repo, "add", "file")
     git(repo, "commit", "--quiet", "--message", "file")
     later = time.time() + 10
@@ -396,7 +396,7 @@ def test_variables_of_another_repository_are_ignored(
     other = create(tmp_path / "other")
     repo = create(tmp_path / "repo")
     git(repo, "worktree", "add", "--quiet", str(tmp_path / "wt"))
-    (repo / "new").write_text("x")
+    (repo / "new").write_text("x", encoding="utf-8")
     head = git(repo, "rev-parse", "HEAD")
     (tmp_path / "plain").mkdir()
     # As inside a git hook of `other`.
@@ -419,7 +419,7 @@ def test_local_variables_are_those_git_lists() -> None:
 
 def test_snapshot_status_and_branches(tmp_path: Path) -> None:
     repo = create(tmp_path / "repo")
-    (repo / "new").write_text("x")
+    (repo / "new").write_text("x", encoding="utf-8")
     facts = snapshot(locate(repo))
     assert facts.branches == ("main",)
     assert facts.status is not None
@@ -501,7 +501,7 @@ def test_worktrees_with_relative_links(tmp_path: Path) -> None:
     repo = create(tmp_path / "repo")
     relative = ("-c", "worktree.useRelativePaths=true")
     git(repo, *relative, "worktree", "add", "--quiet", "-b", "rel", str(tmp_path / "rel"))
-    link = (repo / ".git" / "worktrees" / "rel" / "gitdir").read_text().strip()
+    link = (repo / ".git" / "worktrees" / "rel" / "gitdir").read_text(encoding="utf-8").strip()
     assert not Path(link).is_absolute()
     location = locate(tmp_path / "rel")
     assert location.main == repo.resolve()
@@ -594,12 +594,12 @@ def test_git_calls_are_logged_at_debug_level(
 def test_describe(tmp_path: Path) -> None:
     repo = create(tmp_path / "repo", commits=0)
     assert git_facts.describe(repo) is None  # no commit yet
-    (repo / "file").write_text("one")
+    (repo / "file").write_text("one", encoding="utf-8")
     git(repo, "add", "file")
     git(repo, "commit", "--quiet", "--message", "one")
     short = git(repo, "rev-parse", "--short", "HEAD")
     assert git_facts.describe(repo) == short
-    (repo / "file").write_text("two")
+    (repo / "file").write_text("two", encoding="utf-8")
     assert git_facts.describe(repo) == f"{short}-dirty"
 
 
@@ -650,7 +650,11 @@ STAYS = "alias.stays=!trap '' TERM; sleep 30 & echo $! > child; wait"
 
 def _child(repo: Path, reaped: Reaped) -> int:
     """The pid that the alias STAYS wrote, held to be killed after the test, whatever it did."""
-    pid = int(eventually(lambda: (repo / "child").exists() and (repo / "child").read_text()))
+    pid = int(
+        eventually(
+            lambda: (repo / "child").exists() and (repo / "child").read_text(encoding="utf-8")
+        )
+    )
     reaped.append(pid)
     return pid
 
@@ -814,7 +818,8 @@ def test_much_on_stderr_neither_blocks_git_nor_is_lost(tmp_path: Path, runner: s
     repo = create(tmp_path / "repo")
     script = tmp_path / "writes.py"
     script.write_text(
-        "import os\nos.write(2, b'x' * (1 << 20))\nos.write(1, b'ok\\n')\nraise SystemExit(7)\n"
+        "import os\nos.write(2, b'x' * (1 << 20))\nos.write(1, b'ok\\n')\nraise SystemExit(7)\n",
+        encoding="utf-8",
     )
     args = (
         "-c",

@@ -503,7 +503,7 @@ def test_attach_inside_the_terminal_itself(keeper: TmuxKeeper, proj: Path, tmp_p
     subprocess.run([*command, "-l", typed], check=True)
     subprocess.run([*command, "Enter"], check=True)
     eventually(said.exists)
-    assert said.read_text() == (
+    assert said.read_text(encoding="utf-8") == (
         "error: this command runs inside terminal api, and a terminal cannot attach to itself;"
         " attach to it from another terminal emulator\n"
     )
@@ -521,7 +521,7 @@ class Outer:
 
     def tmux(self, *args: str) -> str:
         command = [self.binary, "-L", self.socket, "-f", "/dev/null", *args]
-        return subprocess.run(command, capture_output=True, text=True, check=True).stdout
+        return subprocess.run(command, capture_output=True, encoding="utf-8", check=True).stdout
 
     def run(
         self,
@@ -583,7 +583,7 @@ def skip_unsized(keeper: TmuxKeeper) -> None:
 
 def started_at(size: Path) -> str:
     """What `stty size` wrote into `size` as a program started, e.g. `30 100`: rows, columns."""
-    return eventually(lambda: size.read_text().strip() if size.exists() else "")
+    return eventually(lambda: size.read_text(encoding="utf-8").strip() if size.exists() else "")
 
 
 def test_a_terminal_created_to_attach_starts_at_the_size_it_attaches_at(
@@ -623,7 +623,7 @@ def test_a_terminal_takes_the_size_of_the_client_used_last(
             return ""
         shown = [keeper.binary, "-L", keeper.socket, "display-message", "-p", "-t", found[0].key]
         result = subprocess.run(
-            [*shown, "#{window_width}"], capture_output=True, text=True, check=True
+            [*shown, "#{window_width}"], capture_output=True, encoding="utf-8", check=True
         )
         return result.stdout.strip()
 
@@ -834,7 +834,7 @@ def shown(keeper: TmuxKeeper, outer: Outer, name: str, text: str) -> bool:
         "-t",
         f"={name}:",
     ]
-    return text in subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    return text in subprocess.run(command, capture_output=True, encoding="utf-8", check=True).stdout
 
 
 def test_attach_to_an_ended_one_shows_its_last_screen(
@@ -883,7 +883,7 @@ def test_ctrl_d_reaches_a_running_program(keeper: TmuxKeeper, outer: Outer, tmp_
     outer.tmux("send-keys", "-t", "=outer:", "Enter", "C-d")
     line = dead_line(keeper, "Command finished", "status 0")
     assert eventually(lambda: line in outer.screen())
-    assert out.read_text() == "hello\n"
+    assert out.read_text(encoding="utf-8") == "hello\n"
     assert ok("list")[1].split()[:3] == ["cat", "ended", "(finished)"]
     outer.tmux("send-keys", "-t", "=outer:", "C-d")  # now it closes
     eventually(outer.out.exists)

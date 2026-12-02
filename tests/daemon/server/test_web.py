@@ -24,13 +24,13 @@ def _browser(paths: Paths, gui: Path | None) -> TestClient:
 @pytest.fixture
 def built(tmp_path: Path) -> Path:
     """A built GUI, next to a file that is not part of it."""
-    (tmp_path / "secret.txt").write_text("not for browsers")
+    (tmp_path / "secret.txt").write_text("not for browsers", encoding="utf-8")
     gui = tmp_path / "dist"
     (gui / "assets").mkdir(parents=True)
-    (gui / "index.html").write_text(PAGE)
-    (gui / "assets" / "index-3f9a.js").write_text("console.log('hi')")
+    (gui / "index.html").write_text(PAGE, encoding="utf-8")
+    (gui / "assets" / "index-3f9a.js").write_text("console.log('hi')", encoding="utf-8")
     (gui / "assets" / "outside.txt").symlink_to(tmp_path / "secret.txt")
-    (gui / "assets" / "icon-77c1.svg").write_text("<svg/>")
+    (gui / "assets" / "icon-77c1.svg").write_text("<svg/>", encoding="utf-8")
     return gui
 
 

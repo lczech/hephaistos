@@ -39,9 +39,9 @@ def test_written_and_read(tmp_path: Path) -> None:
 def test_read_from_a_daemon_before_paths(tmp_path: Path) -> None:
     status.write(tmp_path, WRITTEN)
     path = tmp_path / status.STATUS_NAME
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     del data["paths"]
-    path.write_text(json.dumps(data))
+    path.write_text(json.dumps(data), encoding="utf-8")
     found = status.read(tmp_path)
     assert found is not None
     assert found.paths is None
@@ -50,7 +50,7 @@ def test_read_from_a_daemon_before_paths(tmp_path: Path) -> None:
 @pytest.mark.parametrize("text", [None, "", "[]", '{"pid": 1}', "not json"])
 def test_unreadable_is_none(tmp_path: Path, text: str | None) -> None:
     if text is not None:
-        (tmp_path / status.STATUS_NAME).write_text(text)
+        (tmp_path / status.STATUS_NAME).write_text(text, encoding="utf-8")
     assert status.read(tmp_path) is None
 
 
@@ -72,9 +72,9 @@ def test_values_of_another_type_are_unreadable(
 ) -> None:
     status.write(tmp_path, WRITTEN)
     path = tmp_path / status.STATUS_NAME
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     (data if part is None else data[part])[field] = value
-    path.write_text(json.dumps(data))
+    path.write_text(json.dumps(data), encoding="utf-8")
     assert status.read(tmp_path) is None
 
 
@@ -82,9 +82,9 @@ def test_values_of_another_type_are_unreadable(
 def test_checks_of_another_type_are_unreadable(tmp_path: Path, field: str, value: object) -> None:
     status.write(tmp_path, WRITTEN)
     path = tmp_path / status.STATUS_NAME
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     data["checks"]["checks"][0][field] = value
-    path.write_text(json.dumps(data))
+    path.write_text(json.dumps(data), encoding="utf-8")
     assert status.read(tmp_path) is None
 
 

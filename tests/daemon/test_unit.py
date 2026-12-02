@@ -20,7 +20,7 @@ ASK = "this command asks for confirmation only when run interactively"
 
 def _calls() -> list[str]:
     """The fake systemctl and loginctl calls, without the queries."""
-    calls = (Path(os.environ["FAKE_SYSTEMD"]) / "calls").read_text().splitlines()
+    calls = (Path(os.environ["FAKE_SYSTEMD"]) / "calls").read_text(encoding="utf-8").splitlines()
     return [call for call in calls if " show" not in call and not call.endswith(" --version")]
 
 
@@ -85,7 +85,7 @@ def test_install_start_stop_uninstall(
     assert err == (
         "warning: the daemon will not see HEPHAISTOS_WATCHER_INTERVAL; put it in config.toml\n"
     )
-    text = unit.unit_file().read_text()
+    text = unit.unit_file().read_text(encoding="utf-8")
     assert f'ExecStart="{systemd}" daemon run' in text
     assert f'Environment="HEPHAISTOS_HOME={os.environ["HEPHAISTOS_HOME"]}"' in text
 
@@ -188,14 +188,14 @@ def test_a_unit_of_another_installation_is_replaced_or_removed_only_when_asked(
             "    unit:          not set",
             "    this command:  /elsewhere",
         ]
-    assert f'ExecStart="{systemd}" daemon run' in unit.unit_file().read_text()
+    assert f'ExecStart="{systemd}" daemon run' in unit.unit_file().read_text(encoding="utf-8")
     assert _pid(paths) == first
 
     monkeypatch.setattr(tty, "interactive", lambda: True)
     monkeypatch.setattr(sys, "stdin", io.StringIO("y\n"))
     assert run_cli(monkeypatch, "daemon", "install", program=str(other)) == 0
     assert "Replace the systemd unit and restart the daemon? [y/N]: " in capsys.readouterr().out
-    assert f'ExecStart="{other}" daemon run' in unit.unit_file().read_text()
+    assert f'ExecStart="{other}" daemon run' in unit.unit_file().read_text(encoding="utf-8")
     assert _pid(paths) != first
     assert run_cli(monkeypatch, "daemon", "uninstall", "--yes", program=str(systemd)) == 0
     assert not unit.unit_file().exists()
@@ -212,7 +212,7 @@ def test_the_unit_runs_hephaistos_by_the_path_it_was_run_as(
     link.parent.mkdir()
     link.symlink_to(systemd)
     assert run_cli(monkeypatch, "daemon", "install", program=str(link)) == 0
-    assert unit.installed_executable(unit.unit_file().read_text()) == link
+    assert unit.installed_executable(unit.unit_file().read_text(encoding="utf-8")) == link
     capsys.readouterr()
     assert run_cli(monkeypatch, "daemon", "install", "--yes", program="gone") == 1
     error = capsys.readouterr().err
@@ -227,7 +227,7 @@ def test_a_relative_home_is_installed_as_absolute(
     monkeypatch.chdir(paths.config_dir.parent)
     monkeypatch.setenv("HEPHAISTOS_HOME", paths.config_dir.name)
     assert run_cli(monkeypatch, "daemon", "install", program=str(systemd)) == 0
-    installed = unit.installed_variables(unit.unit_file().read_text())
+    installed = unit.installed_variables(unit.unit_file().read_text(encoding="utf-8"))
     assert installed["HEPHAISTOS_HOME"] == str(paths.config_dir)
 
 
@@ -252,13 +252,13 @@ def test_a_foreign_unit_is_left_alone(
     systemd: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     unit.unit_file().parent.mkdir(parents=True)
-    unit.unit_file().write_text("[Service]\nExecStart=/bin/true\n")
+    unit.unit_file().write_text("[Service]\nExecStart=/bin/true\n", encoding="utf-8")
     assert run_cli(monkeypatch, "daemon", "install", program=str(systemd)) == 1
     assert "was not written by hephaistos; leaving it alone" in capsys.readouterr().err
-    assert unit.unit_file().read_text() == "[Service]\nExecStart=/bin/true\n"
+    assert unit.unit_file().read_text(encoding="utf-8") == "[Service]\nExecStart=/bin/true\n"
     assert run_cli(monkeypatch, "daemon", "uninstall", "--yes", program=str(systemd)) == 1
     assert "was not written by hephaistos" in capsys.readouterr().err
-    assert unit.unit_file().read_text() == "[Service]\nExecStart=/bin/true\n"
+    assert unit.unit_file().read_text(encoding="utf-8") == "[Service]\nExecStart=/bin/true\n"
     calls = Path(os.environ["FAKE_SYSTEMD"]) / "calls"
     assert not calls.exists() or not any(" disable" in call for call in _calls())
     run_cli(monkeypatch, "daemon", "status", program=str(systemd))
@@ -292,7 +292,7 @@ def test_a_daemon_run_by_hand(  # noqa: PLR0913, PLR0917 - fixtures
     assert run_cli(monkeypatch, "daemon", "install", program=str(systemd)) == 0
     assert run_cli(monkeypatch, "daemon", "stop", program=str(systemd)) == 0
     command = [str(systemd), "daemon", "run"]
-    by_hand = spawned(command, stderr=subprocess.PIPE, text=True)
+    by_hand = spawned(command, stderr=subprocess.PIPE, encoding="utf-8")
     assert by_hand.stderr is not None
     by_hand.stderr.readline()  # "Running: …", once it holds the lock
     capsys.readouterr()
@@ -323,7 +323,7 @@ def test_another_daemon_beside_the_units_is_not_under_systemd(  # noqa: PLR0913,
     setup = [str(systemd), "setup", "--name", "scratch", "--no-daemon", "--no-desktop"]
     subprocess.run(setup, env=other, check=True, capture_output=True)
     command = [str(systemd), "daemon", "run"]
-    by_hand = spawned(command, env=other, stderr=subprocess.PIPE, text=True)
+    by_hand = spawned(command, env=other, stderr=subprocess.PIPE, encoding="utf-8")
     assert by_hand.stderr is not None
     by_hand.stderr.readline()  # "Running: …", once it holds the lock
     capsys.readouterr()
@@ -346,8 +346,8 @@ def test_status_warns_about_its_unit(
 ) -> None:
     assert run_cli(monkeypatch, "daemon", "install", program=str(systemd)) == 0
     assert run_cli(monkeypatch, "daemon", "stop", program=str(systemd)) == 0
-    text = unit.unit_file().read_text().replace(str(systemd), "/gone/hephaistos")
-    unit.unit_file().write_text(text)
+    text = unit.unit_file().read_text(encoding="utf-8").replace(str(systemd), "/gone/hephaistos")
+    unit.unit_file().write_text(text, encoding="utf-8")
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "s"))
     capsys.readouterr()
     assert run_cli(monkeypatch, "daemon", "status", program=str(systemd)) == 3
@@ -375,7 +375,8 @@ def test_output_of_systemctl_that_is_not_utf8_is_read(
         "  --version) printf 'systemd 255 (\\377)\\n' ;;\n"
         "  '--user show-environment') printf 'LANG=C\\nNAME=\\377\\n' ;;\n"
         "  *) printf 'Failed \\377\\n' >&2; exit 1 ;;\n"
-        "esac\n"
+        "esac\n",
+        encoding="utf-8",
     )
     systemctl.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")

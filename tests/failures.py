@@ -88,12 +88,14 @@ def _described(pid: int, dumped: Path) -> str:
     lines = [str(pid)]
     try:
         lines[0] += f" {guards.command(pid)}"
-        with os.fdopen(os.pidfd_open(pid)) as held:
+        with os.fdopen(os.pidfd_open(pid), "rb") as held:
             process = processes.PROC / str(pid)
             for task in sorted(process.joinpath("task").iterdir()):
-                state = task.joinpath("stat").read_text().rpartition(")")[2].split()[0]
-                name = task.joinpath("comm").read_text().strip()
-                waits = task.joinpath("wchan").read_text()
+                # The name of a thread may be any bytes.
+                stat = task.joinpath("stat").read_text(encoding="utf-8", errors="replace")
+                state = stat.rpartition(")")[2].split()[0]
+                name = task.joinpath("comm").read_text(encoding="utf-8", errors="replace").strip()
+                waits = task.joinpath("wchan").read_text(encoding="utf-8")
                 waits = "-" if waits in ("", "0") else waits  # running, or not waiting
                 lines.append(f"  thread {task.name} ({name}): state {state}, waits in {waits}")
             stacks = dumped / identity(process)
@@ -115,7 +117,8 @@ _BIT = 1 << (DUMP - 1)
 
 def _mask(status: Path, name: str) -> int:
     """The mask of signals `name`, e.g. SigCgt, in the file `status`."""
-    for line in status.read_text().splitlines():
+    # Its Name may be any bytes.
+    for line in status.read_text(encoding="utf-8", errors="replace").splitlines():
         if line.startswith(f"{name}:"):
             return int(line.split()[1], 16)
     return 0
@@ -131,24 +134,25 @@ def _dumping(process: Path) -> bool:
     )
 
 
-def _dump(held: io.TextIOWrapper, process: Path, stacks: Path) -> list[str]:
+def _dump(held: io.BufferedReader, process: Path, stacks: Path) -> list[str]:
     """The stacks that the process held by `held` writes to `stacks` at DUMP, once it handled the
     signal; if it handles DUMP then, and does not block it, else none."""
     if not _mask(process / "status", "SigCgt") & _BIT or _dumping(process):
         return ["(none: it does not handle DUMP as it registered, or blocks it)"]
-    stacks.write_text("")  # those of an earlier failure
+    stacks.write_text("", encoding="utf-8")  # those of an earlier failure
     signal.pidfd_send_signal(held.fileno(), DUMP)
     until = time.monotonic() + DUMP_WAIT
     while _dumping(process) or not stacks.stat().st_size:
         if time.monotonic() > until:
-            return [*stacks.read_text().splitlines(), f"(not all written in {DUMP_WAIT} s)"]
+            written = stacks.read_text(encoding="utf-8").splitlines()
+            return [*written, f"(not all written in {DUMP_WAIT} s)"]
         time.sleep(0.01)
-    return stacks.read_text().splitlines()
+    return stacks.read_text(encoding="utf-8").splitlines()
 
 
 def _own_stacks() -> str:
     """The stacks of the threads of pytest."""
-    with tempfile.TemporaryFile("w+") as written:
+    with tempfile.TemporaryFile("w+", encoding="utf-8") as written:
         faulthandler.dump_traceback(written, all_threads=True)
         written.seek(0)
         return written.read()

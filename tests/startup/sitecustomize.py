@@ -27,7 +27,9 @@ DUMP = signal.SIGURG
 def identity(process: Path) -> str:
     """The process at `process`, a directory of /proc, by its ID, start time (clock ticks since
     boot) and the device and inode of the file it executes."""
-    started = process.joinpath("stat").read_text().rpartition(")")[2].split()[19]
+    # The name before the fields may be any bytes.
+    stat = process.joinpath("stat").read_text(encoding="utf-8", errors="replace")
+    started = stat.rpartition(")")[2].split()[19]
     executed = process.joinpath("exe").stat()
     return f"{process.resolve().name}-{started}-{executed.st_dev}-{executed.st_ino}"
 
@@ -36,7 +38,9 @@ def _dumping() -> None:
     """Dumps the stacks of all threads at DUMP, appending to the file of this process."""
     if (directory := os.environ.get(STACKS)) and Path("/proc/self/stat").exists():
         name = Path(directory) / identity(Path("/proc/self"))
-        kept = name.open("a")  # open while the process runs, for faulthandler to write to
+        kept = name.open(
+            "a", encoding="utf-8"
+        )  # open while the process runs, for faulthandler to write to
         faulthandler.register(DUMP, file=kept, all_threads=True)
 
 

@@ -25,7 +25,7 @@ def test_every_part_says_what_it_may_import() -> None:
 
 def _imported_modules(path: Path) -> set[str]:
     modules: set[str] = set()
-    for node in ast.walk(ast.parse(path.read_text())):
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
             modules.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
@@ -50,6 +50,6 @@ def test_the_cli_starts_without_the_server_libraries() -> None:
     heavy = ("fastapi", "starlette", "pydantic", "uvicorn", "websockets")
     code = "import sys, hephaistos.cli.main; print(' '.join(sorted(sys.modules)))"
     loaded = subprocess.run(
-        [sys.executable, "-c", code], check=True, capture_output=True, text=True
+        [sys.executable, "-c", code], check=True, capture_output=True, encoding="utf-8"
     ).stdout.split()
     assert [module for module in loaded if module.split(".")[0] in heavy] == []

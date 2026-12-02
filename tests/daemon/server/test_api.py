@@ -200,12 +200,12 @@ def _write_record(paths: Paths, at: datetime, message: str) -> None:
         "pid": 7,
         "message": message,
     }
-    with logs.day_file(paths.state_dir, at.date()).open("a") as file:
+    with logs.day_file(paths.state_dir, at.date()).open("a", encoding="utf-8") as file:
         file.write(logs.json_text(record) + "\n")
 
 
 def test_config_says_what_it_applies(paths: Paths, client: TestClient) -> None:
-    (paths.config_dir / "config.toml").write_text("[git]\ntimeout = 90\n")
+    (paths.config_dir / "config.toml").write_text("[git]\ntimeout = 90\n", encoding="utf-8")
     shown = client.get("/api/config").json()
     [timeout] = [setting for setting in shown["settings"] if setting["key"] == "git.timeout"]
     assert timeout == {
@@ -303,7 +303,7 @@ def test_errors(client: TestClient, path: str, status: int, error: str) -> None:
 
 
 def test_files_as_the_cli_lists_them(client: TestClient, repo: Path) -> None:
-    (repo / "new.txt").write_text("hello\n")
+    (repo / "new.txt").write_text("hello\n", encoding="utf-8")
     response = client.get("/api/files", params={"path": str(repo), "fields": ["git", "size"]})
     assert response.status_code == 200, response.text
     assert response.json() == cli_json("files", "list", str(repo), "--fields", "size,git")
@@ -353,7 +353,7 @@ def test_files_refused_by_the_system(
 
 def test_file_paths_as_the_cli_lists_them(client: TestClient, repo: Path) -> None:
     (repo / "src").mkdir()
-    (repo / "src" / "new.txt").write_text("hello\n")
+    (repo / "src" / "new.txt").write_text("hello\n", encoding="utf-8")
     response = client.get("/api/files/paths", params={"path": str(repo)})  # hidden ones too
     assert response.status_code == 200, response.text
     assert response.json() == cli_json("files", "paths", str(repo))
@@ -362,10 +362,10 @@ def test_file_paths_as_the_cli_lists_them(client: TestClient, repo: Path) -> Non
 
 
 def test_file_paths_hidden_and_ignored_as_asked(client: TestClient, repo: Path) -> None:
-    (repo / ".gitignore").write_text("build/\n")
+    (repo / ".gitignore").write_text("build/\n", encoding="utf-8")
     (repo / "build").mkdir()
-    (repo / "build" / "out").write_text("")
-    (repo / ".env").write_text("")
+    (repo / "build" / "out").write_text("", encoding="utf-8")
+    (repo / ".env").write_text("", encoding="utf-8")
 
     def listed(**params: str) -> list[str]:
         response = client.get("/api/files/paths", params={"path": str(repo), **params})
@@ -395,8 +395,8 @@ def test_file_paths_refused(client: TestClient, tmp_path: Path) -> None:
 def test_changes_of_a_clone_and_a_worktree(client: TestClient, repo: Path) -> None:
     [clone] = cli_json("clone", "list")
     [worktree] = cli_json("worktree", "list")
-    (repo / "new.txt").write_text("one\ntwo\n")
-    (repo.parent / "side" / "other.txt").write_text("x\n")
+    (repo / "new.txt").write_text("one\ntwo\n", encoding="utf-8")
+    (repo.parent / "side" / "other.txt").write_text("x\n", encoding="utf-8")
     found = client.get("/api/changes", params={"clone": clone["id"]}).json()
     assert found["branch"]["branch"] == "main"
     assert found["groups"] == [
@@ -511,7 +511,7 @@ def test_gone_checkouts_say_what_happened(client: TestClient, repo: Path) -> Non
 
 def test_diff_of_a_file(client: TestClient, repo: Path) -> None:
     [clone] = cli_json("clone", "list")
-    (repo / "new.txt").write_text("one\ntwo\n")
+    (repo / "new.txt").write_text("one\ntwo\n", encoding="utf-8")
     asked = {"clone": clone["id"], "from": "index", "to": "working-tree", "path": "new.txt"}
     found = client.get("/api/diff", params=asked).json()
     assert (found["change"]["status"], found["change"]["added"]) == ("?", 2)
@@ -527,7 +527,7 @@ def test_diff_of_a_file(client: TestClient, repo: Path) -> None:
         "src/: Is a directory",
     )
     git(repo, "add", "new.txt")
-    (repo / "new.txt").write_text("one\n2\n")
+    (repo / "new.txt").write_text("one\n2\n", encoding="utf-8")
     for context, hunk in ((0, "@@ -2 +2 @@"), (3, "@@ -1,2 +1,2 @@")):
         patch = client.get("/api/diff", params={**asked, "context": context}).json()["patch"]
         assert hunk in patch
@@ -537,9 +537,9 @@ def test_diff_of_a_file(client: TestClient, repo: Path) -> None:
 def test_diffs_of_a_comparison(client: TestClient, repo: Path) -> None:
     [clone] = cli_json("clone", "list")
     for name in ("a.txt", "b.txt"):
-        (repo / name).write_text(f"{name}\n")
+        (repo / name).write_text(f"{name}\n", encoding="utf-8")
     git(repo, "add", "a.txt", "b.txt")
-    (repo / "notes.md").write_text("untracked\n")  # left out
+    (repo / "notes.md").write_text("untracked\n", encoding="utf-8")  # left out
     asked = {"clone": clone["id"], "from": "HEAD", "to": "working-tree"}
     found = client.get("/api/diffs", params={**asked, "new": True}).json()
     each = [
@@ -726,7 +726,7 @@ def test_history_in_an_order_writes_the_commit_graph_file(client: TestClient, re
 
 def test_a_commits_changes_and_diff(client: TestClient, repo: Path) -> None:
     [clone] = cli_json("clone", "list")
-    (repo / "new.txt").write_text("one\n")
+    (repo / "new.txt").write_text("one\n", encoding="utf-8")
     git(repo, "add", "new.txt")
     head = commit(repo, "add new")
     asked = {"clone": clone["id"], "commit": head[:7]}

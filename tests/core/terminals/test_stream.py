@@ -61,7 +61,7 @@ tmux = functools.partial(support.tmux, config=None, utf8=True)
 
 def program(path: Path, code: str) -> list[str]:
     """A Python program at `path`, as the command of a Terminal."""
-    path.write_text(textwrap.dedent(code))
+    path.write_text(textwrap.dedent(code), encoding="utf-8")
     return [sys.executable, str(path)]
 
 
@@ -679,7 +679,7 @@ def test_the_first_screen_says_the_history_limit_of_the_pane(
 LOGGER = """
     import os, sys, tty
     tty.setraw(0)
-    with open(sys.argv[1], "a", buffering=1) as log:
+    with open(sys.argv[1], "a", buffering=1, encoding="utf-8") as log:
         log.write("ready\\n")
         while data := os.read(0, 65536):
             log.write(data.hex() + "\\n")
@@ -687,7 +687,7 @@ LOGGER = """
 
 
 def received(log: Path) -> bytes:
-    lines = log.read_text().splitlines() if log.exists() else []
+    lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
     return bytes.fromhex("".join(lines[1:]))
 
 
@@ -696,7 +696,7 @@ def logger(keeper: TmuxKeeper, tmp_path: Path) -> tuple[Session, Path]:
     """A Terminal whose program logs what it reads, raw."""
     log = tmp_path / "keys.log"
     session = new(keeper, tmp_path, [*program(tmp_path / "logger.py", LOGGER), str(log)])
-    eventually(lambda: log.exists() and "ready" in log.read_text())
+    eventually(lambda: log.exists() and "ready" in log.read_text(encoding="utf-8"))
     return session, log
 
 
@@ -1228,7 +1228,7 @@ def test_closing_detaches_the_client_before_its_input_ends(
             await stream.__aenter__()  # gives up on the first Screen, and closes
 
     run(scenario())
-    lines = log.read_text().splitlines()
+    lines = log.read_text(encoding="utf-8").splitlines()
     assert lines[-1] == "detach-client"
     assert "EOF" not in lines
     assert stream.detached
@@ -1251,7 +1251,7 @@ def test_a_failure_reading_detaches_the_client_before_its_input_ends(
             await stream.__aenter__()
 
     run(scenario())
-    lines = log.read_text().splitlines()
+    lines = log.read_text(encoding="utf-8").splitlines()
     assert "detach-client" in lines
     assert "EOF" not in lines
     assert stream.detached
@@ -1328,7 +1328,7 @@ def test_a_command_of_tmux_cancelled_leaves_nothing(tmp_path: Path, reaped: Reap
     async def scenario() -> None:
         command = asyncio.create_task(stream._tmux("list-clients"))  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         await asyncio.to_thread(eventually, (tmp_path / "pid").exists)
-        reaped.append(int((tmp_path / "pid").read_text()))
+        reaped.append(int((tmp_path / "pid").read_text(encoding="utf-8")))
         command.cancel()
         with pytest.raises(asyncio.CancelledError):
             await command
@@ -1345,7 +1345,7 @@ FLOODING = """
 import fcntl, os, pathlib, sys, time
 fcntl.fcntl(1, fcntl.F_SETPIPE_SZ, 512 * 1024)
 pid, go, written = map(pathlib.Path, sys.argv[1:4])
-pid.write_text(str(os.getpid()))
+pid.write_text(str(os.getpid()), encoding="utf-8")
 while not go.exists():
     time.sleep(0.01)
 os.write(1, b"x" * 384 * 1024)
@@ -1376,12 +1376,12 @@ def test_a_command_of_tmux_cancelled_while_its_output_waits_leaves_nothing(
     async def scenario() -> None:
         command = asyncio.create_task(stream._tmux("list-clients"))  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         await asyncio.to_thread(eventually, pid.exists)
-        reaped.append(int(pid.read_text()))
+        reaped.append(int(pid.read_text(encoding="utf-8")))
         go.touch()
         # The event loop held, so that it reads none of the output before the cancel.
         eventually(written.exists)
         if then == "exit":
-            eventually(lambda: process_state(int(pid.read_text())) in {"Z", ""})
+            eventually(lambda: process_state(int(pid.read_text(encoding="utf-8"))) in {"Z", ""})
         command.cancel()
         await asyncio.wait([command], timeout=10.0)
         assert command.done(), "the command still waits for the end of its output"

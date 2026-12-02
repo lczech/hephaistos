@@ -76,7 +76,7 @@ def written(path: Path, lines: int = 1) -> str:
     """The text of a file, once the program of a Terminal has written `lines` lines to it."""
 
     def text() -> str:
-        found = path.read_text() if path.exists() else ""
+        found = path.read_text(encoding="utf-8") if path.exists() else ""
         return found if found.count("\n") >= lines else ""
 
     return eventually(text)
@@ -221,7 +221,9 @@ def test_control_mode_shows_no_bar(keeper: TmuxKeeper, tmp_path: Path) -> None:
     shown = "#{status} #{window_height}"
     commands = f"refresh-client -C 80,24\ndisplay-message -p 'seen: {shown}'\n"
     control = [keeper.binary, "-L", keeper.socket, "-C", "attach-session", "-t", "=api"]
-    result = subprocess.run(control, input=commands, capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        control, input=commands, capture_output=True, encoding="utf-8", check=False
+    )
     assert "seen: on 24" in result.stdout
 
 
@@ -536,7 +538,9 @@ def test_a_running_server_gets_the_keys_once_our_config_loads_again(
 
 
 def test_the_users_tmux_config_stays_out(keeper: TmuxKeeper, tmp_path: Path) -> None:
-    Path(os.environ["HOME"], ".tmux.conf").write_text("set -g status off\nset -g @theirs 1\n")
+    Path(os.environ["HOME"], ".tmux.conf").write_text(
+        "set -g status off\nset -g @theirs 1\n", encoding="utf-8"
+    )
     new(keeper, "api", tmp_path)
     assert option(keeper, "status") == "on"
     assert option(keeper, "@theirs") == ""
@@ -922,7 +926,7 @@ def reaping_jobs(keeper: TmuxKeeper) -> list[str]:
     """What the children of the server run that reap for it."""
     server = tmux(keeper, "display-message", "-p", "#{pid}").strip()
     found = subprocess.run(
-        ["ps", "--ppid", server, "-o", "args="], capture_output=True, text=True, check=False
+        ["ps", "--ppid", server, "-o", "args="], capture_output=True, encoding="utf-8", check=False
     )
     return [line for line in found.stdout.splitlines() if "kill -s CHLD" in line]
 
@@ -1143,7 +1147,7 @@ def test_scopes_of_their_own(systemd_keeper: TmuxKeeper, tmp_path: Path) -> None
 
     def ended() -> bool:
         command = ["systemctl", "--user", "is-active", unit]
-        result = subprocess.run(command, capture_output=True, text=True, check=False)
+        result = subprocess.run(command, capture_output=True, encoding="utf-8", check=False)
         return result.stdout.strip() != "active"
 
     eventually(ended)
@@ -1198,7 +1202,7 @@ def _seen(keeper: TmuxKeeper, pid: int | str) -> str:
         listed = subprocess.run(
             [keeper.binary, "-L", keeper.socket, "list-panes", "-a", "-F", panes],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             check=False,
             timeout=5,
         )

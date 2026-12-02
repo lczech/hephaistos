@@ -63,7 +63,7 @@ def test_racing_processes_leave_state_as_tmux_has_it(
             [sys.executable, str(WORKER), str(seed), str(OPERATIONS), str(tmp_path)],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            encoding="utf-8",
         )
         for seed in seeds
     ]

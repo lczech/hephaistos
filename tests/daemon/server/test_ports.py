@@ -26,8 +26,8 @@ TABLE6 = """\
 
 def test_holder_from_the_tables(tmp_path: Path) -> None:
     table, table6, missing = tmp_path / "tcp", tmp_path / "tcp6", tmp_path / "missing"
-    table.write_text(TABLE)
-    table6.write_text(TABLE6)
+    table.write_text(TABLE, encoding="utf-8")
+    table6.write_text(TABLE6, encoding="utf-8")
     assert ports.holder(8264, table, missing) == 1234  # 127.0.0.1, listening
     assert ports.holder(8265, table, missing) == 1235  # 0.0.0.0 also takes 127.0.0.1's
     assert ports.holder(8266, table, missing) is None  # 192.168.1.1 does not

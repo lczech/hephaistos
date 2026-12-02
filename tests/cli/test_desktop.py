@@ -52,9 +52,9 @@ def test_install_writes_the_launcher_entry_and_icon(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(apparmor, "needed", lambda: False)
     shown = "~/.local/share/applications/hephaistos.desktop"
     assert runner.invoke(app, ["desktop", "install"]).output == f"Installed: {shown}\n"
-    assert _entry().read_text().splitlines()[5].endswith(" desktop open")
+    assert _entry().read_text(encoding="utf-8").splitlines()[5].endswith(" desktop open")
     icon = Path.home() / ".local/share/icons/hicolor/scalable/apps/hephaistos.svg"
-    assert icon.read_text() == "<svg/>"
+    assert icon.read_text(encoding="utf-8") == "<svg/>"
     assert runner.invoke(app, ["desktop", "install"]).output == f"Already installed: {shown}\n"
     assert runner.invoke(app, ["desktop", "uninstall"]).output == f"Deleted {shown}\n"
     assert not _entry().exists()
@@ -68,7 +68,7 @@ def test_an_entry_of_another_installation_is_replaced_or_removed_only_when_asked
 ) -> None:
     monkeypatch.setattr(apparmor, "needed", lambda: False)
     assert runner.invoke(app, ["desktop", "install"]).exit_code == 0
-    installed = _entry().read_text()
+    installed = _entry().read_text(encoding="utf-8")
     command = installed.splitlines()[5].removeprefix("Exec=")  # env HEPHAISTOS_HOME=… program …
     program = command.split()[2]
     monkeypatch.setenv("HEPHAISTOS_HOME", str(tmp_path / "scratch"))
@@ -82,14 +82,14 @@ def test_an_entry_of_another_installation_is_replaced_or_removed_only_when_asked
         ]
         verb = "replace" if name == "install" else "remove"
         assert str(refused.exception).endswith(f"add --yes to {verb} the entry without asking")
-    assert _entry().read_text() == installed
+    assert _entry().read_text(encoding="utf-8") == installed
 
     monkeypatch.setattr(tty, "interactive", lambda: True)
     declined = runner.invoke(app, ["desktop", "install"], input="\n")
     assert declined.exit_code == 1
-    assert _entry().read_text() == installed
+    assert _entry().read_text(encoding="utf-8") == installed
     assert runner.invoke(app, ["desktop", "install"], input="y\n").exit_code == 0
-    assert f"HEPHAISTOS_HOME={tmp_path / 'scratch'}" in _entry().read_text()
+    assert f"HEPHAISTOS_HOME={tmp_path / 'scratch'}" in _entry().read_text(encoding="utf-8")
 
 
 @pytest.mark.usefixtures("checkout")
@@ -108,7 +108,7 @@ def test_the_apparmor_profile_takes_root_only_when_asked(
         f"  sudo apparmor_parser -r {installed}",
         "Run them, then `hephaistos desktop open`",
     ]
-    assert "userns," in source.read_text()
+    assert "userns," in source.read_text(encoding="utf-8")
     installed.parent.mkdir()
     installed.touch()
     lines = runner.invoke(app, ["desktop", "uninstall"]).output.splitlines()

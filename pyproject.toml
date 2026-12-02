@@ -40,6 +40,11 @@ src = ["src", "tests", "scripts"]
 
 [tool.ruff.lint]
 select = ["ALL"]
+# Preview rules only where selected by their code: here PLW1514, text read or written without an
+# encoding, which would then be that of the locale. Stable rules check as in preview too.
+preview = true
+explicit-preview-rules = true
+extend-select = ["PLW1514"]
 ignore = [
     "COM812",  # trailing commas: conflicts with the formatter
     "CPY001",  # copyright notice in every file

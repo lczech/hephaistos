@@ -19,23 +19,23 @@ runner = CliRunner()
 def _directory(tmp_path: Path) -> Path:
     directory = tmp_path / "d"
     (directory / "src").mkdir(parents=True)
-    (directory / "README").write_text("hello\n")
+    (directory / "README").write_text("hello\n", encoding="utf-8")
     (directory / "to-src").symlink_to("src")
     return directory
 
 
 def test_git_fields_say_ignored_changed_below_and_both_sides(tmp_path: Path) -> None:
     repo = create(tmp_path / "repo")
-    (repo / ".gitignore").write_text("build/\n")
+    (repo / ".gitignore").write_text("build/\n", encoding="utf-8")
     (repo / "docs").mkdir()
-    (repo / "docs" / "a.md").write_text("one\n")
+    (repo / "docs" / "a.md").write_text("one\n", encoding="utf-8")
     git(repo, "add", "--all")
     git(repo, "commit", "--quiet", "--message", "files")
     (repo / "build").mkdir()
-    (repo / "docs" / "a.md").write_text("two\n")
-    (repo / "both.txt").write_text("staged\n")
+    (repo / "docs" / "a.md").write_text("two\n", encoding="utf-8")
+    (repo / "both.txt").write_text("staged\n", encoding="utf-8")
     git(repo, "add", "both.txt")
-    (repo / "both.txt").write_text("then edited\n")
+    (repo / "both.txt").write_text("then edited\n", encoding="utf-8")
     result = runner.invoke(app, ["files", "list", str(repo), "--fields", "git"])
     assert result.exit_code == 0, result.output
     shown = dict(line.split() for line in result.output.splitlines()[1:] if len(line.split()) == 2)
@@ -60,7 +60,7 @@ def test_lists_names_marked_by_kind(tmp_path: Path) -> None:
 @pytest.mark.usefixtures("paths")
 def test_shows_the_fields_asked_for(tmp_path: Path) -> None:
     repo = create(tmp_path / "repo")
-    (repo / "new.txt").write_text("hello\n")
+    (repo / "new.txt").write_text("hello\n", encoding="utf-8")
     result = runner.invoke(app, ["files", "list", str(repo), "--fields", "git,size"])
     assert result.exit_code == 0, result.output
     lines = result.output.split("\n")
@@ -72,7 +72,7 @@ def test_shows_the_fields_asked_for(tmp_path: Path) -> None:
         "??",
     ]
     (repo / "docs").mkdir()
-    (repo / "docs" / "a.md").write_text("")
+    (repo / "docs" / "a.md").write_text("", encoding="utf-8")
     directories = runner.invoke(app, ["files", "list", str(repo), "--fields", "size"]).output.split(
         "\n"
     )
@@ -144,7 +144,7 @@ def test_json_lists_entries_and_their_count(tmp_path: Path) -> None:
 @pytest.mark.usefixtures("paths")
 def test_searches_names_below(tmp_path: Path) -> None:
     directory = _directory(tmp_path)
-    (directory / "src" / "readme.md").write_text("")
+    (directory / "src" / "readme.md").write_text("", encoding="utf-8")
     result = runner.invoke(app, ["files", "search", "readme", str(directory)])
     assert result.exit_code == 0, result.output
     assert result.output.split("\n") == ["README", "src/readme.md", ""]
@@ -155,7 +155,7 @@ def test_searches_names_below(tmp_path: Path) -> None:
 @pytest.mark.usefixtures("paths")
 def test_finds_hidden_ones_too_unless_asked_not_to(tmp_path: Path) -> None:
     directory = _directory(tmp_path)
-    (directory / ".readme").write_text("")
+    (directory / ".readme").write_text("", encoding="utf-8")
     found = runner.invoke(app, ["files", "search", "readme", str(directory)])
     assert found.output.split("\n") == [".readme", "README", ""]  # as `files list` shows them
     left_out = runner.invoke(app, ["files", "paths", str(directory), "--no-hidden"])

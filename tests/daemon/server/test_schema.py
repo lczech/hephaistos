@@ -50,7 +50,7 @@ def required_version(was: ApiVersion, old: object, new: object) -> ApiVersion:
 def test_api_version_follows_its_shapes(paths: Paths) -> None:
     machines.set_up(paths, "laptop")
     shapes = {key: value for key, value in openapi(paths).items() if key != "info"}
-    recorded = json.loads(SNAPSHOT.read_text())
+    recorded = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
     was = ApiVersion(**recorded["api"])
     needed = required_version(was, recorded["shapes"], shapes)
     record = os.environ.get(RECORD)
@@ -60,7 +60,7 @@ def test_api_version_follows_its_shapes(paths: Paths) -> None:
     )
     if record and shapes != recorded["shapes"]:
         snapshot = {"api": API_VERSION._asdict(), "shapes": shapes}
-        SNAPSHOT.write_text(json.dumps(snapshot, indent=2, sort_keys=True) + "\n")
+        SNAPSHOT.write_text(json.dumps(snapshot, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         pytest.skip(f"recorded {SNAPSHOT.name} at {API_VERSION.major}.{API_VERSION.minor}")
     assert shapes == recorded["shapes"], (
         f"record the changed shapes: {RECORD}=1 pytest {Path(__file__).name}"
@@ -70,9 +70,9 @@ def test_api_version_follows_its_shapes(paths: Paths) -> None:
 def test_the_gui_has_the_current_schema(paths: Paths) -> None:
     machines.set_up(paths, "laptop")
     schema = json.dumps(openapi(paths), indent=2, sort_keys=True) + "\n"
-    recorded = GUI_SCHEMA.read_text() if GUI_SCHEMA.exists() else None
+    recorded = GUI_SCHEMA.read_text(encoding="utf-8") if GUI_SCHEMA.exists() else None
     if os.environ.get(RECORD) and schema != recorded:
-        GUI_SCHEMA.write_text(schema)
+        GUI_SCHEMA.write_text(schema, encoding="utf-8")
         pytest.skip(f"recorded {GUI_SCHEMA.name} for the GUI")
     assert schema == recorded, f"record the GUI's schema: {RECORD}=1 pytest {Path(__file__).name}"
 

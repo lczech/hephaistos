@@ -115,8 +115,10 @@ def test_the_managers_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, version: str, *, literal: bool
 ) -> None:
     fake = tmp_path
-    (fake / "systemctl").write_text("#!/bin/sh\nprintf 'A=1\\nB=$%s\\n' \"'x y'\"\n")
-    (fake / "systemd-run").write_text(f"#!/bin/sh\nprintf '%s\\n' '{version}'\n")
+    (fake / "systemctl").write_text(
+        "#!/bin/sh\nprintf 'A=1\\nB=$%s\\n' \"'x y'\"\n", encoding="utf-8"
+    )
+    (fake / "systemd-run").write_text(f"#!/bin/sh\nprintf '%s\\n' '{version}'\n", encoding="utf-8")
     for name in ("systemctl", "systemd-run"):
         (fake / name).chmod(0o755)
     monkeypatch.setenv("PATH", f"{fake}{os.pathsep}{os.environ['PATH']}")
@@ -150,12 +152,14 @@ def fake_manager(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *units: str) -
         if populated:
             cgroup = tmp_path / "cgroup" / "m" / "app.slice" / name
             cgroup.mkdir(parents=True)
-            (cgroup / "cgroup.events").write_text(f"populated {populated[0]}\nfrozen 0\n")
+            (cgroup / "cgroup.events").write_text(
+                f"populated {populated[0]}\nfrozen 0\n", encoding="utf-8"
+            )
             lines.insert(0, f"ControlGroup=/m/app.slice/{name}")
         blocks.append("\n".join(lines) + "\n")
     systemctl = tmp_path / "systemctl"
     executable(systemctl, FAKE_SYSTEMCTL)
-    Path(f"{systemctl}.units").write_text("\n".join(blocks))
+    Path(f"{systemctl}.units").write_text("\n".join(blocks), encoding="utf-8")
     return systemctl
 
 
@@ -175,7 +179,7 @@ def test_stop_empty_stops_only_empty_active_scopes(
     )
     found = UserManager("systemd-run", {}, str(systemctl))
     assert found.stop_empty("ours-*.scope") == ["ours-a.scope", "ours-uncounted.scope"]
-    assert Path(f"{systemctl}.log").read_text().splitlines() == [
+    assert Path(f"{systemctl}.log").read_text(encoding="utf-8").splitlines() == [
         "show --property=Id,ActiveState,TasksCurrent,ControlGroup -- ours-*.scope",
         "stop -- ours-a.scope ours-uncounted.scope",
     ]
@@ -186,7 +190,9 @@ def test_stop_empty_asks_no_more_where_none_is_empty(
 ) -> None:
     systemctl = fake_manager(tmp_path, monkeypatch, "ours-b.scope active 1")
     assert UserManager("systemd-run", {}, str(systemctl)).stop_empty("ours-*.scope") == []
-    assert len(Path(f"{systemctl}.log").read_text().splitlines()) == 1  # the show alone
+    assert (
+        len(Path(f"{systemctl}.log").read_text(encoding="utf-8").splitlines()) == 1
+    )  # the show alone
 
 
 def test_stop_empty_where_none_matches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -215,7 +221,7 @@ def test_stop_empty_spares_a_scope_in_use_with_systemd(
         shown = subprocess.run(
             ["systemctl", "--user", "is-active", "--", f"{unit}.scope"],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             check=False,
         )
         return shown.stdout.strip() == "active"
@@ -245,8 +251,8 @@ def test_the_cgroup_and_processes_of_a_unit(
     monkeypatch.setattr(scopes, "CGROUPS", tmp_path / "cgroup")
     unit = tmp_path / "cgroup" / "m" / "app.slice" / "ours.scope"
     (unit / "inner").mkdir(parents=True)
-    (unit / "cgroup.procs").write_text("12\n10\n")
-    (unit / "inner" / "cgroup.procs").write_text("11\n10\n")
+    (unit / "cgroup.procs").write_text("12\n10\n", encoding="utf-8")
+    (unit / "inner" / "cgroup.procs").write_text("11\n10\n", encoding="utf-8")
     systemctl = tmp_path / "systemctl"
     executable(systemctl, UNITS_SYSTEMCTL)
     found = UserManager("systemd-run", {}, str(systemctl))
@@ -258,6 +264,6 @@ def test_the_cgroup_and_processes_of_a_unit(
         found.cgroup("failing.scope")  # unknown, unlike one gone
     assert scopes.processes(tmp_path / "cgroup" / "nothing") == []
     found.kill("ours.scope")
-    assert Path(f"{systemctl}.log").read_text().splitlines()[-1] == (
+    assert Path(f"{systemctl}.log").read_text(encoding="utf-8").splitlines()[-1] == (
         "kill --signal=SIGKILL -- ours.scope"
     )

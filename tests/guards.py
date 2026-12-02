@@ -496,7 +496,11 @@ def command(pid: int) -> str:
     else:
         return shlex.join(os.fsdecode(argument) for argument in arguments)
     ps = [processes.PS, "-o", "command=", "-p", str(pid)]
-    return subprocess.run(ps, capture_output=True, text=True, check=False).stdout.strip()
+    # Bytes not UTF-8 as surrogates, as `os.fsdecode` above keeps them.
+    found = subprocess.run(
+        ps, capture_output=True, encoding="utf-8", errors="surrogateescape", check=False
+    )
+    return found.stdout.strip()
 
 
 def _resource_tracker() -> int | None:

@@ -9,7 +9,9 @@ ICONS = Path(__file__).parents[3] / "gui" / "web" / "src" / "icons.tsx"
 
 def _keys(name: str) -> set[str]:
     """The keys of a map in the GUI's icons: `ACTIONS` has `committed`, `branch created`, …"""
-    block = re.search(rf"const {name}[^{{]*\{{(.*?)\n\}};", ICONS.read_text(), re.DOTALL)
+    block = re.search(
+        rf"const {name}[^{{]*\{{(.*?)\n\}};", ICONS.read_text(encoding="utf-8"), re.DOTALL
+    )
     assert block is not None, name
     return set(re.findall(r'^\s*"?([a-z. ]+)"?:', block.group(1), re.MULTILINE))
 

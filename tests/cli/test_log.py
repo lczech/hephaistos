@@ -24,7 +24,7 @@ TRACEBACK = "Traceback (most recent call last):\n  File \"x.py\", line 1\nKeyErr
 def _write(paths: Paths, at: datetime, message: str, level: str = "INFO", **fields: object) -> None:
     record = {"at": at.isoformat(), "level": level, "process": "cli", "pid": 7, "message": message}
     paths.state_dir.mkdir(parents=True, exist_ok=True)
-    with logs.day_file(paths.state_dir, at.date()).open("a") as file:
+    with logs.day_file(paths.state_dir, at.date()).open("a", encoding="utf-8") as file:
         file.write(logs.json_text(record | fields) + "\n")
 
 
@@ -32,7 +32,7 @@ def test_show(paths: Paths) -> None:
     _write(paths, NOW - timedelta(days=1), "yesterday", "WARNING")
     _write(paths, NOW - timedelta(minutes=2), "unexpected KeyError", "ERROR", error=TRACEBACK)
     _write(paths, NOW - timedelta(minutes=1), "recorded clone.registered", event="e1")
-    with logs.day_file(paths.state_dir, NOW.date()).open("a") as file:
+    with logs.day_file(paths.state_dir, NOW.date()).open("a", encoding="utf-8") as file:
         file.write("cut sho\n")
 
     result = runner.invoke(app, ["log", "show"])
@@ -70,7 +70,7 @@ def test_pages_on_a_terminal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     monkeypatch.setenv("PAGER", f"sh -c 'cat > {paged}'")
     tty.page("one\ntwo")
-    assert paged.read_text() == "one\ntwo\n"
+    assert paged.read_text(encoding="utf-8") == "one\ntwo\n"
 
 
 def test_pages_with_less_without_a_pager(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -81,10 +81,10 @@ def test_pages_with_less_without_a_pager(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setenv("PAGER", "")
     monkeypatch.delenv("LESS", raising=False)
     tty.page("one")
-    assert (tmp_path / "paged").read_text() == "FRX\none\n"
+    assert (tmp_path / "paged").read_text(encoding="utf-8") == "FRX\none\n"
     monkeypatch.setenv("LESS", "S")
     tty.page("one")
-    assert (tmp_path / "paged").read_text() == "S\none\n"
+    assert (tmp_path / "paged").read_text(encoding="utf-8") == "S\none\n"
 
 
 def test_prune(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -94,7 +94,7 @@ def test_prune(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
     today = now.date()
     for days in (40, 8, 7, 0):
         _write(paths, now - timedelta(days=days), f"{days} days ago")
-    (paths.state_dir / "notes.txt").write_text("not a log")
+    (paths.state_dir / "notes.txt").write_text("not a log", encoding="utf-8")
 
     refused = runner.invoke(app, ["log", "prune", "--keep", "7d"])
     assert refused.exit_code == 1

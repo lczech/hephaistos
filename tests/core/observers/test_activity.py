@@ -172,7 +172,7 @@ def test_amend_switch_reset_and_stash(paths: Paths, repo: Path) -> None:
     commit(repo, "First, better", "--amend")
     git(repo, "switch", "--quiet", "--create", "feature")
     git(repo, "reset", "--quiet", "--hard", "HEAD~1")
-    (repo / "README").write_text("x")
+    (repo / "README").write_text("x", encoding="utf-8")
     git(repo, "add", "README")
     git(repo, "stash", "--quiet")
     result = observer.observe(paths)
@@ -408,11 +408,11 @@ def test_pushes_dated_before_the_last_observation_are_recorded_with_a_warning(
 
 
 def test_rebase_waits_until_finished(paths: Paths, repo: Path) -> None:
-    (repo / "file").write_text("main")
+    (repo / "file").write_text("main", encoding="utf-8")
     git(repo, "add", "file")
     commit(repo, "On main")
     git(repo, "switch", "--quiet", "--create", "feature", "HEAD~1")
-    (repo / "file").write_text("feature")
+    (repo / "file").write_text("feature", encoding="utf-8")
     git(repo, "add", "file")
     commit(repo, "On feature")
     commit(repo, "More on feature")
@@ -421,7 +421,7 @@ def test_rebase_waits_until_finished(paths: Paths, repo: Path) -> None:
     with pytest.raises(subprocess.CalledProcessError):
         git(repo, "rebase", "main")
     assert observer.observe(paths).events == []
-    (repo / "file").write_text("both")
+    (repo / "file").write_text("both", encoding="utf-8")
     git(repo, "add", "file")
     git(repo, "-c", "core.editor=true", "rebase", "--continue")
     [rebased] = observer.observe(paths).events
@@ -430,11 +430,11 @@ def test_rebase_waits_until_finished(paths: Paths, repo: Path) -> None:
 
 
 def test_quit_rebase_and_work_after_it(paths: Paths, repo: Path) -> None:
-    (repo / "file").write_text("main")
+    (repo / "file").write_text("main", encoding="utf-8")
     git(repo, "add", "file")
     commit(repo, "On main")
     git(repo, "switch", "--quiet", "--create", "feature", "HEAD~1")
-    (repo / "file").write_text("feature")
+    (repo / "file").write_text("feature", encoding="utf-8")
     git(repo, "add", "file")
     commit(repo, "On feature")
     observer.observe(paths)

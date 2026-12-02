@@ -53,7 +53,7 @@ def test_opening_starts_electron_apart_from_this_process(
     assert pid is not None
     reaped.append(pid)
     assert os.getsid(pid) == pid
-    assert marker.read_text().split() == [
+    assert marker.read_text(encoding="utf-8").split() == [
         str(desktop.checkout / "gui"),
         str(paths.data_dir / "server.token"),
     ]
@@ -84,11 +84,11 @@ def test_says_why_electron_ended_at_start(paths: Paths, tmp_path: Path) -> None:
 def test_a_long_log_starts_anew(paths: Paths, tmp_path: Path, size: int, *, kept: bool) -> None:
     log = paths.desktop_log
     log.parent.mkdir(parents=True, exist_ok=True)
-    log.write_text("x" * (size - 4) + "old\n")
+    log.write_text("x" * (size - 4) + "old\n", encoding="utf-8")
     desktop = launch.find(desktop_checkout(tmp_path, "echo new; exit 1"))
     with pytest.raises(launch.DesktopError):
         launch.open_desktop(desktop, paths, Path("/bin/hephaistos"), os.environ)
-    assert log.read_text().endswith("old\nnew\n" if kept else "new\n")
+    assert log.read_text(encoding="utf-8").endswith("old\nnew\n" if kept else "new\n")
     assert (log.stat().st_size > size) is kept
 
 
@@ -104,4 +104,4 @@ def test_a_log_removed_as_it_is_looked_at_starts_anew(
     monkeypatch.setattr(Path, "is_file", found)
     with pytest.raises(launch.DesktopError):
         launch.open_desktop(desktop, paths, Path("/bin/hephaistos"), os.environ)
-    assert paths.desktop_log.read_text() == "new\n"
+    assert paths.desktop_log.read_text(encoding="utf-8") == "new\n"

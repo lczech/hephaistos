@@ -38,7 +38,7 @@ def _write(repo: Path, path: str, text: str | bytes) -> None:
     if isinstance(text, bytes):
         file.write_bytes(text)
     else:
-        file.write_text(text)
+        file.write_text(text, encoding="utf-8")
 
 
 def _commit(repo: Path, files: dict[str, str | bytes]) -> None:
@@ -365,7 +365,7 @@ def test_diff_of_an_untracked_file(repo: Path) -> None:
     ]
     assert diff(repo, "HEAD", "working-tree", "notes.md", max_bytes=1000).change is not None
     assert diff(repo, "HEAD", "index", "notes.md", max_bytes=1000).change is None
-    (repo / ".gitignore").write_text("*.log\n")
+    (repo / ".gitignore").write_text("*.log\n", encoding="utf-8")
     _write(repo, "debug.log", "x\n")
     assert diff(repo, "index", "working-tree", "debug.log", max_bytes=1000).change is None
 
@@ -499,7 +499,7 @@ def test_versions_larger_than_max_bytes(repo: Path) -> None:
 def test_versions_stay_within_the_checkout(repo: Path, tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
-    (outside / "secret.txt").write_text("secret\n")
+    (outside / "secret.txt").write_text("secret\n", encoding="utf-8")
     (repo / "linked").symlink_to(outside)
     # Not there, as for git: it does not follow a symlinked directory.
     assert versions(repo, "HEAD", "working-tree", "linked/secret.txt", max_bytes=1000) == Versions(
@@ -515,7 +515,7 @@ def test_a_tracked_directory_replaced_by_a_symlink_out(repo: Path, tmp_path: Pat
     _commit(repo, {"sub/secret.txt": "tracked\n"})
     outside = tmp_path / "outside"
     outside.mkdir()
-    (outside / "secret.txt").write_text("secret\n")
+    (outside / "secret.txt").write_text("secret\n", encoding="utf-8")
     for file in (repo / "sub").iterdir():
         file.unlink()
     (repo / "sub").rmdir()

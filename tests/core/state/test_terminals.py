@@ -1016,7 +1016,7 @@ class LeftoversKeeper:
 def observe_closing(paths: Paths, keeper: LeftoversKeeper) -> bool:
     """Looks at those that close, in the boot of these tests."""
     boot = paths.database.with_name("boot_id")
-    boot.write_text(f"{BOOT}\n")
+    boot.write_text(f"{BOOT}\n", encoding="utf-8")
     return observer.observe_closing(paths, cast("Keeper", keeper), boot_file=boot)
 
 

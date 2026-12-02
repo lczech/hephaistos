@@ -24,7 +24,9 @@ def test_defaults_file_sets_every_setting() -> None:
                 found.append(prefix + name)
         return found
 
-    shipped = tomllib.loads(files("hephaistos.core").joinpath("defaults.toml").read_text())
+    shipped = tomllib.loads(
+        files("hephaistos.core").joinpath("defaults.toml").read_text(encoding="utf-8")
+    )
     assert sorted(keys(shipped)) == sorted(config.KEYS)
 
 
@@ -66,11 +68,15 @@ def test_no_files_give_defaults(tmp_path: Path) -> None:
 
 def test_layers_override_key_by_key(tmp_path: Path) -> None:
     (tmp_path / "config.toml").write_text(
-        'time_format = "short"\n[git]\ntimeout = 60\n[log]\nlevel = "debug"\n'
+        'time_format = "short"\n[git]\ntimeout = 60\n[log]\nlevel = "debug"\n', encoding="utf-8"
     )
-    (tmp_path / "config.login1.toml").write_text('time_format = "full"\n[git]\ntimeout = 90\n')
-    (tmp_path / "config.login1.hpc.example.org.toml").write_text("[git]\ntimeout = 120.5\n")
-    (tmp_path / "config.login2.toml").write_text("[git]\ntimeout = 1\n")
+    (tmp_path / "config.login1.toml").write_text(
+        'time_format = "full"\n[git]\ntimeout = 90\n', encoding="utf-8"
+    )
+    (tmp_path / "config.login1.hpc.example.org.toml").write_text(
+        "[git]\ntimeout = 120.5\n", encoding="utf-8"
+    )
+    (tmp_path / "config.login2.toml").write_text("[git]\ntimeout = 1\n", encoding="utf-8")
     env = {"HEPHAISTOS_LOG_LEVEL": "warning", "HEPHAISTOS_SCAN_DEPTH": ""}
 
     loaded = load(tmp_path, "login1.hpc.example.org", env)
@@ -190,7 +196,7 @@ def test_files_for() -> None:
 )
 def test_invalid_files(tmp_path: Path, text: str, message: str) -> None:
     path = tmp_path / "config.laptop.toml"
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
     with pytest.raises(ConfigError, match=message) as info:
         load(tmp_path, "laptop", {})
     assert str(path) in str(info.value)
@@ -213,7 +219,7 @@ def test_files_are_read_as_utf_8_whatever_the_locale(tmp_path: Path, spawned: Sp
         env=os.environ | ascii_locale,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
+        encoding="utf-8",
     )
     output, errors = loading.communicate(timeout=60)
     assert (loading.returncode, output, errors) == (0, "'Caf\\xe9 Sans'\n", "")
@@ -251,7 +257,7 @@ def test_variables_are_converted(tmp_path: Path) -> None:
 
 def test_sections_within_sections(tmp_path: Path) -> None:
     (tmp_path / "config.toml").write_text(
-        '[gui.code]\ntheme_dark = "dark-plus"\n[gui.diff]\nmax_files = 5\n'
+        '[gui.code]\ntheme_dark = "dark-plus"\n[gui.diff]\nmax_files = 5\n', encoding="utf-8"
     )
     env = {"HEPHAISTOS_GUI_DIFF_LARGE_LINES": "10"}
     gui = load(tmp_path, "laptop", env).settings.gui
@@ -269,7 +275,7 @@ def test_boolean_variables(tmp_path: Path, text: str, value: bool) -> None:  # n
 
 
 def test_boolean_in_file(tmp_path: Path) -> None:
-    (tmp_path / "config.toml").write_text("[server]\nenabled = false\n")
+    (tmp_path / "config.toml").write_text("[server]\nenabled = false\n", encoding="utf-8")
     loaded = load(tmp_path, "laptop", {})
     assert loaded.settings.server.enabled is False
     assert config.setting_text(loaded.values["server.enabled"]) == "false"
@@ -279,7 +285,8 @@ def test_terminal_look(tmp_path: Path) -> None:
     palette = " ".join(f"#{n:02x}{n:02x}{n:02X}" for n in range(16))
     (tmp_path / "config.toml").write_text(
         f'[gui.terminal]\nsize = 15\nfont = "Iosevka"\npalette_dark = "{palette}"\n'
-        'background_dark = "#1E1E1E"\nline_height = 1\ncursor = "bar"\n'
+        'background_dark = "#1E1E1E"\nline_height = 1\ncursor = "bar"\n',
+        encoding="utf-8",
     )
     env = {"HEPHAISTOS_GUI_TERMINAL_MINIMUM_CONTRAST": "4.5"}
     look = load(tmp_path, "laptop", env).settings.gui.terminal
@@ -342,12 +349,12 @@ def test_invalid_palette_variables(tmp_path: Path, variable: str, value: str, me
     ],
 )
 def test_terminal_look_limits(tmp_path: Path, name: str, value: int) -> None:
-    (tmp_path / "config.toml").write_text(f"[gui.terminal]\n{name} = {value}\n")
+    (tmp_path / "config.toml").write_text(f"[gui.terminal]\n{name} = {value}\n", encoding="utf-8")
     assert getattr(load(tmp_path, "laptop", {}).settings.gui.terminal, name) == value
 
 
 def test_zero_turns_off(tmp_path: Path) -> None:
-    (tmp_path / "config.toml").write_text("[watcher]\ninterval = 0\n")
+    (tmp_path / "config.toml").write_text("[watcher]\ninterval = 0\n", encoding="utf-8")
     assert load(tmp_path, "laptop", {}).settings.watcher.interval == 0
 
 
@@ -363,8 +370,8 @@ def test_log_level_numbers() -> None:
 
 
 def test_layers_keep_what_is_broken_apart(tmp_path: Path) -> None:
-    (tmp_path / "config.toml").write_text("[git]\ntimeout = 60\n")
-    (tmp_path / "config.laptop.toml").write_text("[git]\ntimeout = 0\n")
+    (tmp_path / "config.toml").write_text("[git]\ntimeout = 60\n", encoding="utf-8")
+    (tmp_path / "config.laptop.toml").write_text("[git]\ntimeout = 0\n", encoding="utf-8")
     env = {"HEPHAISTOS_SCAN_DEPTH": "5", "HEPHAISTOS_OBSERVE_WORKERS": "none"}
     found = config.layers(tmp_path, "laptop", env)
     assert [(Path(layer.source).name, layer.exists) for layer in found] == [
@@ -385,7 +392,7 @@ def test_layers_keep_what_is_broken_apart(tmp_path: Path) -> None:
 
 def test_other_hosts_files(tmp_path: Path) -> None:
     for name in ("config.toml", "config.login1.toml", "config.login2.toml", "notes.toml"):
-        (tmp_path / name).write_text("")
+        (tmp_path / name).write_text("", encoding="utf-8")
     other = config.other_hosts_files(tmp_path, "login1.hpc.example.org")
     assert [path.name for path in other] == ["config.login2.toml"]
 

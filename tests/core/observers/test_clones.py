@@ -40,7 +40,7 @@ def test_nothing_changed(paths: Paths, repo: Path) -> None:
 
 
 def test_status_changes_update_state_without_events(paths: Paths, repo: Path) -> None:
-    (repo / "new").write_text("x")
+    (repo / "new").write_text("x", encoding="utf-8")
     git(repo, "commit", "--quiet", "--allow-empty", "--message", "ahead")
     result = observer.observe(paths)
     assert (result.events, result.updated) == ([], 1)
@@ -309,7 +309,7 @@ def test_worktree_added_moved_and_removed(paths: Paths, repo: Path, tmp_path: Pa
     assert (first.name, first.branch, first.staged) == ("feature", "feature", 0)
 
     git(repo, "worktree", "move", str(tmp_path / "feature"), str(tmp_path / "moved"))
-    (tmp_path / "moved" / "new").write_text("x")
+    (tmp_path / "moved" / "new").write_text("x", encoding="utf-8")
     result = observer.observe(paths)
     assert (_kinds(result), result.updated) == (["worktree.moved"], 1)
     assert result.events[0].payload["path"] == {
@@ -387,13 +387,13 @@ def test_worktree_failed_and_recovered(paths: Paths, repo: Path, tmp_path: Path)
     git(repo, "worktree", "add", "--quiet", "-b", "feature", str(tmp_path / "feature"))
     observer.observe(paths)
     link = tmp_path / "feature" / ".git"
-    text = link.read_text()
-    link.write_text("gitdir: /nowhere\n")
+    text = link.read_text(encoding="utf-8")
+    link.write_text("gitdir: /nowhere\n", encoding="utf-8")
     result = observer.observe(paths)
     assert _kinds(result) == ["worktree.failed"]
     assert result.events[0].priority == Priority.HIGH
     assert result.events[0].payload["error"]
-    link.write_text(text)
+    link.write_text(text, encoding="utf-8")
     assert _kinds(observer.observe(paths)) == ["worktree.recovered"]
 
 
@@ -415,7 +415,7 @@ def test_unexpected_error_fails_only_its_worktree(
         return real(top)
 
     monkeypatch.setattr(git_facts, "status", broken)
-    (tmp_path / "fine" / "new").write_text("x")
+    (tmp_path / "fine" / "new").write_text("x", encoding="utf-8")
     result = observer.observe(paths)
     assert _kinds(result) == ["worktree.failed"]
     assert result.events[0].payload["error"] == "unexpected ValueError: a bug"

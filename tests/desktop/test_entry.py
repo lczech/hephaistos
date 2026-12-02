@@ -27,11 +27,11 @@ def test_installs_and_removes_its_files(tmp_path: Path) -> None:
     files = entry.Files.from_environment({"XDG_DATA_HOME": str(tmp_path)})
     assert files.entry == tmp_path / "applications" / "hephaistos.desktop"
     icon = tmp_path / "icon.svg"
-    icon.write_text("<svg/>")
+    icon.write_text("<svg/>", encoding="utf-8")
     assert entry.install(files, "text", icon)
     assert not entry.install(files, "text", icon)
     assert entry.install(files, "other", icon)
-    assert files.icon.read_text() == "<svg/>"
+    assert files.icon.read_text(encoding="utf-8") == "<svg/>"
     assert entry.uninstall(files)
     assert not entry.uninstall(files)
 
@@ -42,7 +42,7 @@ def test_another_command_means_another_installation(tmp_path: Path) -> None:
     assert entry.installation_differences(files, mine) == []
     files.entry.parent.mkdir(parents=True)
     # Changed only by an update of hephaistos: the same installation.
-    files.entry.write_text(mine.replace("Comment=", "Comment=old "))
+    files.entry.write_text(mine.replace("Comment=", "Comment=old "), encoding="utf-8")
     assert entry.installation_differences(files, mine) == []
     scratch = entry.entry_text(Path("/bin/hephaistos"), {"HEPHAISTOS_HOME": "/scratch"})
     assert entry.installation_differences(files, scratch) == [
@@ -61,6 +61,6 @@ def test_an_entry_quoted_without_the_string_escapes_is_the_same_installation(
     files = entry.Files.from_environment({"XDG_DATA_HOME": str(tmp_path)})
     mine = entry.entry_text(Path('/opt/$x "y"/hephaistos'), {})
     files.entry.parent.mkdir(parents=True)
-    files.entry.write_text(mine.replace("\\\\", "\\"))
-    assert files.entry.read_text() != mine
+    files.entry.write_text(mine.replace("\\\\", "\\"), encoding="utf-8")
+    assert files.entry.read_text(encoding="utf-8") != mine
     assert entry.installation_differences(files, mine) == []

@@ -10,9 +10,9 @@ from support import create, git
 
 def _tree(top: Path) -> Path:
     (top / "src").mkdir(parents=True)
-    (top / "src" / "main.py").write_text("print(1)\n")
-    (top / ".hidden").write_text("")
-    (top / "README").write_text("hello\n")
+    (top / "src" / "main.py").write_text("print(1)\n", encoding="utf-8")
+    (top / ".hidden").write_text("", encoding="utf-8")
+    (top / "README").write_text("hello\n", encoding="utf-8")
     (top / "to-src").symlink_to("src")
     (top / "broken").symlink_to("nowhere")
     return top
@@ -74,7 +74,7 @@ def test_lists_at_most_some_counting_all(tmp_path: Path) -> None:
     ],
 )
 def test_refuses_what_it_cant_list(tmp_path: Path, path: str, reason: str, message: str) -> None:
-    (tmp_path / "file").write_text("")
+    (tmp_path / "file").write_text("", encoding="utf-8")
     with pytest.raises(FilesError, match=message) as raised:
         files.listing(Path(path.format(tmp=tmp_path)), max_entries=100)
     assert raised.value.reason == reason
@@ -121,22 +121,22 @@ def test_lists_a_symlink_gone_meanwhile(tmp_path: Path, monkeypatch: pytest.Monk
 
 def test_says_what_git_says_in_a_working_tree(tmp_path: Path) -> None:
     repo = create(tmp_path / "repo")
-    (repo / ".gitignore").write_text("*.log\nbuild/\n")
+    (repo / ".gitignore").write_text("*.log\nbuild/\n", encoding="utf-8")
     (repo / "lib").mkdir()
-    (repo / "lib" / "kept.py").write_text("x = 1\n")
+    (repo / "lib" / "kept.py").write_text("x = 1\n", encoding="utf-8")
     (repo / "docs").mkdir()
-    (repo / "docs" / "guide.md").write_text("old\n")
+    (repo / "docs" / "guide.md").write_text("old\n", encoding="utf-8")
     git(repo, "add", ".")
     git(repo, "commit", "--quiet", "-m", "more")
-    (repo / "docs" / "guide.md").write_text("new\n")
-    (repo / "new.txt").write_text("")
+    (repo / "docs" / "guide.md").write_text("new\n", encoding="utf-8")
+    (repo / "new.txt").write_text("", encoding="utf-8")
     (repo / "fresh").mkdir()
-    (repo / "fresh" / "a").write_text("")
-    (repo / "run.log").write_text("")
+    (repo / "fresh" / "a").write_text("", encoding="utf-8")
+    (repo / "run.log").write_text("", encoding="utf-8")
     (repo / "build").mkdir()
-    (repo / "build" / "out").write_text("")
+    (repo / "build" / "out").write_text("", encoding="utf-8")
     git(repo, "add", "new.txt")
-    (repo / "new.txt").write_text("edited after adding\n")
+    (repo / "new.txt").write_text("edited after adding\n", encoding="utf-8")
 
     found = files.listing(repo, frozenset({"git"}), max_entries=100)
     assert found.top == repo.resolve()
@@ -164,7 +164,7 @@ def test_says_what_git_says_in_a_working_tree(tmp_path: Path) -> None:
 
 def test_keeps_a_staged_deletion_of_a_file_untracked_again(tmp_path: Path) -> None:
     repo = create(tmp_path / "repo")
-    (repo / "f").write_text("x\n")
+    (repo / "f").write_text("x\n", encoding="utf-8")
     git(repo, "add", "f")
     git(repo, "commit", "--quiet", "-m", "f")
     git(repo, "rm", "--cached", "--quiet", "f")  # git reports `f` twice: deleted, and untracked
@@ -177,7 +177,7 @@ def test_lists_without_git_s_letters_where_git_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = create(tmp_path / "repo")
-    (repo / "new.txt").write_text("")
+    (repo / "new.txt").write_text("", encoding="utf-8")
     read = files.git.read
 
     def slow(path: Path, *args: str, stdin: str | None = None) -> str:
@@ -193,12 +193,12 @@ def test_lists_without_git_s_letters_where_git_fails(
 
 def test_gives_a_directory_s_state_to_all_in_it(tmp_path: Path) -> None:
     repo = create(tmp_path / "repo")
-    (repo / ".gitignore").write_text("build/\n")
+    (repo / ".gitignore").write_text("build/\n", encoding="utf-8")
     git(repo, "add", ".")
     git(repo, "commit", "--quiet", "-m", "ignore")
     for directory in ("build/sub", "fresh/deep"):
         (repo / directory).mkdir(parents=True)
-        (repo / directory / "a").write_text("")
+        (repo / directory / "a").write_text("", encoding="utf-8")
 
     for directory in ("build", "build/sub"):  # git says only `build/`
         found = files.listing(repo / directory, frozenset({"git"}), max_entries=100)

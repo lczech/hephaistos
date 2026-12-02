@@ -28,7 +28,7 @@ UNIT_FILE = Path.home() / ".config" / "systemd" / "user" / UNIT
 
 def _state() -> dict[str, object]:
     try:
-        return json.loads((STATE / "state.json").read_text())
+        return json.loads((STATE / "state.json").read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {"enabled": False, "pid": None, "status": None}
 
@@ -36,14 +36,14 @@ def _state() -> dict[str, object]:
 def _save(state: dict[str, object]) -> None:
     """Replaces the state at once: the Daemon calls too, so another call may be reading it."""
     temporary = STATE / f"state.{os.getpid()}.json"
-    temporary.write_text(json.dumps(state))
+    temporary.write_text(json.dumps(state), encoding="utf-8")
     temporary.replace(STATE / "state.json")
 
 
 def _alive(pid: object) -> bool:
     """Whether a process runs, not counting zombies (it was started by an earlier call)."""
     try:
-        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+        fields = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()
     except (FileNotFoundError, ProcessLookupError, IndexError):  # gone, even while reading
         return False
     return isinstance(pid, int) and fields[0] != "Z"
@@ -53,10 +53,12 @@ def _start(state: dict[str, object]) -> None:
     if _alive(state["pid"]):
         return
     line = next(
-        line for line in UNIT_FILE.read_text().splitlines() if line.startswith("ExecStart=")
+        line
+        for line in UNIT_FILE.read_text(encoding="utf-8").splitlines()
+        if line.startswith("ExecStart=")
     )
     command = shlex.split(line.removeprefix("ExecStart=").replace("%%", "%"))
-    log = (STATE / "daemon.log").open("a")
+    log = (STATE / "daemon.log").open("a", encoding="utf-8")
     process = subprocess.Popen(command, stdout=log, stderr=log, start_new_session=True)
     state["pid"] = process.pid
 
@@ -138,6 +140,6 @@ def loginctl(args: list[str]) -> int:
 
 if __name__ == "__main__":
     name, args = Path(sys.argv[0]).name, sys.argv[1:]
-    with (STATE / "calls").open("a") as calls:
+    with (STATE / "calls").open("a", encoding="utf-8") as calls:
         calls.write(shlex.join([name, *args]) + "\n")
     sys.exit(systemctl(args) if name == "systemctl" else loginctl(args))

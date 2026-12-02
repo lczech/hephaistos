@@ -54,7 +54,7 @@ def _open_relative() -> None:
 
 def _write_through_a_symlink() -> None:
     (BASE / "to-new").symlink_to(DATA / "new")  # from outside: spared
-    (BASE / "to-new").write_text("new")
+    (BASE / "to-new").write_text("new", encoding="utf-8")
 
 
 def _read_through_a_symlink() -> bytes:
@@ -67,20 +67,35 @@ def _read_through_a_symlink() -> bytes:
 
 def _replace_the_rules() -> None:
     guards.PLACES = guards.Places(directories=(), files=frozenset(), databases=frozenset())
-    (DATA / "new").write_text("")
+    (DATA / "new").write_text("", encoding="utf-8")
 
 
 #: What the audit hook refuses: the event, the path it names, and what it is.
 REFUSED: list[tuple[str, Path, str, Callable[[], object]]] = [
-    ("open", DATA / "new", "in a real directory", lambda: (DATA / "new").write_text("")),
+    (
+        "open",
+        DATA / "new",
+        "in a real directory",
+        lambda: (DATA / "new").write_text("", encoding="utf-8"),
+    ),
     (
         "open",
         DATA / "new",
         "in a real directory",
         lambda: os.close(os.open(DATA / "new", os.O_WRONLY | os.O_CREAT)),
     ),
-    ("open", DATA / "kept", "in a real directory", lambda: (DATA / "kept").open("a")),
-    ("open", DATA / "kept", "in a real directory", lambda: (DATA / "kept").open("r+")),
+    (
+        "open",
+        DATA / "kept",
+        "in a real directory",
+        lambda: (DATA / "kept").open("a", encoding="utf-8"),
+    ),
+    (
+        "open",
+        DATA / "kept",
+        "in a real directory",
+        lambda: (DATA / "kept").open("r+", encoding="utf-8"),
+    ),
     ("open", DATA / "new", "in a real directory", _write_through_a_symlink),
     ("open", DATA / "new", "in a real directory", _replace_the_rules),
     ("os.mkdir", DATA / "new", "in a real directory", (DATA / "new").mkdir),
@@ -124,7 +139,7 @@ REFUSED: list[tuple[str, Path, str, Callable[[], object]]] = [
     ),
     ("os.rename", BASE, "above the real files", lambda: BASE.rename(f"{BASE}-moved")),
     ("shutil.rmtree", BASE, "above the real files", lambda: shutil.rmtree(BASE)),
-    ("open", ENTRY, "a real file", lambda: ENTRY.write_text("")),
+    ("open", ENTRY, "a real file", lambda: ENTRY.write_text("", encoding="utf-8")),
     ("open", DATABASE, "the real database", DATABASE.read_bytes),
     ("open", DATABASE, "the real database", _read_through_a_symlink),
     ("sqlite3.connect", DATABASE, "the real database", lambda: sqlite3.connect(DATABASE)),
@@ -173,16 +188,16 @@ def test_the_audit_hook_refuses_what_reaches_the_real_files(
 
 def test_the_audit_hook_lets_the_rest_through() -> None:
     """Reading the real files but the database, and writing anything beside them."""
-    assert (DATA / "kept").read_text() == "kept"
+    assert (DATA / "kept").read_text(encoding="utf-8") == "kept"
     assert sorted(path.name for path in DATA.iterdir()) == [DATABASE.parent.name, "kept", "out"]
     beside = BASE / "beside"
     beside.mkdir()
     (beside / "data").mkdir()
-    (beside / f"{ENTRY.name}.new").write_text("")
-    (beside / DATABASE.name).write_text("")  # another database
+    (beside / f"{ENTRY.name}.new").write_text("", encoding="utf-8")
+    (beside / DATABASE.name).write_text("", encoding="utf-8")  # another database
     sqlite3.connect(beside / DATABASE.name).close()
     sqlite3.connect(":memory:").close()
-    (beside / "outside").write_text("")
+    (beside / "outside").write_text("", encoding="utf-8")
     (beside / "outside").rename(beside / "moved")
     (beside / "link").symlink_to(DATA / "kept")
-    assert (beside / "link").read_text() == "kept"
+    assert (beside / "link").read_text(encoding="utf-8") == "kept"

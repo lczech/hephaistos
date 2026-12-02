@@ -33,9 +33,11 @@ OTHER_HOSTNAME = "another hostname (not used here)"
 
 
 def test_show(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (directory / "config.toml").write_text('time_format = "short"\n[git]\ntimeout = 60\n')
-    (directory / f"config.{HOST}.toml").write_text("[scan]\ndepth = 5\n")
-    (directory / "config.login2.toml").write_text("")
+    (directory / "config.toml").write_text(
+        'time_format = "short"\n[git]\ntimeout = 60\n', encoding="utf-8"
+    )
+    (directory / f"config.{HOST}.toml").write_text("[scan]\ndepth = 5\n", encoding="utf-8")
+    (directory / "config.login2.toml").write_text("", encoding="utf-8")
     monkeypatch.setenv("HEPHAISTOS_OBSERVE_WORKERS", "4")
     monkeypatch.setenv("HEPHAISTOS_GIT_TIMOUT", "3")
 
@@ -144,9 +146,9 @@ def test_show_an_unknown_setting() -> None:
 
 
 def test_show_leaves_out_what_is_broken(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (directory / "config.toml").write_text("[git]\ntimeout = 60\n")
+    (directory / "config.toml").write_text("[git]\ntimeout = 60\n", encoding="utf-8")
     broken = directory / "config.login1.toml"
-    broken.write_text('[git]\ntimeout = "1m"\n[scan]\ndepth = 5\n')
+    broken.write_text('[git]\ntimeout = "1m"\n[scan]\ndepth = 5\n', encoding="utf-8")
     monkeypatch.setenv("HEPHAISTOS_SCAN_DEPTH", "deep")
 
     result = runner.invoke(app, ["config", "show"])
@@ -173,8 +175,8 @@ def test_defaults() -> None:
 
 
 def test_show_as_json(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (directory / "config.toml").write_text("[git]\ntimeout = 60\n")
-    (directory / "config.login2.toml").write_text("")
+    (directory / "config.toml").write_text("[git]\ntimeout = 60\n", encoding="utf-8")
+    (directory / "config.login2.toml").write_text("", encoding="utf-8")
     monkeypatch.setenv("HEPHAISTOS_SCAN_DEPTH", "nope")
     monkeypatch.setenv("HEPHAISTOS_GIT_TIMOUT", "3")
     result = runner.invoke(app, ["config", "show", "--json"])

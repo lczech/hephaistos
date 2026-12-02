@@ -16,10 +16,10 @@ def _paths(
 
 def _tree(top: Path) -> Path:
     (top / "src" / "deep").mkdir(parents=True)
-    (top / "src" / "deep" / "main.py").write_text("")
+    (top / "src" / "deep" / "main.py").write_text("", encoding="utf-8")
     (top / ".config").mkdir()
-    (top / ".config" / "a").write_text("")
-    (top / "README").write_text("")
+    (top / ".config" / "a").write_text("", encoding="utf-8")
+    (top / "README").write_text("", encoding="utf-8")
     (top / "to-src").symlink_to("src")
     return top
 
@@ -65,20 +65,20 @@ def test_stops_when_the_time_is_up(tmp_path: Path) -> None:
 
 def _repo(tmp_path: Path) -> Path:
     repo = create(tmp_path / "repo")
-    (repo / ".gitignore").write_text("build/\n")
+    (repo / ".gitignore").write_text("build/\n", encoding="utf-8")
     (repo / "lib").mkdir()
-    (repo / "lib" / "kept.py").write_text("")
-    (repo / "gone.txt").write_text("")
+    (repo / "lib" / "kept.py").write_text("", encoding="utf-8")
+    (repo / "gone.txt").write_text("", encoding="utf-8")
     git(repo, "add", ".")
     git(repo, "commit", "--quiet", "-m", "more")
     (repo / "gone.txt").unlink()
-    (repo / "new.txt").write_text("")
+    (repo / "new.txt").write_text("", encoding="utf-8")
     (repo / "build").mkdir()
-    (repo / "build" / "out").write_text("")
+    (repo / "build" / "out").write_text("", encoding="utf-8")
     nested = create(repo / "nested")  # a working tree in it, untracked
     (nested / "build").mkdir()
-    (nested / "build" / "x").write_text("")
-    (nested / "kept").write_text("")
+    (nested / "build" / "x").write_text("", encoding="utf-8")
+    (nested / "kept").write_text("", encoding="utf-8")
     return repo
 
 
@@ -110,7 +110,9 @@ def test_lists_all_in_an_ignored_directory_searched(tmp_path: Path) -> None:
 def test_lists_through_git_from_a_directory_below_the_top(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     (repo / "lib" / "build").mkdir()
-    (repo / "lib" / "build" / "x").write_text("")  # ignored by the top's .gitignore
+    (repo / "lib" / "build" / "x").write_text(
+        "", encoding="utf-8"
+    )  # ignored by the top's .gitignore
     assert _paths(repo / "lib").paths == ("kept.py",)
 
 
@@ -123,17 +125,19 @@ def test_walks_into_working_trees_below_a_plain_directory(tmp_path: Path) -> Non
 
 def test_lists_submodules_and_linked_worktrees_as_working_trees(tmp_path: Path) -> None:
     library = create(tmp_path / "library")
-    (library / "lib.py").write_text("")
+    (library / "lib.py").write_text("", encoding="utf-8")
     git(library, "add", ".")
     git(library, "commit", "--quiet", "-m", "lib")
     repo = _repo(tmp_path)
     inner = submodule(library, repo, "vendor")
     (inner / "build").mkdir()
-    (inner / "build" / "x").write_text("")  # ignored by the superproject's .gitignore only
+    (inner / "build" / "x").write_text(
+        "", encoding="utf-8"
+    )  # ignored by the superproject's .gitignore only
     linked = tmp_path / "linked"
     git(repo, "worktree", "add", "--quiet", str(linked))
     (linked / "build").mkdir()
-    (linked / "build" / "out").write_text("")  # ignored
+    (linked / "build" / "out").write_text("", encoding="utf-8")  # ignored
 
     found = _paths(repo)
     assert "vendor/" in found.paths
@@ -149,8 +153,8 @@ def test_lists_submodules_and_linked_worktrees_as_working_trees(tmp_path: Path) 
 def test_leaves_hidden_ones_out_of_git_s_list_unless_asked(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     (repo / ".config").mkdir()
-    (repo / ".config" / "x").write_text("")
-    (repo / "lib" / ".secret").write_text("")
+    (repo / ".config" / "x").write_text("", encoding="utf-8")
+    (repo / "lib" / ".secret").write_text("", encoding="utf-8")
     found = _paths(repo, hidden=False)
     assert "lib/kept.py" in found.paths
     assert not [path for path in found.paths if "/." in f"/{path}"]
@@ -162,7 +166,7 @@ def test_skips_directories_it_may_not_list(tmp_path: Path) -> None:
     top = _tree(tmp_path / "d")
     closed = top / "closed"
     closed.mkdir()
-    (closed / "inside").write_text("")
+    (closed / "inside").write_text("", encoding="utf-8")
     closed.chmod(0o000)
     try:
         found = _paths(top)

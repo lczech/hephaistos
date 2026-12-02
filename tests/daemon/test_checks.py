@@ -49,7 +49,9 @@ def test_git_too_old(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_git_and_its_version(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(unit, "is_available", lambda: False)
     (check,) = [check for check in checks.run(os.environ) if check.name == "git"]
-    version = subprocess.run(["git", "--version"], capture_output=True, text=True, check=True)
+    version = subprocess.run(
+        ["git", "--version"], capture_output=True, encoding="utf-8", check=True
+    )
     assert check == Check("git", "ok", f"{version.stdout.split()[2]}, {shutil.which('git')}")
 
 
@@ -169,7 +171,7 @@ def test_the_unit_as_installed(
     ]
     assert run_cli(monkeypatch, "daemon", "uninstall", program=str(systemd)) == 0
     unit.unit_file().parent.mkdir(parents=True, exist_ok=True)
-    unit.unit_file().write_text("[Service]\n")  # not ours
+    unit.unit_file().write_text("[Service]\n", encoding="utf-8")  # not ours
     (check,) = [check for check in checks.run(os.environ) if check.name == "unit"]
     assert check.outcome == "problem"
     assert check.text.endswith("was not written by hephaistos; leaving it alone")
@@ -189,7 +191,7 @@ def test_log_counts(paths: Paths) -> None:
 
     def write(at: datetime, level: str) -> None:
         record = {"at": at.isoformat(), "level": level, "process": "cli", "pid": 7}
-        with logs.day_file(paths.state_dir, at.date()).open("a") as file:
+        with logs.day_file(paths.state_dir, at.date()).open("a", encoding="utf-8") as file:
             file.write(logs.json_text(record | {"message": "m"}) + "\n")
 
     write(now - timedelta(hours=24, seconds=1), "ERROR")  # too old
@@ -208,7 +210,7 @@ def test_running_version(tmp_path: Path) -> None:
     (checkout / "src" / "hephaistos").mkdir(parents=True)
     short = run_git(checkout, "rev-parse", "--short", "HEAD")
     assert about.running_version(checkout) == f"{__version__} ({short})"
-    (checkout / "README.md").write_text("new\n")
+    (checkout / "README.md").write_text("new\n", encoding="utf-8")
     run_git(checkout, "add", "README.md")  # staged, not committed
     assert about.running_version(checkout) == f"{__version__} ({short}-dirty)"
 

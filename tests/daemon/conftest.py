@@ -50,7 +50,11 @@ def slow_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[SlowGi
     )
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     yield slow
-    pids = [int(found.read_text()) for found in (slow.started, slow.child) if found.exists()]
+    pids = [
+        int(found.read_text(encoding="utf-8"))
+        for found in (slow.started, slow.child)
+        if found.exists()
+    ]
     ours = functools.partial(
         processes.has_variable, variable=SLOW_VARIABLE, value=str(slow.started)
     )
@@ -69,7 +73,7 @@ def systemd(paths: Paths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> It
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name in ("systemctl", "loginctl"):
-        executable(bin_dir / name, f"#!{sys.executable}\n{FAKE.read_text()}")
+        executable(bin_dir / name, f"#!{sys.executable}\n{FAKE.read_text(encoding='utf-8')}")
     run = "from hephaistos.cli.main import run; run()"
     program = executable(
         bin_dir / "hephaistos", f"#!/bin/sh\nexec {sys.executable} -c '{run}' \"$@\"\n"
@@ -83,10 +87,10 @@ def systemd(paths: Paths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> It
     monkeypatch.setenv("HOME", str(tmp_path / "user"))
     monkeypatch.setenv("HEPHAISTOS_WATCHER_INTERVAL", "1")
     paths.config_dir.mkdir(parents=True, exist_ok=True)
-    (paths.config_dir / "config.toml").write_text("[server]\nenabled = false\n")
+    (paths.config_dir / "config.toml").write_text("[server]\nenabled = false\n", encoding="utf-8")
     yield program
     started = state / "state.json"
-    if started.exists() and (pid := json.loads(started.read_text())["pid"]):
+    if started.exists() and (pid := json.loads(started.read_text(encoding="utf-8"))["pid"]):
         # Held once found to be the Daemon of this fake, by its variable.
         ours = functools.partial(processes.has_variable, variable="FAKE_SYSTEMD", value=str(state))
         with processes.Held([pid], ours) as held:

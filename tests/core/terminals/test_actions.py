@@ -120,7 +120,7 @@ def test_default_names_race(set_up: Paths, proj: Path, spawned: Spawn) -> None:
         "print(actions.create(Paths.from_environment(), Path(sys.argv[1])).name)"
     )
     processes = [
-        spawned([sys.executable, "-c", script, str(proj)], stdout=subprocess.PIPE, text=True)
+        spawned([sys.executable, "-c", script, str(proj)], stdout=subprocess.PIPE, encoding="utf-8")
         for _ in range(10)
     ]
     names = [process.communicate(timeout=60)[0].strip() for process in processes]
@@ -145,7 +145,7 @@ def test_a_symlink_is_resolved(set_up: Paths, proj: Path, tmp_path: Path) -> Non
 def test_directories_refused(set_up: Paths, tmp_path: Path) -> None:
     with pytest.raises(HephaistosError, match=r": No such file or directory$"):
         actions.create(set_up, tmp_path / "missing")
-    (tmp_path / "file").write_text("")
+    (tmp_path / "file").write_text("", encoding="utf-8")
     with pytest.raises(HephaistosError, match=r": Not a directory$"):
         actions.create(set_up, tmp_path / "file")
     (tmp_path / "closed").mkdir(mode=0o600)
@@ -551,7 +551,10 @@ def children(pid: int) -> list[str]:
 def children_by_pid(pid: int) -> list[tuple[int, str]]:
     """The children of a process, each by its ID and program."""
     found = subprocess.run(
-        ["ps", "-o", "pid=,comm=", "--ppid", str(pid)], capture_output=True, text=True, check=False
+        ["ps", "-o", "pid=,comm=", "--ppid", str(pid)],
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
     )
     listed = (line.split(None, 1) for line in found.stdout.splitlines())
     return [(int(child), name.strip()) for child, name in listed]
@@ -1605,7 +1608,7 @@ keeper = TmuxKeeper(
     detect_user_manager=scopes.detect if scoped else lambda: None,
 )
 leftovers = keeper.leftovers(uuid.UUID(os.environ["HEPHAISTOS_TERMINAL"]), scoped=scoped)
-Path(sys.argv[1] + ".new").write_text(" ".join(leftovers) or "-")
+Path(sys.argv[1] + ".new").write_text(" ".join(leftovers) or "-", encoding="utf-8")
 os.replace(sys.argv[1] + ".new", sys.argv[1])
 time.sleep(600)  # until its server ends
 """
@@ -1627,7 +1630,7 @@ def test_the_process_asking_is_left_of_no_terminal(
         unit = f"{terminal_unit(keeper.socket, created.id)}.scope"
         assert scope_of(keeper.session("asks").pid) == unit
     assert eventually(said.exists)
-    assert said.read_text() == "-"
+    assert said.read_text(encoding="utf-8") == "-"
 
 
 def test_one_started_in_another_scope_from_inside_is_left_of_none(
@@ -1643,7 +1646,7 @@ def test_one_started_in_another_scope_from_inside_is_left_of_none(
     )
     actions.create(set_up, proj, name="out", command=["sh", "-c", script], keeper=keeper)
     eventually(started.exists)
-    pid = int(started.read_text())
+    pid = int(started.read_text(encoding="utf-8"))
     reaped.append(pid)
     found = eventually(lambda: moved_scope_of(keeper, pid))
     assert found is not None

@@ -67,7 +67,7 @@ CLOSE_TIMEOUT = 5.0
 #: stopped, and the stream gives up on it.
 FIRST_TIMEOUT = 10.0
 #: Seconds the first Screen may take for each line of the history limit of the pane, as it
-#: captures the history twice, as it is and joined: about 18 µs a line with tmux 3.4 (1000000
+#: captures the history twice, as it is and joined: about 18 μs a line with tmux 3.4 (1000000
 #: lines of colours in 18 s, 10.7 s by `-N` and 7.3 s by `-J`), and five times that as margin.
 FIRST_PER_LINE = 100e-6
 #: Bytes read from the client at most at once: what a pipe holds by default on Linux

@@ -61,7 +61,7 @@ def test_passes_run_at_low_priority_in_its_own_group(paths: Paths, repo: Path) -
             assert os.getpriority(os.PRIO_PROCESS, pid) == worker.NICENESS
             if shutil.which("ionice"):
                 shown = subprocess.run(  # noqa: ASYNC221 - a test may wait
-                    ["ionice", "-p", str(pid)], check=True, capture_output=True, text=True
+                    ["ionice", "-p", str(pid)], check=True, capture_output=True, encoding="utf-8"
                 )
                 assert shown.stdout.strip() == "best-effort: prio 7"
             first = await started.run_pass()
@@ -97,7 +97,7 @@ def test_stopping_ends_the_git_a_pass_runs(paths: Paths, slow_git: SlowGit) -> N
             while not started.exists():
                 assert not task.done(), task.result()
                 await asyncio.sleep(0.01)
-            return int(started.read_text())
+            return int(started.read_text(encoding="utf-8"))
         finally:
             running.stop()
             task.cancel()  # as the Watcher does when stopping
@@ -143,8 +143,8 @@ def test_stopping_ends_a_git_that_ignores_sigterm_with_what_it_started(
         return time.monotonic() - started
 
     assert asyncio.run(stopped_in_a_pass()) >= processes.STOP_GRACE
-    assert _gone(int(slow_git.started.read_text()))
-    assert _gone(int(slow_git.child.read_text()))
+    assert _gone(int(slow_git.started.read_text(encoding="utf-8")))
+    assert _gone(int(slow_git.child.read_text(encoding="utf-8")))
 
 
 @pytest.mark.usefixtures("repo")
@@ -164,7 +164,7 @@ def test_a_worker_sent_sigterm_ends_its_gits_then_itself(paths: Paths, slow_git:
         return running._process.exitcode  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
 
     assert asyncio.run(stopped_in_a_pass()) == -signal.SIGTERM
-    assert _gone(int(slow_git.started.read_text()))
+    assert _gone(int(slow_git.started.read_text(encoding="utf-8")))
 
 
 @pytest.mark.usefixtures("repo")
@@ -192,8 +192,10 @@ def test_sigint_ends_a_stopping_worker_in_a_pass_at_once(paths: Paths, slow_git:
             await _ended(task)
 
     assert asyncio.run(stopped_in_a_pass()) < processes.STOP_GRACE
-    assert _gone(int(slow_git.started.read_text()))  # killed by the worker, not left
-    assert _gone(int(slow_git.child.read_text()))
+    assert _gone(
+        int(slow_git.started.read_text(encoding="utf-8"))
+    )  # killed by the worker, not left
+    assert _gone(int(slow_git.child.read_text(encoding="utf-8")))
 
 
 #: The worker in a pass, as it observes the Clones: a thread of the pass, once the thread that
@@ -240,7 +242,7 @@ def test_a_signal_that_a_thread_of_a_pass_catches_ends_the_worker_before_the_pas
     process = spawned(
         [sys.executable, "-c", SIGNALLED_WHILE_OBSERVING, str(int(number))],
         stdin=subprocess.PIPE,
-        text=True,
+        encoding="utf-8",
     )
     assert process.stdin is not None
     try:
@@ -259,7 +261,10 @@ def test_a_worker_killed_in_a_pass_is_reported_and_leaves_its_gits(
 
     async def killed_in_a_pass() -> list[int]:
         running, task = await _in_a_pass(paths, slow_git)
-        gits = [int(slow_git.started.read_text()), int(slow_git.child.read_text())]
+        gits = [
+            int(slow_git.started.read_text(encoding="utf-8")),
+            int(slow_git.child.read_text(encoding="utf-8")),
+        ]
         reaped.extend(gits)
         try:
             assert running.pid is not None
@@ -570,11 +575,11 @@ def _between_passes(
     process = spawned(
         [sys.executable, "-c", BETWEEN_PASSES, str(pid_file), str(grace)],
         stdout=subprocess.PIPE,
-        text=True,
+        encoding="utf-8",
     )
     assert process.stdout is not None
     assert process.stdout.readline() == "ready\n"
-    git = int(eventually(lambda: pid_file.exists() and pid_file.read_text()))
+    git = int(eventually(lambda: pid_file.exists() and pid_file.read_text(encoding="utf-8")))
     reaped.append(git)
     return process, git
 
@@ -640,7 +645,7 @@ def again_at(step):
         worker._off_the_main_thread(lambda: os.read(os.pipe()[0], 1))  # between passes
         os._exit(1)
     os.close(told)
-    with os.fdopen(os.pidfd_open(pid)) as ending:
+    with os.fdopen(os.pidfd_open(pid), "rb") as ending:
         if not select.select([ending], [], [], 10)[0]:
             os.kill(pid, signal.SIGKILL)
     ended = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
@@ -666,7 +671,7 @@ def test_a_worker_ends_by_sigterm_whichever_step_of_its_handler_the_next_one_com
 ) -> None:
     """Each step of the handler, and of what it calls, may be where the next SIGTERM runs it
     again: one from systemd may follow one from the Daemon at once."""
-    process = spawned([sys.executable, "-c", EVERY_STEP], stdout=subprocess.PIPE, text=True)
+    process = spawned([sys.executable, "-c", EVERY_STEP], stdout=subprocess.PIPE, encoding="utf-8")
     out, _ = process.communicate(timeout=60)
     assert out == "out of steps\n"
 
@@ -703,7 +708,7 @@ def test_cancelling_a_starting_worker_keeps_the_event_loop_going(
         while not pid_file.exists():
             assert not task.done()
             await asyncio.sleep(0.01)
-        reaped.append(int(eventually(pid_file.read_text)))
+        reaped.append(int(eventually(lambda: pid_file.read_text(encoding="utf-8"))))
         beats: list[float] = []
 
         async def beat() -> None:

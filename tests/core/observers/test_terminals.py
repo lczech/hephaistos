@@ -26,7 +26,7 @@ pytestmark = pytest.mark.tmux
 def boot(tmp_path: Path) -> Path:
     """A stand-in for the boot ID file, so that tests can reboot."""
     path = tmp_path / "boot_id"
-    path.write_text("boot-1\n")
+    path.write_text("boot-1\n", encoding="utf-8")
     return path
 
 
@@ -170,7 +170,7 @@ def test_an_open_one_in_a_scope_stays_open_until_systemd_answers(  # noqa: PLR09
     # The manager answers: the scope holds the process left.
     cgroups = tmp_path / "cgroups"
     (cgroups / "scope").mkdir(parents=True)
-    (cgroups / "scope" / "cgroup.procs").write_text(f"{left}\n")
+    (cgroups / "scope" / "cgroup.procs").write_text(f"{left}\n", encoding="utf-8")
     monkeypatch.setattr(scopes, "CGROUPS", cgroups)
     systemctl = tmp_path / "systemctl"
     executable(systemctl, "#!/bin/sh\necho /scope\n")  # the ControlGroup of any unit
@@ -204,7 +204,7 @@ def test_lost_after_a_reboot(
     keeper.create(uuid.uuid4(), "web", tmp_path, None, {})
     observe(machine, keeper, boot)
     keeper.kill(keeper.session("api"))  # as if its server came back after the reboot, without it
-    boot.write_text("boot-2\n")
+    boot.write_text("boot-2\n", encoding="utf-8")
     observe(machine, keeper, boot)
     assert {name: state.status for name, state in stored(machine).items()} == {
         "api": "lost",
@@ -290,7 +290,7 @@ def test_without_tmux(machine: Paths, keeper: TmuxKeeper, boot: Path, tmp_path: 
 def test_the_boot_id(tmp_path: Path) -> None:
     assert observer.boot_id(tmp_path / "missing") == observer.UNKNOWN_BOOT
     if observer.BOOT_ID.exists():
-        assert observer.boot_id() == observer.BOOT_ID.read_text().strip()
+        assert observer.boot_id() == observer.BOOT_ID.read_text(encoding="utf-8").strip()
 
 
 def test_the_watchers_pass(machine: Paths, keeper: TmuxKeeper, tmp_path: Path) -> None:
@@ -324,7 +324,7 @@ def test_ended_ones_after_a_reboot(
     eventually(lambda: keeper.session("build").ending)
     observe(machine, keeper, boot)
     tmux(keeper, "kill-server")  # as a reboot does
-    boot.write_text("boot-2\n")
+    boot.write_text("boot-2\n", encoding="utf-8")
     result = observe(machine, keeper, boot)
     assert result.changes is not None
     assert (result.changes.lost, result.changes.closed) == (2, 0)

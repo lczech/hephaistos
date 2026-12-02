@@ -52,7 +52,7 @@ def test_requesting(monkeypatch, paths, keeper, reaped):
 def own_run(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> pytest.Pytester:
     """A run of pytest of its own, in a subprocess, with conftest.py and the helpers beside it."""
     monkeypatch.setenv("PYTHONPATH", str(TESTS))
-    pytester.makeconftest((TESTS / "conftest.py").read_text())
+    pytester.makeconftest((TESTS / "conftest.py").read_text(encoding="utf-8"))
     return pytester
 
 
@@ -130,9 +130,9 @@ def test_the_audit_hook_refuses_what_reaches_the_real_files(
     monkeypatch.setenv("HOME", str(base / "user"))
     data = base / "home" / "data"
     (data / machine_key()).mkdir(parents=True)
-    (data / "kept").write_text("kept")
-    (data / machine_key() / DATABASE_NAME).write_text("")
-    (base / "outside").write_text("outside")
+    (data / "kept").write_text("kept", encoding="utf-8")
+    (data / machine_key() / DATABASE_NAME).write_text("", encoding="utf-8")
+    (base / "outside").write_text("outside", encoding="utf-8")
     (data / "out").symlink_to(base / "outside")
     result = pytester.runpytest_subprocess("-p", "no:cacheprovider", TESTS / "audited.py")
     assert result.ret == pytest.ExitCode.OK, result.stdout.str()
@@ -180,7 +180,7 @@ def test_the_ports_of_the_real_daemon_are_those_its_config_may_set(
         (home / "user" / ".config" / "hephaistos", 9002),
     ]:
         directory.mkdir(parents=True)
-        (directory / "config.toml").write_text(f"[server]\nport = {port}\n")
+        (directory / "config.toml").write_text(f"[server]\nport = {port}\n", encoding="utf-8")
     monkeypatch.setenv(config.variable("server.port"), "9003")
     assert guards.real_places().ports == {guards.DAEMON_PORT, 9001, 9002, 9003}
 
@@ -269,9 +269,10 @@ guards.LEFTOVERS_END = 0.5  # it never ends
 
 def test_leaving(tmp_path_factory):
     started = "sleep 60 >/dev/null 2>&1 & echo $!"
-    pid = subprocess.run(["sh", "-c", started], capture_output=True, text=True, check=True).stdout
-    (tmp_path_factory.getbasetemp().parent / "pid").write_text(pid)
-    (tmp_path_factory.getbasetemp().parent / "run").write_text(os.environ[guards.RUN_VARIABLE])
+    found = subprocess.run(["sh", "-c", started], capture_output=True, encoding="utf-8", check=True)
+    base = tmp_path_factory.getbasetemp().parent
+    (base / "pid").write_text(found.stdout, encoding="utf-8")
+    (base / "run").write_text(os.environ[guards.RUN_VARIABLE], encoding="utf-8")
 """
 
 
@@ -282,8 +283,10 @@ def test_a_run_that_leaves_a_process_running_fails(
     pytester = own_run
     pytester.makepyfile(test_leaving=LEAVING)
     result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--import-mode=importlib")
-    pid = int(next(pytester.path.rglob("pid")).read_text())
-    reaped.append(pid, run=next(pytester.path.rglob("run")).read_text())  # of that run
+    pid = int(next(pytester.path.rglob("pid")).read_text(encoding="utf-8"))
+    reaped.append(
+        pid, run=next(pytester.path.rglob("run")).read_text(encoding="utf-8")
+    )  # of that run
     result.assert_outcomes(passed=1)
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.stdout.fnmatch_lines(["the guards failed this run:", f"left running: {pid} sleep 60"])
@@ -459,8 +462,9 @@ guards.LEFTOVERS_END = 0.5  # it never ends
 def test_leaving_a_child(tmp_path_factory):
     resource_tracker.ensure_running()
     child = subprocess.Popen(["sleep", "60"])
-    (tmp_path_factory.getbasetemp().parent / "pid").write_text(str(child.pid))
-    (tmp_path_factory.getbasetemp().parent / "run").write_text(os.environ[guards.RUN_VARIABLE])
+    base = tmp_path_factory.getbasetemp().parent
+    (base / "pid").write_text(str(child.pid), encoding="utf-8")
+    (base / "run").write_text(os.environ[guards.RUN_VARIABLE], encoding="utf-8")
 """
 
 
@@ -469,8 +473,10 @@ def test_a_run_that_leaves_a_child_running_fails(own_run: pytest.Pytester, reape
     pytester = own_run
     pytester.makepyfile(test_leaving=LEAVING_A_CHILD)
     result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--import-mode=importlib")
-    pid = int(next(pytester.path.rglob("pid")).read_text())
-    reaped.append(pid, run=next(pytester.path.rglob("run")).read_text())  # of that run
+    pid = int(next(pytester.path.rglob("pid")).read_text(encoding="utf-8"))
+    reaped.append(
+        pid, run=next(pytester.path.rglob("run")).read_text(encoding="utf-8")
+    )  # of that run
     result.assert_outcomes(passed=1)
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     left = [line for line in result.stdout.lines if line.startswith("left running:")]
@@ -487,9 +493,10 @@ import pytest
 @pytest.mark.tmux
 def test_breaking(keeper, paths, tmp_path_factory):
     keeper.create(uuid.uuid4(), "api", tmp_path_factory.getbasetemp(), None, {})
-    (tmp_path_factory.getbasetemp().parent / "socket").write_text(str(keeper.socket_path))
+    socket = tmp_path_factory.getbasetemp().parent / "socket"
+    socket.write_text(str(keeper.socket_path), encoding="utf-8")
     paths.database.parent.mkdir(parents=True)
-    paths.database.write_text("not a database")
+    paths.database.write_text("not a database", encoding="utf-8")
 """
 
 
@@ -500,7 +507,7 @@ def test_a_keeper_ends_its_server_whatever_fails_as_it_ends(own_run: pytest.Pyte
     result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--import-mode=importlib")
     result.assert_outcomes(passed=1, errors=1)
     result.stdout.fnmatch_lines(["*DatabaseError*"])
-    socket_path = Path(next(pytester.path.rglob("socket")).read_text())
+    socket_path = Path(next(pytester.path.rglob("socket")).read_text(encoding="utf-8"))
     assert not socket_path.exists()
 
 
@@ -521,7 +528,7 @@ def lingering(monkeypatch, tmp_path_factory):
     left = [["sleep"], ["sleep"]]
 
     def record(what):
-        with asked.open("a") as file:
+        with asked.open("a", encoding="utf-8") as file:
             file.write(f"{what}\\n")
 
     def kill_leftovers(self, terminal_id, *, scoped):
@@ -548,5 +555,5 @@ def test_a_keeper_waits_until_what_it_killed_of_a_terminal_ended(own_run: pytest
     pytester.makepyfile(test_lingering=LINGERING)
     result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--import-mode=importlib")
     result.assert_outcomes(passed=1)
-    asked = next(pytester.path.rglob("asked")).read_text().split()
+    asked = next(pytester.path.rglob("asked")).read_text(encoding="utf-8").split()
     assert asked == ["killed", "asked", "asked", "asked"]

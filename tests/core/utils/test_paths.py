@@ -185,7 +185,7 @@ def test_tree_size_counts_files_below_without_links(tmp_path: Path) -> None:
 
 
 def test_stat_or_none_says_what_is_at_a_path(tmp_path: Path) -> None:
-    (tmp_path / "file").write_text("")
+    (tmp_path / "file").write_text("", encoding="utf-8")
     (tmp_path / "loop").symlink_to(tmp_path / "loop")
     info = stat_or_none(tmp_path)
     assert info is not None
@@ -209,17 +209,17 @@ def test_written_atomically_with_its_mode_from_creation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     target = tmp_path / "secret"
-    target.write_text("old\n")
+    target.write_text("old\n", encoding="utf-8")
     seen: list[tuple[int, str]] = []  # the mode of each new file, and the old content then
     replace = Path.replace
 
     def replaced(self: Path, to: Path) -> Path:
-        seen.append((stat.S_IMODE(self.stat().st_mode), target.read_text()))
+        seen.append((stat.S_IMODE(self.stat().st_mode), target.read_text(encoding="utf-8")))
         return replace(self, to)
 
     monkeypatch.setattr(Path, "replace", replaced)
     write_atomically(target, "new\n", mode=0o600)
-    assert (target.read_text(), seen) == ("new\n", [(0o600, "old\n")])
+    assert (target.read_text(encoding="utf-8"), seen) == ("new\n", [(0o600, "old\n")])
     write_atomically(target, b"bytes")
     umask = os.umask(0)
     os.umask(umask)
@@ -239,6 +239,6 @@ def test_written_atomically_without_replacing(tmp_path: Path) -> None:
     write_atomically(target, "first\n", mode=0o600, replace=False)
     with pytest.raises(FileExistsError):
         write_atomically(target, "second\n", replace=False)
-    assert target.read_text() == "first\n"
+    assert target.read_text(encoding="utf-8") == "first\n"
     assert stat.S_IMODE(target.stat().st_mode) == 0o600
     assert [path.name for path in tmp_path.iterdir()] == ["secret"]

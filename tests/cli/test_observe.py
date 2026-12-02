@@ -69,7 +69,7 @@ def test_events_are_listed(repo: Path) -> None:
 
 
 def test_refresh(repo: Path) -> None:
-    (repo / "new").write_text("x")
+    (repo / "new").write_text("x", encoding="utf-8")
     listed = runner.invoke(app, ["clone", "list"]).output.splitlines()[1]
     assert listed.split()[2] == "clean"
     listed = runner.invoke(app, ["clone", "list", "--refresh"]).output.splitlines()[1]

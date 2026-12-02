@@ -162,7 +162,7 @@ def test_a_log_that_cannot_be_written_is_a_warning(
     paths: Paths, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     paths.state_dir.parent.mkdir(parents=True)
-    paths.state_dir.write_text("a file where the directory should be")
+    paths.state_dir.write_text("a file where the directory should be", encoding="utf-8")
     assert run_cli(monkeypatch, "--version") == 0
     out, err = capsys.readouterr()
     assert out == f"hephaistos {__version__}\n"
@@ -280,7 +280,7 @@ def test_settings_are_loaded_and_used(
     paths: Paths, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     paths.config_dir.mkdir(parents=True)
-    (paths.config_dir / "config.toml").write_text('[log]\nlevel = "warning"\n')
+    (paths.config_dir / "config.toml").write_text('[log]\nlevel = "warning"\n', encoding="utf-8")
     assert run_cli(monkeypatch, "--version") == 0
     assert logged(paths) == []  # nothing at warning level or above
     monkeypatch.setenv("HEPHAISTOS_LOG_LEVEL", "debug")
@@ -294,7 +294,7 @@ def test_a_broken_config_stops_commands_but_log(
 ) -> None:
     paths.config_dir.mkdir(parents=True)
     broken = paths.config_dir / "config.toml"
-    broken.write_text("[git]\ntimeout = 0\n")
+    broken.write_text("[git]\ntimeout = 0\n", encoding="utf-8")
     problem = f"{broken}: git.timeout must be more than 0, not 0.0"
 
     assert run_cli(monkeypatch, "machine", "list") == 1

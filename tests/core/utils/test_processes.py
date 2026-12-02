@@ -94,7 +94,7 @@ def tagged(reaped: Reaped) -> tuple[str, int]:
         ["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"],
         env=environment,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
     )
     pid = int(started.stdout)
@@ -128,7 +128,7 @@ def test_with_a_variable_leaves_out_this_process_and_its_descendants(
 def _children(pid: int) -> list[int]:
     """The children of a process, by `/proc/<pid>/task/<pid>/children`."""
     try:
-        text = Path(f"/proc/{pid}/task/{pid}/children").read_text()
+        text = Path(f"/proc/{pid}/task/{pid}/children").read_text(encoding="utf-8")
     except OSError:
         return []
     return [int(each) for each in text.split()]
@@ -142,7 +142,7 @@ def _proc_with(tmp_path: Path, environ: bytes, state: str) -> Path:
     process = proc / "101"
     process.mkdir()
     (process / "environ").write_bytes(environ)
-    (process / "stat").write_text(f"101 (sleep) {state} 1 101 101")
+    (process / "stat").write_text(f"101 (sleep) {state} 1 101 101", encoding="utf-8")
     (process / "cmdline").write_bytes(b"sleep\0")
     return proc
 
@@ -327,7 +327,8 @@ def test_named_as_tmux_names_programs(tmp_path: Path, spawned: Spawn) -> None:
     running = tmp_path / "running"
     script.write_text(
         "#!/usr/bin/python3\nimport pathlib, sys, time\n"
-        "pathlib.Path(sys.argv[1]).touch()\ntime.sleep(60)\n"
+        "pathlib.Path(sys.argv[1]).touch()\ntime.sleep(60)\n",
+        encoding="utf-8",
     )
     script.chmod(0o755)
     started = spawned([str(script), str(running)])
@@ -363,7 +364,9 @@ LEAVES = "sh -c \"trap '' TERM; echo \\$\\$ > child; exec sleep 30\" & wait"
 
 def _child(directory: Path, reaped: Reaped) -> int:
     """The pid that a command of these tests wrote to `child`, held to be killed after the test."""
-    pid = eventually(lambda: (directory / "child").exists() and (directory / "child").read_text())
+    pid = eventually(
+        lambda: (directory / "child").exists() and (directory / "child").read_text(encoding="utf-8")
+    )
     child = int(pid)
     reaped.append(child)
     return child

@@ -58,7 +58,17 @@ def pytest_configure(config: pytest.Config) -> None:
     """Points HOME, HEPHAISTOS_HOME and the XDG directories at a temporary directory of this run,
     before any fixture of any scope sets up, so that none starts with the real ones; `guarded`
     points them at those of each test. pytest makes its own temporary directory later, for the
-    fixtures."""
+    fixtures.
+
+    Python warns where text is read or written in the encoding of the locale, for want of
+    another (EncodingWarning), where the run has PYTHONWARNDEFAULTENCODING=1, as CI sets it;
+    `filterwarnings` makes that an error. Each Python process the run starts warns so whatever
+    the run has, and fails on it.
+    """
+    os.environ["PYTHONWARNDEFAULTENCODING"] = "1"
+    # After any filters given, as the last that matches a warning decides.
+    given = os.environ.get("PYTHONWARNINGS")
+    os.environ["PYTHONWARNINGS"] = ",".join([*([given] if given else []), "error::EncodingWarning"])
     found = tempfile.TemporaryDirectory(prefix="hephaistos-tests-")
     config.stash[RUN_HOME] = found
     for name in (*guards.HOMES, *guards.XDG):
@@ -337,7 +347,7 @@ def tested_server(keeper: TmuxKeeper) -> None:
     if not keeper.running():
         return
     command = [keeper.binary, "-L", keeper.socket, "display-message", "-p", "#{pid}"]
-    server = int(subprocess.run(command, capture_output=True, text=True, check=True).stdout)
+    server = int(subprocess.run(command, capture_output=True, encoding="utf-8", check=True).stdout)
     if not processes.has_variable(server, guards.RUN_VARIABLE, os.environ[guards.RUN_VARIABLE]):
         pytest.fail("the tmux server of this test runs without the environment of the test")
 

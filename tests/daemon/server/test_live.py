@@ -172,9 +172,9 @@ def test_invalidates_the_log_as_it_grows(paths: Paths) -> None:
     looker.changes()
     today = logs.day_file(paths.state_dir, datetime.now(UTC).date())
     today.parent.mkdir(parents=True, exist_ok=True)
-    today.write_text("{}\n")
+    today.write_text("{}\n", encoding="utf-8")
     assert looker.changes() == ["log"]
-    with today.open("a") as file:
+    with today.open("a", encoding="utf-8") as file:
         file.write("{}\n")
     assert looker.changes() == ["log"]
     assert looker.changes() == []

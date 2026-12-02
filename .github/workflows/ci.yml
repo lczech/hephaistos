@@ -8,6 +8,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Python warns where text is read or written in the encoding of the locale, which the tests make
+# an error (tests/conftest.py).
+env:
+  PYTHONWARNDEFAULTENCODING: "1"
+
 # Each job is ended after a few times its usual length, e.g. when apt cannot reach Ubuntu's
 # mirrors: it retries for well over an hour otherwise.
 jobs:
