@@ -18,9 +18,10 @@ function guarded() {
   });
   const deps = {
     server: () => SERVER,
-    openExternal: vi.fn(),
+    openExternal: vi.fn((_url: string) => Promise.resolve()),
     act: vi.fn(),
     reconnect: vi.fn(),
+    tell: vi.fn(),
   };
   guard(contents as unknown as WebContents, deps);
   const event = (fields: object = {}) => ({ preventDefault: vi.fn(), ...fields });
@@ -73,6 +74,42 @@ describe("the guard of the window", () => {
       expect(contents.opening?.({ url })).toEqual({ action: "deny" });
     }
     expect(deps.openExternal.mock.calls).toEqual([[`${SERVER}/`], ["https://example.org/"]]);
+  });
+
+  it("tells the user of a link that the system could not open, and logs it", async () => {
+    const { contents, deps } = guarded();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    deps.openExternal.mockRejectedValueOnce(new Error("Failed to open"));
+    contents.opening?.({ url: "https://example.org/" });
+    await vi.waitFor(() => expect(deps.tell).toHaveBeenCalledOnce());
+    expect(deps.tell).toHaveBeenCalledWith(
+      contents,
+      "Cannot open https://example.org/ in the browser",
+      "Failed to open",
+    );
+    expect(logged.mock.calls).toEqual([
+      ["error: cannot open https://example.org/ in the browser: Failed to open"],
+    ]);
+    logged.mockRestore();
+  });
+
+  it("shows and logs no token of a link it could not open", async () => {
+    const { contents, deps } = guarded();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const link = "http://127.0.0.1:9000/?Token=secret1&x=1#token=secret2";
+    deps.openExternal.mockRejectedValueOnce(new Error(`Failed to open ${link}`));
+    contents.opening?.({ url: link });
+    await vi.waitFor(() => expect(deps.tell).toHaveBeenCalledOnce());
+    const shown = "http://127.0.0.1:9000/?Token=…&x=1#token=…";
+    expect(deps.tell).toHaveBeenCalledWith(
+      contents,
+      `Cannot open ${shown} in the browser`,
+      `Failed to open ${shown}`,
+    );
+    expect(logged.mock.calls).toEqual([
+      [`error: cannot open ${shown} in the browser: Failed to open ${shown}`],
+    ]);
+    logged.mockRestore();
   });
 
   it("attaches no webview", () => {

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   app,
   BrowserWindow,
+  dialog,
   Menu,
   nativeTheme,
   screen,
@@ -137,9 +138,14 @@ if (!app.requestSingleInstanceLock()) {
   app.on("web-contents-created", (_event, contents) =>
     guard(contents, {
       server: () => server,
-      openExternal: (url) => void shell.openExternal(url),
+      openExternal: (url) => shell.openExternal(url),
       act,
       reconnect: (reason) => void connector.afterFailedLoad(reason),
+      tell: (contents, message, detail) => {
+        const options = { type: "error" as const, message, detail };
+        const shown = BrowserWindow.fromWebContents(contents);
+        void (shown ? dialog.showMessageBox(shown, options) : dialog.showMessageBox(options));
+      },
     }),
   );
   app.on("window-all-closed", () => app.quit());

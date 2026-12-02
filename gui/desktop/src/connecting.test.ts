@@ -130,9 +130,10 @@ describe("connecting", () => {
     });
     guard(contents as unknown as WebContents, {
       server: () => new URL(LINK).origin,
-      openExternal: () => undefined,
+      openExternal: () => Promise.resolve(),
       act: () => undefined,
       reconnect: (reason) => void connecting.afterFailedLoad(reason),
+      tell: () => undefined,
     });
     await connecting.now();
     expect(calls).toHaveLength(1);

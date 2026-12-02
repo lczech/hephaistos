@@ -12,6 +12,7 @@ The first action that launches anything is grilled on its own.
 
 Deferred to Agents and the inbox: show and hide, open in the browser, start or restart the Daemon, quit.
 Decide then whether closing keeps it in the tray, and where notifications come from.
+The message box for a link the system cannot open ([window](../design/desktop/desktop.md#the-window)) is to join the notifications of the GUI (errors, warnings, the attention of Agents), once those are designed.
 Ubuntu needs the AppIndicator extension.
 A thin client of the Server API.
 
