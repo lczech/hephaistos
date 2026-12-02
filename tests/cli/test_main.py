@@ -166,7 +166,7 @@ def test_a_log_that_cannot_be_written_is_a_warning(
     assert run_cli(monkeypatch, "--version") == 0
     out, err = capsys.readouterr()
     assert out == f"hephaistos {__version__}\n"
-    assert err.startswith("warning: cannot write the log: ")
+    assert err.startswith("warning: the last write to the log failed: ")
 
 
 @pytest.mark.usefixtures("paths")

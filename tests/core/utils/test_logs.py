@@ -1,3 +1,4 @@
+import errno
 import json
 import logging
 import os
@@ -98,7 +99,68 @@ def test_a_day_already_begun_deletes_nothing(tmp_path: Path) -> None:
     assert old.exists()
 
 
-def test_failure_ends_writing_quietly(tmp_path: Path) -> None:
+def test_a_write_cut_short_loses_its_record_and_writing_goes_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its half line ended by the next write, so that readers take every whole record."""
+    handler = logs.DayFileHandler(tmp_path, "cli")
+    now = datetime.now(UTC).replace(microsecond=0)  # within the days kept, as the warning
+    write = os.write
+    sizes: list[int] = []
+
+    def short(descriptor: int, data: bytes) -> int:
+        sizes.append(len(data))
+        return write(descriptor, data[:64])  # as write(2) may, e.g. at a limit of file size
+
+    monkeypatch.setattr(os, "write", short)
+    handler.emit(_record("x" * 1000, now))
+    # The rest is not written: after the record of another process, it would break both.
+    assert len(sizes) == 1
+    assert isinstance(handler.failure, OSError)
+    monkeypatch.setattr(os, "write", write)
+    logging.getLogger().addHandler(handler)  # for the warning of the loss
+    try:
+        handler.emit(_record("written", now))
+    finally:
+        logging.getLogger().removeHandler(handler)
+    assert handler.failure is None
+    reading = logs.read(tmp_path, logs.Selection())
+    messages = {str(entry.record["message"]) for entry in reading.entries}
+    since = now.isoformat(sep=" ")
+    assert messages == {"written", f"lost 1 records of the log since {since}: writing them failed"}
+    assert reading.skipped == 1  # the half line
+
+
+def test_a_failed_write_loses_its_record_and_writing_goes_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """E.g. while the disk is full; the first write that succeeds after tells of the loss."""
+    handler = logs.DayFileHandler(tmp_path, "cli")
+    now = datetime.now(UTC).replace(microsecond=0)  # within the days kept, as the warning
+    write = os.write
+
+    def full(_descriptor: int, _data: bytes) -> int:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(os, "write", full)
+    handler.emit(_record("lost", now))
+    handler.emit(_record("also lost", now))
+    assert isinstance(handler.failure, OSError)
+    monkeypatch.setattr(os, "write", write)
+    logging.getLogger().addHandler(handler)
+    try:
+        handler.emit(_record("written", now))
+    finally:
+        logging.getLogger().removeHandler(handler)
+    assert handler.failure is None
+    reading = logs.read(tmp_path, logs.Selection())
+    messages = {str(entry.record["message"]) for entry in reading.entries}
+    since = now.isoformat(sep=" ")
+    assert messages == {"written", f"lost 2 records of the log since {since}: writing them failed"}
+    assert reading.skipped == 0
+
+
+def test_a_failure_to_write_is_kept_quietly(tmp_path: Path) -> None:
     blocked = tmp_path / "blocked"
     blocked.write_text("a file where the directory should be")
     handler = logs.DayFileHandler(blocked / "logs", "cli")

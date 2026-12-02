@@ -175,7 +175,7 @@ def run() -> None:
             logger.info("end: %s", outcome, extra={"exit_code": code, "duration": duration})
     finally:
         if logged.failure is not None:
-            typer.echo(f"warning: cannot write the log: {logged.failure}", err=True)
+            typer.echo(f"warning: the last write to the log failed: {logged.failure}", err=True)
         logs.stop()
     sys.exit(code)
 

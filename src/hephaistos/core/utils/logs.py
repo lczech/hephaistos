@@ -116,23 +116,27 @@ class JsonFormatter(logging.Formatter):
 class DayFileHandler(logging.Handler):
     """Appends records to the file of their UTC day, deleting files past `log.retention_days`.
 
-    Logging is best effort: the first failure is kept in `failure` and ends writing.
+    Logging is best effort: a record whose write fails, or is cut short, is lost, and `failure`
+    tells why, until a write succeeds again. The next write then starts with a LF, ending a half
+    line rather than writing on after it, and a WARNING says how many records were lost since when.
     """
 
     def __init__(self, directory: Path, process: str) -> None:
         """Writes into `directory`, created when needed."""
         super().__init__()
         self.directory = directory
-        self.failure: OSError | None = None
+        self.failure: OSError | None = None  # of the last write, if it failed
+        self._lost = 0  # records lost since `_lost_since`, by failed writes
+        self._lost_since: datetime | None = None
         self._day: date | None = None
         self.setFormatter(JsonFormatter(process))
 
     @override
     def emit(self, record: logging.LogRecord) -> None:
-        if self.failure is not None:
-            return
         try:
             line = (self.format(record) + "\n").encode()
+            if self.failure is not None:
+                line = b"\n" + line  # after a half line, if the last write left one
             day = record_time(record).date()
             path = day_file(self.directory, day)
             new_day = day != self._day and not path.exists()
@@ -141,7 +145,12 @@ class DayFileHandler(logging.Handler):
                 self._day = day
             descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
             try:
-                os.write(descriptor, line)  # one write per record, so records do not interleave
+                # One write per record, which append mode keeps whole among other processes;
+                # writing the rest of one cut short, as write(2) may, e.g. at a limit of file
+                # size, could put it after a record of another, breaking both: it fails instead.
+                written = os.write(descriptor, line)
+                if written < len(line):
+                    raise OSError(f"wrote {written} of the {len(line)} bytes of a record")
             finally:
                 os.close(descriptor)
             if new_day:
@@ -149,6 +158,15 @@ class DayFileHandler(logging.Handler):
                 delete_older(self.directory, day - timedelta(days=kept))
         except OSError as error:
             self.failure = error
+            self._lost += 1
+            self._lost_since = self._lost_since or record_time(record)
+            return
+        self.failure = None
+        if self._lost:
+            lost, since = self._lost, self._lost_since
+            self._lost, self._lost_since = 0, None
+            # Through the logger, as any record: on stderr too where the log is shown there.
+            _log.warning("lost %d records of the log since %s: writing them failed", lost, since)
 
 
 @dataclass(frozen=True)

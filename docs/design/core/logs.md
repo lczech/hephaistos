@@ -17,6 +17,7 @@ Each record is one line of JSON with:
 - `error`, with a traceback.
 
 Each record is one write in append mode, so processes writing at once need no lock.
+A write that fails, or is cut short, as write(2) may, e.g. when the disk is full, loses its record, a partial line staying; the process goes on logging, its next write starting with a LF, which ends that half line rather than writing on after it, and the first write that succeeds again is followed by a WARNING of how many records were lost since when.
 Files are never rewritten.
 The first record of a day deletes the files older than `log.retention_days` (30).
 
