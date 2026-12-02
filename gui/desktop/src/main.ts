@@ -50,6 +50,14 @@ function read(path: string): string | null {
   }
 }
 
+/** Said where `hephaistos desktop open` sends the output of the Desktop, its log. */
+function stoppedFollowing(error: Error): void {
+  console.error(
+    `error: watching the token file failed (${error.message}); a renewed token takes effect` +
+      " once the desktop app starts again",
+  );
+}
+
 let window: BrowserWindow | null = null;
 let server: string | null = null; // the origin of the Server whose GUI the window shows
 let waiting: string | null = null; // the waiting page shown instead, if any
@@ -140,7 +148,7 @@ if (!app.requestSingleInstanceLock()) {
     limitPermissions(session.defaultSession, () => server);
     window = openWindow();
     // A renewed token: the GUI takes the new link without reloading, as a browser tab would.
-    followToken(tokenFile, () => void connector.now(), { watch, read });
+    followToken(tokenFile, () => void connector.now(), { watch, read, stopped: stoppedFollowing });
     void connector.now();
   });
 }

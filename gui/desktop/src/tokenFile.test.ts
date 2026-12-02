@@ -1,7 +1,23 @@
-import { describe, expect, it, vi } from "vitest";
+import { EventEmitter } from "node:events";
+import { mkdtempSync, rmSync, watch, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { followToken } from "./tokenFile.js";
 
 const FILE = "/data/token";
+
+const made: string[] = [];
+afterEach(() => {
+  for (const directory of made.splice(0)) rmSync(directory, { recursive: true });
+});
+
+/** A directory of the test, removed after it. */
+function temporary(): string {
+  const directory = mkdtempSync(join(tmpdir(), "token-"));
+  made.push(directory);
+  return directory;
+}
 
 /** The token file, changed by hand, and what following it told. */
 function followed() {
@@ -12,8 +28,10 @@ function followed() {
     watch: (directory, listening) => {
       expect(directory).toBe("/data");
       listener = listening;
+      return new EventEmitter();
     },
     read: () => file.text,
+    stopped: vi.fn(),
   });
   const write = (text: string | null) => {
     file.text = text;
@@ -52,11 +70,28 @@ describe("following the token file", () => {
     expect(changed).toHaveBeenCalledTimes(1);
   });
 
-  it("follows nothing where its directory is not yet", () => {
-    const changed = vi.fn();
-    const watch = () => {
-      throw new Error("ENOENT");
-    };
-    expect(() => followToken(FILE, changed, { watch, read: () => null })).not.toThrow();
+  it("follows nothing, and says nothing, where its directory is not yet", () => {
+    const stopped = vi.fn();
+    const file = join(temporary(), "missing", "token");
+    expect(() => followToken(file, vi.fn(), { watch, read: () => null, stopped })).not.toThrow();
+    expect(stopped).not.toHaveBeenCalled();
+  });
+
+  it("says that it stopped following where the watch cannot start", () => {
+    const stopped = vi.fn();
+    const plain = join(temporary(), "plain");
+    writeFileSync(plain, "");
+    const file = join(plain, "data", "token"); // below a file
+    followToken(file, vi.fn(), { watch, read: () => null, stopped });
+    expect(stopped).toHaveBeenCalledWith(expect.objectContaining({ code: "ENOTDIR" }));
+  });
+
+  it("says that it stopped following on an error of the watcher", () => {
+    const watcher = new EventEmitter();
+    const stopped = vi.fn();
+    followToken(FILE, vi.fn(), { watch: () => watcher, read: () => null, stopped });
+    const error = new Error("EMFILE");
+    expect(() => watcher.emit("error", error)).not.toThrow(); // as Node, which then closed it
+    expect(stopped).toHaveBeenCalledWith(error);
   });
 });
