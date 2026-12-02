@@ -693,7 +693,7 @@ class TmuxKeeper:
         """
         fields = record.split(_SEPARATOR)
         if len(fields) != len(_FIELDS):
-            log.warning("skipped a tmux session that cannot be parsed: %r", record[: logs.QUOTED])
+            log.warning("skipped a tmux session that cannot be parsed: %r", logs.excerpt(record))
             found = _id(fields[1]) if len(fields) > 1 else None
             return None if found is None else _Unread(found, _MALFORMED)
         (
@@ -747,10 +747,10 @@ class TmuxKeeper:
                 alive=dead != "1",
             )
         except ValueError:
-            log.warning("skipped a tmux session that cannot be parsed: %r", record[: logs.QUOTED])
+            log.warning("skipped a tmux session that cannot be parsed: %r", logs.excerpt(record))
             return None if parsed_id is None else _Unread(parsed_id, _MALFORMED)
         except OSError as error:  # e.g. a path in a directory we cannot search
-            log.warning("skipped a tmux session that cannot be parsed: %r", record[: logs.QUOTED])
+            log.warning("skipped a tmux session that cannot be parsed: %r", logs.excerpt(record))
             # The path in `error` is one way to read it, so not named.
             why = f"cannot parse its directory from the tmux output: {error.strerror or error}"
             return None if parsed_id is None else _Unread(parsed_id, why)

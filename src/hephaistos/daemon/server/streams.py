@@ -57,6 +57,7 @@ from hephaistos.core.utils import logs, processes
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.times import iso_text
+from hephaistos.daemon.server.errors import close_reason
 from hephaistos.daemon.server.guard import Guard
 from hephaistos.daemon.server.live import (
     FAILED,
@@ -79,8 +80,6 @@ LOW = 128 * 1024
 #: as for a stream.
 MIN_CELLS = 2
 MAX_CELLS = 1000
-#: Bytes a WebSocket close reason may take: a control frame holds 125, 2 of them for the code.
-REASON_BYTES = 123
 #: Bytes of a Screen in one binary message at most: a WebSocket delivers only whole messages, so
 #: a large Screen in one would show nothing on a slow link for longer than the GUI waits for a
 #: message (`SILENCE` in gui/web/src/api/sockets.ts), and reconnect again and again; a part takes
@@ -403,7 +402,8 @@ class Streams:
         where = websocket.client.host if websocket.client else "?"
         if (reason := self._guard.socket_refusal(websocket)) is not None:
             self._guard.refused("terminal stream", where, reason)
-            await websocket.close(REFUSED, reason)  # before accepting: the handshake fails
+            # Before accepting: the handshake fails.
+            await websocket.close(REFUSED, close_reason(reason))
             return
         with self._guard.waiting_for_token():
             await websocket.accept()
@@ -413,7 +413,7 @@ class Streams:
         given, size = opened
         if (reason := self._guard.token_refusal(given)) is not None:
             self._guard.refused("terminal stream", where, reason)
-            await websocket.close(REFUSED, reason)
+            await websocket.close(REFUSED, close_reason(reason))
             return
         if size is None:
             await websocket.close(POLICY, "the first message must give columns and rows")
@@ -645,12 +645,6 @@ class Streams:
         return True
 
 
-def close_reason(text: str) -> str:
-    """`text` cut to what a close reason may take, in UTF-8, without splitting a character."""
-    cut = text.encode(errors="replace")[:REASON_BYTES]
-    return cut.decode(errors="ignore")  # only the end may be a part of one
-
-
 def _find(paths: Paths, keeper: TmuxKeeper, terminal_id: uuid.UUID) -> Session | StreamGoneJson:
     """The session of a Terminal, or why it has none to show.
 
@@ -837,7 +831,7 @@ def _read(text: str) -> Received | None:
         log.info(
             "passed over a message of a terminal stream: %s: %r",
             _problems(error),
-            text[: logs.QUOTED],
+            logs.excerpt(text),
         )
         return None
 

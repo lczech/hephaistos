@@ -20,6 +20,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from hephaistos.core.utils import logs
 from hephaistos.core.utils import processes as processes_module
 from hephaistos.core.utils.paths import read_stripped
 
@@ -260,6 +261,6 @@ def _version(systemd_run: str) -> int:
     # The first line is e.g. `systemd 255 (255.4-1ubuntu8.18)`.
     match = re.match(r"systemd (\d+)", result.stdout)
     if match is None:
-        log.info("systemd-run --version says no version: %r", result.stdout[:100])
+        log.info("systemd-run --version says no version: %r", logs.excerpt(result.stdout))
         return 0
     return int(match.group(1))

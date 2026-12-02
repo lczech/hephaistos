@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Self
 
-from hephaistos.core.utils import logs
+from hephaistos.core.utils import logs, redaction
 
 log = logging.getLogger(__name__)
 
@@ -357,8 +357,8 @@ def signal_name(number: int | None) -> str | None:
 
 
 def failure_text(result: subprocess.CompletedProcess[str]) -> str:
-    """Why a command failed: what it wrote on stderr, else its exit code, as `exit code 1`."""
-    return result.stderr.strip() or f"exit code {result.returncode}"
+    """Why a command failed: what it wrote on stderr, redacted, or its exit code: `exit code 1`."""
+    return redaction.redacted(result.stderr.strip()) or f"exit code {result.returncode}"
 
 
 def foreground_groups(pids: Collection[int], *, ps: str = PS) -> dict[int, int]:
@@ -384,7 +384,7 @@ def foreground_groups(pids: Collection[int], *, ps: str = PS) -> dict[int, int]:
     # procps exits with 1, saying nothing, where it finds none of them; a message on stderr says
     # it failed, which still leaves what it listed.
     if result.returncode != 0 and (message := result.stderr.strip()):
-        why = message[: logs.QUOTED]
+        why = logs.excerpt(message)
         _warn_once(ps, "status", "%s failed with status %d: %r", ps, result.returncode, why)
     groups: dict[int, int] = {}
     for line in result.stdout.splitlines():
@@ -628,7 +628,7 @@ def _ps(ps: str, *args: str) -> str:
             "%s failed with status %d: %r",
             ps,
             result.returncode,
-            message[: logs.QUOTED],
+            logs.excerpt(message),
         )
     return result.stdout
 

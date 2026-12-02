@@ -183,7 +183,8 @@ That lasts where no user manager answers here, e.g. a Daemon run by hand in a sh
 So is a database another process keeps busy for longer than the Server waits: 503 says that it may pass (RFC 9110, 15.6.4), so the GUI says that it could not load, rather than that it cannot show it.
 A name taken, a session missing, or arguments for tmux too long for the kernel (`E2BIG`), e.g. a long command, is 400.
 So is a query that is not UTF-8, which Starlette would decode with `�` for such bytes, naming another file, and a body that is not JSON in UTF-8, or holds a lone surrogate escaped (`\udcff`), which `json`, as Starlette uses it, takes, and other encodings too.
-The routes read both through `_UTF8Request` (`api.py`), FastAPI's way for a request of its own: the query decoded strictly, the body parsed once, by Pydantic (`TypeAdapter(JsonValue)`), its message saying why.
+The Guard refuses such a query for any path, with its bytes as sent too, which ASGI has percent-encoded and h11 refuses, before Starlette would decode it, raising; the routes read both through `_UTF8Request` (`api.py`), FastAPI's way for a request of its own, and the body is parsed once, by Pydantic (`TypeAdapter(JsonValue)`), its message saying why.
+The message for a query names its first parameter that is not UTF-8, by name alone, escaped (`parameter b\xffd of the query is not UTF-8`), never its value, which may be a secret (`query_refusal` in `guard.py`, by `parse_qsl`).
 Unexpected ones are 500, with their traceback only in the log.
 An error about a Clone or Worktree names it in `checkout`, and its Clone too, with which of them is `gone`.
 410 is for a Worktree git removed or a Clone unregistered, whose rows stay for their Events.
@@ -241,4 +242,4 @@ For a Daemon with an older minor, or before 1.0 another version, it names `hepha
 The Server runs in the Daemon's process, as an asyncio task (uvicorn).
 Its endpoints run in threads, with read sessions.
 FastAPI and uvicorn are imported only when the Server starts; a test keeps them out of the CLI's start.
-Each request is logged at DEBUG, with its query decoded, bytes that are not UTF-8 as `\xff`, and any `token` in it hidden.
+Each request is logged at DEBUG, with its path and query from the scope, the query decoded by `parse_qsl`, bytes that are not UTF-8 as `\xff`, and the value of any parameter `token`, however spelt, as `…` ([logs](../core/logs.md#secrets)).

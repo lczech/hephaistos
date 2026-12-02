@@ -407,6 +407,16 @@ def test_refuses_other_pages_and_hosts(
     assert reason in caplog.text
 
 
+def test_a_refusal_closes_without_the_token(client: TestClient, paths: Paths) -> None:
+    """Where the connection held it, as in its Host header, its close reason hides it."""
+    value = token.token(paths)
+    with pytest.raises(WebSocketDisconnect) as closed, _connect(client, Host=f"{value}@localhost"):
+        pass
+    assert closed.value.code == live.REFUSED
+    assert closed.value.reason.startswith("host …@localhost not allowed")
+    assert value not in closed.value.reason
+
+
 def test_clients_without_a_page_may_connect(
     client: TestClient, paths: Paths, looked: threading.Event
 ) -> None:

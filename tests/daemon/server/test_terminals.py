@@ -45,10 +45,11 @@ from hephaistos.core.terminals.keeper import (
 )
 from hephaistos.core.terminals.tmux import ID_OPTION, MissingError, TmuxKeeper
 from hephaistos.core.terminals.tmux_stream import TmuxStream
+from hephaistos.core.utils import redaction
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import Paths
+from hephaistos.daemon.server import errors, streams, token
 from hephaistos.daemon.server import server as daemon_server
-from hephaistos.daemon.server import streams, token
 from hephaistos.daemon.server.app import create_app
 from hephaistos.daemon.server.guard import Counts, Guard
 from support import (
@@ -1342,10 +1343,10 @@ def test_an_ended_program_is_sent_in_the_words_of_terminal_json(
 
 
 def test_a_close_reason_is_cut_between_characters() -> None:
-    assert streams.close_reason("tmux failed") == "tmux failed"
-    assert streams.close_reason("a" + "€" * 50) == "a" + "€" * 40  # 121 bytes, not 123
-    assert len(streams.close_reason("é" * 100).encode()) == 122
-    assert streams.close_reason("\udcff") == "?"  # e.g. a path that is not UTF-8
+    assert errors.close_reason("tmux failed") == "tmux failed"
+    assert errors.close_reason("a" + "€" * 50) == "a" + "€" * 40  # 121 bytes, not 123
+    assert len(errors.close_reason("é" * 100).encode()) == 122
+    assert errors.close_reason("\udcff") == "?"  # e.g. a path that is not UTF-8
 
 
 @pytest.mark.parametrize(
@@ -1379,6 +1380,20 @@ def test_a_message_of_the_client_that_is_wrong_is_passed_over(
         assert streams._read(text) is None  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     assert (flow.watermark, stream.given) == (10, [])
     assert caplog.messages[0].startswith("passed over a message")
+
+
+def test_a_message_passed_over_is_logged_without_a_part_of_the_token(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Redacted before its excerpt is cut, which would cut the token across, unknown then."""
+    monkeypatch.setattr(redaction, "_secrets", ())
+    known = "k" * 43  # as long as the tokens hephaistos makes
+    redaction.hide(known)
+    with caplog.at_level(logging.INFO):
+        assert streams._read("x" * 158 + known) is None  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    [message] = caplog.messages
+    assert message.endswith(f"{'x' * 158}…'")
+    assert "k" * 20 not in message
 
 
 def test_a_message_of_the_client_acts_by_its_first_key_and_ignores_others() -> None:

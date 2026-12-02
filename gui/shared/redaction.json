@@ -1,0 +1,15 @@
+{
+  "about": "Links and how they are shown, their credentials left out, by `without_credentials` of src/hephaistos/core/utils/git.py and `redactedUrl` of gui/shared/redaction.ts alike, each by the URL parser of its language; each has cases of its own beside these.",
+  "cases": [
+    ["https://github.com/a/b.git", "https://github.com/a/b.git"],
+    ["https://token@github.com/a/b", "https://github.com/a/b"],
+    ["HTTPS://token@github.com/a/b", "https://github.com/a/b"],
+    ["https://user:pw@host:8443/a/b", "https://host:8443/a/b"],
+    ["https://alice:pa@ss@example.org/a", "https://example.org/a"],
+    ["https://alice:pa'ss@example.org/a", "https://example.org/a"],
+    ["ssh://git:pw@host/a/b", "ssh://git@host/a/b"],
+    ["ssh://git@host/a/b", "ssh://git@host/a/b"],
+    ["https://user:pw@[::1]:8443/a/b", "https://[::1]:8443/a/b"],
+    ["ssh://git:pw@[::1]/a/b", "ssh://git@[::1]/a/b"]
+  ]
+}

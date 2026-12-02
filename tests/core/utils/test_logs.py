@@ -2,6 +2,7 @@ import errno
 import json
 import logging
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from hephaistos.core.utils import logs
+from hephaistos.core.utils import logs, redaction
 from support import Spawn
 
 
@@ -189,6 +190,37 @@ def test_start_logs_uncaught_exceptions_in_threads(tmp_path: Path) -> None:
     assert line["message"] == "uncaught ZeroDivisionError in observer"
     assert "ZeroDivisionError" in str(line["error"])
     assert logging.getLogger().handlers.count(handler) == 0
+
+
+UNCAUGHT = """
+import logging, sys, threading
+from pathlib import Path
+from hephaistos.core.utils import logs, redaction
+logs.start(logs.Setup(Path(sys.argv[1]), "cli", logging.INFO, shown=sys.argv[2] == "shown"))
+redaction.hide("known-value-0123456789")
+def fail():
+    raise ValueError("known-value-0123456789 at https://example.org/a")
+thread = threading.Thread(target=fail, name="observer")
+thread.start()
+thread.join()
+fail()
+"""
+
+
+@pytest.mark.parametrize("shown", ["shown", "not shown"])
+def test_uncaught_exceptions_reach_stderr_redacted_once(
+    tmp_path: Path, spawned: Spawn, shown: str
+) -> None:
+    """In the main thread and another: shown as a record, or else as Python shows them."""
+    process = spawned(
+        [sys.executable, "-c", UNCAUGHT, str(tmp_path), shown],
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
+    )
+    _, stderr = process.communicate(timeout=60)
+    assert process.returncode == 1
+    assert "known-value" not in stderr
+    assert stderr.count("ValueError: … at https://example.org/a") == 2  # once each
 
 
 def test_start_logs_at_its_level_also_from_loggers_set_lower(tmp_path: Path) -> None:
@@ -414,3 +446,59 @@ def test_record_text(monkeypatch: pytest.MonkeyPatch) -> None:
         finally:
             zone.undo()
             time.tzset()
+
+
+def test_structured_fields_show_no_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Nested, or written as text by JSON, as a Path; in the log file and on stderr alike."""
+    monkeypatch.setattr(redaction, "_secrets", ())
+    known = "known-value-0123456789"  # as the token of the Server
+    redaction.hide(known)
+    record = logging.LogRecord("other", logging.WARNING, __file__, 1, "note", (), None)
+    record.payload = {"tokens": [known, f"x{known}"], "count": 3}
+    record.path = tmp_path / known
+    written = logs.JsonFormatter("daemon").format(record)
+    fields = json.loads(written)
+    assert fields["payload"] == {"tokens": ["…", "x…"], "count": 3}
+    assert fields["path"] == f"{tmp_path}/…"
+    shown = logs.TextFormatter("daemon").format(record)
+    assert known not in written + shown
+
+
+def test_the_names_of_fields_show_no_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In the log file and on stderr alike, as other loggers may name a field anyhow."""
+    monkeypatch.setattr(redaction, "_secrets", ())
+    known = "known-value-0123456789"
+    redaction.hide(known)
+    record = logging.LogRecord("other", logging.WARNING, __file__, 1, "note", (), None)
+    setattr(record, known, "value")
+    written = logs.JsonFormatter("daemon").format(record)
+    assert json.loads(written)["…"] == "value"
+    shown = logs.TextFormatter("daemon").format(record)
+    assert "…=value" in shown
+    assert known not in written + shown
+
+
+def test_an_excerpt_is_redacted_before_it_is_cut(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A secret across the cut would leave its first part, which redaction no longer knows."""
+    monkeypatch.setattr(redaction, "_secrets", ())
+    known = "k" * 43
+    redaction.hide(known)
+    text = "x" * (logs.QUOTED - 42) + known
+    assert logs.excerpt(text) == "x" * (logs.QUOTED - 42) + "…"
+    assert logs.excerpt(text.encode()) == ("x" * (logs.QUOTED - 42) + "…").encode()
+
+
+def test_records_show_no_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In the message, a text field and the traceback, whichever logger made it."""
+    monkeypatch.setattr(redaction, "_secrets", ())
+    known = "k" * 43
+    redaction.hide(known)
+    error = ValueError(f"bad {known}")
+    raised = (ValueError, error, error.__traceback__)
+    record = logging.LogRecord("other", logging.ERROR, __file__, 1, "at %s", (known,), raised)
+    record.stderr = f"fatal: {known}"
+    fields = json.loads(logs.JsonFormatter("daemon").format(record))
+    assert fields["message"] == "at …"
+    assert fields["stderr"] == "fatal: …"
+    assert "ValueError: bad …" in fields["error"]
+    assert "k" * 20 not in json.dumps(fields)

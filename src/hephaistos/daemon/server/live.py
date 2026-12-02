@@ -32,6 +32,7 @@ from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.ids import Timestamp
 from hephaistos.core.utils.paths import Paths
 from hephaistos.daemon import report, status
+from hephaistos.daemon.server.errors import close_reason
 from hephaistos.daemon.server.guard import Counts, Guard
 
 INTERVAL = 1.0  # seconds between looking for changes
@@ -263,7 +264,8 @@ class Live:
         where = websocket.client.host if websocket.client else "?"
         if (reason := self._guard.socket_refusal(websocket)) is not None:
             self._guard.refused("live connection", where, reason)
-            await websocket.close(REFUSED, reason)  # before accepting: the handshake fails
+            # Before accepting: the handshake fails.
+            await websocket.close(REFUSED, close_reason(reason))
             return
         with self._guard.waiting_for_token():
             await websocket.accept()
@@ -272,7 +274,7 @@ class Live:
             return  # gone
         if (reason := self._guard.token_refusal(given)) is not None:
             self._guard.refused("live connection", where, reason)
-            await websocket.close(REFUSED, reason)
+            await websocket.close(REFUSED, close_reason(reason))
             return
         self._guard.admitted()
         client = self._join(where, given)

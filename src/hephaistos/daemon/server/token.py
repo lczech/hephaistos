@@ -8,6 +8,7 @@ import logging
 import secrets
 from pathlib import Path
 
+from hephaistos.core.utils import redaction
 from hephaistos.core.utils.paths import Paths, private_directory, write_atomically
 
 TOKEN_BYTES = 32  # random bytes; 43 characters of URL-safe base64
@@ -32,6 +33,7 @@ def renew(paths: Paths) -> str:
     path = paths.token
     private_directory(path.parent)
     value = secrets.token_urlsafe(TOKEN_BYTES)
+    redaction.hide(value)
     write_atomically(path, value + "\n", mode=MODE)
     return value
 
@@ -40,11 +42,13 @@ def token(paths: Paths) -> str:
     """The token, created on first use."""
     path = paths.token
     if (found := _read(path)) is not None:
+        redaction.hide(found)  # the current one, and each before, out of logs and messages
         return found
     if path.exists():  # holding no token: empty, or not UTF-8
         return renew(paths)
     private_directory(path.parent)
     value = secrets.token_urlsafe(TOKEN_BYTES)
+    redaction.hide(value)
     try:
         write_atomically(path, value + "\n", mode=MODE, replace=False)
     except FileExistsError:  # created meanwhile, e.g. by the Server

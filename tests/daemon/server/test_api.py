@@ -100,6 +100,25 @@ def test_needs_the_token(
     assert re.fullmatch(r"GET /api/info 200 \d+ ms", messages[3])
 
 
+@pytest.mark.parametrize(
+    ("url", "headers", "shown"),
+    [
+        ("/api/info", {"Host": "{token}@localhost"}, "host …@localhost not allowed"),
+        ("/api/info?{token}=%FF", {}, "parameter … of the query is not UTF-8"),
+    ],
+)
+def test_an_error_shows_no_token(
+    client: TestClient, paths: Paths, url: str, headers: dict[str, str], shown: str
+) -> None:
+    """Where a request held it, the token of the Server, as each message of an error hides it."""
+    value = token.token(paths)
+    filled = {name: text.format(token=value) for name, text in headers.items()}
+    response = client.get(url.format(token=value), headers=filled)
+    assert response.status_code == 400
+    assert response.json()["error"].startswith(shown)
+    assert value not in response.text
+
+
 def test_a_malformed_host_is_refused(client: TestClient, counts: Counts) -> None:
     """As another host is: `localhost` with a port that is no number."""
     malformed = client.get("/api/info", headers={"Host": "localhost:bogus"})
@@ -568,7 +587,16 @@ def test_a_query_not_utf8_is_refused(client: TestClient, tmp_path: Path) -> None
     response = client.get(f"/api/files?path={tmp_path}/query-%FF")
     assert (response.status_code, response.json()["error"]) == (
         400,
-        f"the query is not UTF-8: path={tmp_path}/query-\\xff; encode it in UTF-8",
+        "parameter path of the query is not UTF-8; encode it in UTF-8",
+    )
+
+
+def test_a_query_refused_is_not_shown_but_the_name_of_its_parameter(client: TestClient) -> None:
+    """Its values may be secrets: none comes back, nor any other parameter."""
+    response = client.get("/api/info?token=external-secret-0123456789&b%FFd=%FF")
+    assert (response.status_code, response.json()["error"]) == (
+        400,
+        "parameter b\\xffd of the query is not UTF-8; encode it in UTF-8",
     )
 
 
@@ -580,6 +608,17 @@ def _with_query(client: TestClient, query: bytes) -> TestClient:
         await client.app({**scope, "query_string": query}, receive, send)
 
     return TestClient(sent, base_url=str(client.base_url), headers=dict(client.headers))
+
+
+def test_a_query_with_raw_bytes_not_utf8_is_refused(client: TestClient, counts: Counts) -> None:
+    """With 400, by the Guard, which logs it as sent, before Starlette would decode it."""
+    query = b"token=abc&path=/tmp/raw-\xff"
+    response = _with_query(client, query).get("/api/files")
+    assert (response.status_code, response.json()["error"]) == (
+        400,
+        "parameter path of the query is not UTF-8; encode it in UTF-8",
+    )
+    assert counts.refused == 1
 
 
 def test_a_route_refuses_a_query_with_raw_bytes_not_utf8_too() -> None:
@@ -595,7 +634,7 @@ def test_a_route_refuses_a_query_with_raw_bytes_not_utf8_too() -> None:
     response = _with_query(TestClient(bare), b"path=/tmp/raw-\xff").get("/q")
     assert (response.status_code, response.json()["detail"]) == (
         400,
-        "the query is not UTF-8: path=/tmp/raw-\\xff; encode it in UTF-8",
+        "parameter path of the query is not UTF-8; encode it in UTF-8",
     )
 
 

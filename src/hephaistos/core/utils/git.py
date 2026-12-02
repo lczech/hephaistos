@@ -24,7 +24,7 @@ from typing import IO, Any
 from urllib.parse import urlsplit, urlunsplit
 
 from hephaistos.core import config
-from hephaistos.core.utils import processes
+from hephaistos.core.utils import processes, redaction
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.text import check_utf8, utf8
 
@@ -32,7 +32,15 @@ log = logging.getLogger(__name__)
 
 
 class GitError(HephaistosError):
-    """git is missing, or failed where it should have succeeded."""
+    """git is missing, or failed where it should have succeeded.
+
+    Its message hides the secrets this process knows (`redaction`), as the token of the Server,
+    where a command or what git wrote holds one.
+    """
+
+    def __init__(self, message: str) -> None:
+        """Creates the error with `message`, redacted."""
+        super().__init__(redaction.redacted(message))
 
 
 class GitTimeoutError(GitError):

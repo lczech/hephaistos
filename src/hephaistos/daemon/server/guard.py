@@ -14,6 +14,7 @@ import urllib.parse
 from collections.abc import Awaitable, Callable, Generator
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import cast
 
 from fastapi import Request, Response, WebSocket
 from fastapi.security.utils import get_authorization_scheme_param
@@ -22,13 +23,12 @@ from starlette.requests import HTTPConnection
 from hephaistos.core.db.sessions import read_session
 from hephaistos.core.registry import machines
 from hephaistos.core.utils.paths import Paths
-from hephaistos.core.utils.text import escaped
+from hephaistos.core.utils.text import escaped, is_utf8
 from hephaistos.daemon.server import web
 from hephaistos.daemon.server.errors import error_response
 from hephaistos.daemon.server.token import TokenFile, matches
 
 HOSTS = frozenset({"localhost", "127.0.0.1"})
-HIDDEN = frozenset({"token"})  # query parameters never logged, however spelt
 #: WebSockets accepted and waiting for their token at once, live connections and streams
 #: together, past which more are refused at once: each holds a connection open without the token
 #: for a while, and uvicorn limits none (its `limit_concurrency` counts no WebSockets). A GUI
@@ -50,18 +50,49 @@ class Counts:
     live: int = 0
 
 
+def _query(connection: HTTPConnection) -> bytes:
+    """The query of a request or connection as sent.
+
+    From the scope, not `url`, which Starlette decodes as UTF-8, raising for other bytes.
+    """
+    return cast("bytes", connection.scope["query_string"])
+
+
 def shown_request(request: Request) -> str:
     r"""A request's method and path as logged: with its query decoded, but never a token.
 
-    Bytes that are not UTF-8 show as `\xff`, so that the query is the one the request sent.
+    The value of a parameter `token`, however spelt, is `…`; bytes that are not UTF-8 show as
+    `\xff`, so that the query is the one the request sent.
     """
     pairs = urllib.parse.parse_qsl(
-        request.url.query, keep_blank_values=True, errors="backslashreplace"
+        _query(request).decode(errors="backslashreplace"),
+        keep_blank_values=True,
+        errors="backslashreplace",
     )
     query = "&".join(
-        f"{name}={'…' if name.strip().lower() in HIDDEN else value}" for name, value in pairs
+        f"{name}={'…' if name.strip().lower() == 'token' else value}" for name, value in pairs
     )
-    return f"{request.method} {request.url.path}{f'?{query}' if query else ''}"
+    return f"{request.method} {request.scope['path']}{f'?{query}' if query else ''}"
+
+
+def malformed_parameter(query: bytes) -> str | None:
+    r"""The first parameter of `query` that is not UTF-8, as sent or percent-encoded.
+
+    Its name alone, escaped (`\xff`), as its value may be a secret; None if all are UTF-8.
+    """
+    pairs = urllib.parse.parse_qsl(
+        query.decode(errors="surrogateescape"), keep_blank_values=True, errors="surrogateescape"
+    )
+    return next(
+        (escaped(name) for name, value in pairs if not (is_utf8(name) and is_utf8(value))), None
+    )
+
+
+def query_refusal(query: bytes) -> str | None:
+    """Why a request is refused for its query; None if it is UTF-8."""
+    if (name := malformed_parameter(query)) is None:
+        return None
+    return f"parameter {name} of the query is not UTF-8; encode it in UTF-8"
 
 
 def _foreign_host(connection: HTTPConnection) -> str | None:
@@ -134,7 +165,9 @@ class Guard:
         """Why a request is refused, and with which status; None if it is not."""
         if (foreign := _foreign_host(request)) is not None:
             return foreign, 400
-        if web.is_open(request.url.path):
+        if (malformed := query_refusal(_query(request))) is not None:
+            return malformed, 400
+        if web.is_open(request.scope["path"]):
             return None
         if (wrong := _wrong_token(_given_token(request), token)) is not None:
             return wrong, 401

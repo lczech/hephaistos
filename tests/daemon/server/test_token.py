@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from hephaistos.core.utils import redaction
 from hephaistos.core.utils.paths import TOKEN_NAME, Paths
 from hephaistos.daemon.server import token
 from hephaistos.daemon.server.token import TokenFile
@@ -130,3 +131,10 @@ def test_matches() -> None:
     assert token.matches("abc", "abc")
     assert not token.matches("abd", "abc")
     assert not token.matches("", "abc")
+
+
+def test_the_token_is_hidden_in_what_is_logged_or_shown(paths: Paths) -> None:
+    """The current one, and each before it, wherever it would appear."""
+    first = token.token(paths)
+    renewed = token.renew(paths)
+    assert redaction.redacted(f"pasted {first} and {renewed}") == "pasted … and …"

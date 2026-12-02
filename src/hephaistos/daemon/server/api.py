@@ -74,6 +74,7 @@ from hephaistos.daemon import checks, report
 from hephaistos.daemon.about import about as about_of
 from hephaistos.daemon.report import DaemonJson, StatusJson
 from hephaistos.daemon.server.errors import CheckoutError, ErrorCheckoutJson, ErrorJson
+from hephaistos.daemon.server.guard import query_refusal
 from hephaistos.daemon.server.live import Invalidation, Live
 from hephaistos.daemon.server.streams import MAX_CELLS, MIN_CELLS
 from hephaistos.daemon.status import Check, Trigger
@@ -102,17 +103,11 @@ class _UTF8Request(Request):
     @override
     def query_params(self) -> QueryParams:
         if not hasattr(self, "_query_params"):
+            # Percent-encoded, as ASGI has it; any other byte as Starlette takes it, as UTF-8.
             sent = cast("bytes", self.scope["query_string"])
-            try:
-                # Percent-encoded, as ASGI has it; any other byte as Starlette takes it, as UTF-8.
-                query = sent.decode()
-                pairs = urllib.parse.parse_qsl(query, keep_blank_values=True, errors="strict")
-            except UnicodeDecodeError:
-                text = sent.decode(errors="backslashreplace")
-                shown = urllib.parse.unquote(text, errors="backslashreplace")
-                raise HTTPException(
-                    400, f"the query is not UTF-8: {escaped(shown)}; encode it in UTF-8"
-                ) from None
+            if (refusal := query_refusal(sent)) is not None:
+                raise HTTPException(400, refusal)  # naming the parameter, never its value
+            pairs = urllib.parse.parse_qsl(sent.decode(), keep_blank_values=True)
             self._query_params = QueryParams(pairs)
         return self._query_params
 

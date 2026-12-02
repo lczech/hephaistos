@@ -1,5 +1,6 @@
 import contextlib
 import dataclasses
+import json
 import os
 import re
 import shlex
@@ -14,7 +15,7 @@ import pytest
 
 from hephaistos.core import config
 from hephaistos.core.utils import git as git_facts
-from hephaistos.core.utils import processes
+from hephaistos.core.utils import processes, redaction
 from hephaistos.core.utils.git import (
     Entry,
     GitError,
@@ -39,6 +40,7 @@ from hephaistos.core.utils.git import (
     worktrees,
 )
 from support import (
+    ROOT,
     Reaped,
     clone,
     commit,
@@ -163,26 +165,6 @@ def test_snapshot_of_bare(tmp_path: Path) -> None:
     assert facts.head == git(repo, "rev-parse", "HEAD")
     assert facts.branch == "main"
     assert facts.remotes == {"origin": str(repo)}
-
-
-@pytest.mark.parametrize(
-    ("url", "expected"),
-    [
-        ("https://github.com/a/b.git", "https://github.com/a/b.git"),
-        ("https://token@github.com/a/b", "https://github.com/a/b"),
-        ("https://user:pw@host:8443/a/b", "https://host:8443/a/b"),
-        ("ssh://git:pw@host/a/b", "ssh://git@host/a/b"),
-        ("ssh://git@host/a/b", "ssh://git@host/a/b"),
-        ("git@github.com:a/b.git", "git@github.com:a/b.git"),
-        ("https://user:pw@[::1]:8443/a/b", "https://[::1]:8443/a/b"),
-        ("ssh://git:pw@[::1]/a/b", "ssh://git@[::1]/a/b"),
-        ("https://token@host:notaport/a/b", "https://host:notaport/a/b"),
-        ("https://token@[broken/a/b", "https://[broken/a/b"),
-        ("/srv/git/b", "/srv/git/b"),
-    ],
-)
-def test_without_credentials(url: str, expected: str) -> None:
-    assert without_credentials(url) == expected
 
 
 @pytest.mark.parametrize(
@@ -958,3 +940,46 @@ def test_a_reading_slow_to_start_times_out_at_the_same_deadline(
         assert next(lines) == "ready"
         assert _ended(_child(repo, reaped))
         assert time.monotonic() - began < 1.7  # by the deadline at 1 s, not a timeout later
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://github.com/a/b.git", "https://github.com/a/b.git"),
+        ("https://token@github.com/a/b", "https://github.com/a/b"),
+        ("https://user:pw@host:8443/a/b", "https://host:8443/a/b"),
+        ("ssh://git:pw@host/a/b", "ssh://git@host/a/b"),
+        ("ssh://git@host/a/b", "ssh://git@host/a/b"),
+        ("git@github.com:a/b.git", "git@github.com:a/b.git"),
+        ("https://user:pw@[::1]:8443/a/b", "https://[::1]:8443/a/b"),
+        ("ssh://git:pw@[::1]/a/b", "ssh://git@[::1]/a/b"),
+        ("https://token@host:notaport/a/b", "https://host:notaport/a/b"),
+        ("https://token@[broken/a/b", "https://[broken/a/b"),
+        ("/srv/git/b", "/srv/git/b"),
+    ],
+)
+def test_without_credentials(url: str, expected: str) -> None:
+    assert without_credentials(url) == expected
+
+
+#: Links as shown without their credentials, shared with the tests of `gui/shared/redaction.ts`.
+SHARED = json.loads((ROOT / "gui" / "shared" / "redaction.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(("url", "expected"), SHARED["cases"])
+def test_without_credentials_as_the_gui_shows_links(url: str, expected: str) -> None:
+    assert without_credentials(url) == expected
+
+
+def test_a_failure_of_git_shows_no_token_of_the_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Neither in the command named, nor in what git wrote: git repeats the argument."""
+    monkeypatch.setattr(redaction, "_secrets", ())
+    known = "k" * 43
+    redaction.hide(known)
+    repo = create(tmp_path / "repo")
+    with pytest.raises(git_facts.GitError) as failed:
+        git_facts.read(repo, "rev-parse", "--verify", "--end-of-options", f"x{known}")
+    assert "x…" in str(failed.value)
+    assert "k" * 20 not in str(failed.value)

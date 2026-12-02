@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from hephaistos.core.utils import processes
+from hephaistos.core.utils import processes, redaction
 from support import RAW, Reaped, Spawn, eventually, process_state, shell_script
 
 
@@ -35,6 +35,14 @@ def test_run_says_why_a_command_did_not_run_or_failed(tmp_path: Path) -> None:
     assert processes.failure_text(said) == "nope"
     silent = processes.run(["sh", "-c", "exit 3"], timeout=5)
     assert processes.failure_text(silent) == "exit code 3"
+
+
+def test_a_failure_shows_no_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(redaction, "_secrets", ())
+    known = "k" * 43
+    redaction.hide(known)
+    told = processes.run(["sh", "-c", f"echo 'refused {known}' >&2; exit 1"], timeout=5)
+    assert processes.failure_text(told) == "refused …"
 
 
 def test_run_refuses_output_not_utf8() -> None:

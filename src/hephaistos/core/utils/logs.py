@@ -17,10 +17,12 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from traceback import format_exception
 from types import TracebackType
-from typing import Literal, NamedTuple, Self, override
+from typing import Literal, NamedTuple, Self, cast, overload, override
 
 from hephaistos.core import config
+from hephaistos.core.utils import redaction
 from hephaistos.core.utils.paths import private_directory
 from hephaistos.core.utils.times import local_time_text
 
@@ -77,13 +79,50 @@ def json_text(record: Mapping[str, object]) -> str:
     return text.encode(errors="backslashreplace").decode()
 
 
+@overload
+def excerpt(text: str) -> str: ...
+@overload
+def excerpt(text: bytes) -> bytes: ...
+def excerpt(text: str | bytes) -> str | bytes:
+    """At most QUOTED characters, or bytes, of `text` to log.
+
+    Redacted first, so that the cut leaves no part of a secret that redaction would not know.
+    """
+    if isinstance(text, bytes):
+        shown = redaction.redacted(text.decode(errors="surrogateescape"))
+        return shown.encode(errors="surrogateescape")[:QUOTED]
+    return redaction.redacted(text)[:QUOTED]
+
+
+def _redacted(value: object) -> object:
+    """A value of a record, each text in it redacted.
+
+    In lists and objects of JSON too, and what `json_text` writes as text (`default=str`), e.g. a
+    Path; numbers and the like stay as they are.
+    """
+    if isinstance(value, str):
+        return redaction.redacted(value)
+    if value is None or isinstance(value, bool | int | float):
+        return value
+    if isinstance(value, dict):
+        items = cast("dict[object, object]", value).items()
+        return {_redacted(key) if isinstance(key, str) else key: _redacted(it) for key, it in items}
+    if isinstance(value, list | tuple):
+        return [_redacted(item) for item in cast("list[object] | tuple[object, ...]", value)]
+    return redaction.redacted(str(value))
+
+
 def record_time(record: logging.LogRecord) -> datetime:
     """When a record was made, in UTC."""
     return datetime.fromtimestamp(record.created, UTC)
 
 
 class JsonFormatter(logging.Formatter):
-    """A record as one line of JSON: its standard fields, its extra ones, and any traceback."""
+    """A record as one line of JSON: its standard fields, its extra ones, and any traceback.
+
+    Its texts are redacted (`redaction.redacted`), whichever logger made it, so that no secret
+    reaches a log; the text formatter shows these fields.
+    """
 
     def __init__(self, process: str) -> None:
         """Formats records of a process of this kind: `cli` or `daemon`."""
@@ -106,7 +145,7 @@ class JsonFormatter(logging.Formatter):
             fields["error"] = self.formatException(record.exc_info)
         if record.stack_info:
             fields["stack"] = self.formatStack(record.stack_info)
-        return fields
+        return cast("dict[str, object]", _redacted(fields))  # names too, as nested ones are
 
     @override
     def format(self, record: logging.LogRecord) -> str:
@@ -184,22 +223,37 @@ _installed: list[logging.Handler] = []
 _active: Setup | None = None
 
 
+def _report(
+    heading: str, kind: type[BaseException], value: BaseException, traceback: TracebackType | None
+) -> None:
+    """Writes an uncaught exception to stderr as Python's hooks write it, but redacted."""
+    if sys.stderr is None:  # e.g. without a console, as Python's hooks then write nothing
+        return
+    text = "".join(format_exception(kind, value, traceback))
+    sys.stderr.write(redaction.redacted(f"{heading}{text}"))
+    sys.stderr.flush()
+
+
 def _log_uncaught(
     kind: type[BaseException], value: BaseException, traceback: TracebackType | None
 ) -> None:
-    """Logs an exception that nothing caught, then reports it as Python would."""
+    """Logs an exception that nothing caught, then reports it as Python would, redacted."""
     if not issubclass(kind, KeyboardInterrupt):
         _log.critical("uncaught %s", kind.__name__, exc_info=(kind, value, traceback))
-    sys.__excepthook__(kind, value, traceback)
+        if _active is not None and _active.shown:
+            return  # on stderr already, redacted
+    _report("", kind, value, traceback)
 
 
 def _log_uncaught_in_thread(args: threading.ExceptHookArgs) -> None:
-    """Logs an exception that ended a thread, then reports it as Python would."""
-    if args.exc_value is not None and not isinstance(args.exc_value, SystemExit):
-        name = args.thread.name if args.thread else "a thread"
-        exc_info = (args.exc_type, args.exc_value, args.exc_traceback)
-        _log.critical("uncaught %s in %s", args.exc_type.__name__, name, exc_info=exc_info)
-    threading.__excepthook__(args)
+    """Logs an exception that ended a thread, then reports it as Python would, redacted."""
+    if args.exc_value is None or isinstance(args.exc_value, SystemExit):
+        return  # as Python's hook, which reports neither
+    name = args.thread.name if args.thread else "a thread"
+    exc_info = (args.exc_type, args.exc_value, args.exc_traceback)
+    _log.critical("uncaught %s in %s", args.exc_type.__name__, name, exc_info=exc_info)
+    if _active is None or not _active.shown:
+        _report(f"Exception in thread {name}:\n", *exc_info)
 
 
 def start(setup: Setup) -> DayFileHandler:

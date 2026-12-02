@@ -643,7 +643,7 @@ class PaneState:
             return []
         if kind not in _IGNORED and kind != b"%exit" and kind not in _UNKNOWN:
             _UNKNOWN.add(kind)
-            log.info("ignored a notification of tmux: %r", line[: logs.QUOTED])
+            log.info("ignored a notification of tmux: %r", logs.excerpt(line))
         return []
 
     def _resized(self, line: bytes) -> list[Event]:
@@ -876,7 +876,7 @@ class TmuxStream:
         def logged(block: OutputBlock) -> list[Event]:
             if not block.ok:
                 level = logging.WARNING if warn else logging.DEBUG
-                detail = b"\n".join(block.lines)[: logs.QUOTED]
+                detail = logs.excerpt(b"\n".join(block.lines))
                 log.log(level, "tmux %s failed: %r", line.split(" ", 1)[0], detail)
             return []
 

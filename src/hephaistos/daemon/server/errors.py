@@ -6,6 +6,11 @@ from typing import Literal, TypedDict
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 
+from hephaistos.core.utils import redaction
+
+#: Bytes a WebSocket close reason may take: a control frame holds 125, 2 of them for the code.
+REASON_BYTES = 123
+
 
 class ErrorCheckoutJson(TypedDict):
     """The Checkout an error is about: a Clone, or a Worktree with its Clone."""
@@ -40,7 +45,20 @@ def error_response(
     headers: Mapping[str, str] | None = None,
     checkout: ErrorCheckoutJson | None = None,
 ) -> JSONResponse:
-    """`message` as an ErrorJson, with this status."""
-    return JSONResponse(
-        ErrorJson(error=message, checkout=checkout), status_code=status, headers=headers
-    )
+    """`message` as an ErrorJson, with this status.
+
+    Each secret this process knows is hidden in it: a request may hold the token where it is
+    refused, e.g. in its Host header or the name of a parameter.
+    """
+    error = ErrorJson(error=redaction.redacted(message), checkout=checkout)
+    return JSONResponse(error, status_code=status, headers=headers)
+
+
+def close_reason(text: str) -> str:
+    """`text` as the reason to close a WebSocket: what `error_response` is to a request.
+
+    Each secret this process knows hidden in it first, as in `error_response`, then cut to what a
+    close reason may take, in UTF-8, without splitting a character.
+    """
+    cut = redaction.redacted(text).encode(errors="replace")[:REASON_BYTES]
+    return cut.decode(errors="ignore")  # only the end may be a part of one
