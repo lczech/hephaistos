@@ -10,22 +10,29 @@ rounds=${1:-5}
 [ $# -eq 0 ] && set -- --project web
 out=$(mktemp -d)
 cd "$(dirname "$0")/../gui" || exit 1
+# The counts of tests of a round, from the JSON report of vitest (its fields, as Jest has them).
+counted='
+const report = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+const skipped = report.numPendingTests + report.numTodoTests;
+console.log(`${report.numPassedTests} passed, ${report.numFailedTests} failed, ${skipped} skipped, of ${report.numTotalTests} tests`);'
 failed=""
 round=0
 while [ "$round" -lt "$rounds" ]; do
     round=$((round + 1))
     seed=${TEST_FUZZ_SEED:-$(od -An -N4 -tu4 /dev/urandom | tr -d ' ')}
-    # Uncoloured, as vitest colours where CI is set, for the lines matched below.
-    if TEST_FUZZ_SEED=$seed NO_COLOR=1 uv run npm exec -- vitest run "$@" >"$out/$seed.txt" 2>&1; then
-        echo "round $round, seed $seed: $(grep -E '^ +Tests ' "$out/$seed.txt" | tr -s ' ')"
-        rm "$out/$seed.txt"
+    log="$out/$seed.txt"
+    json="$out/$seed.json"
+    # The log as vitest shows it, uncoloured, as vitest colours where CI is set, and its JSON
+    # report for the counts of a round that passed.
+    if TEST_FUZZ_SEED=$seed NO_COLOR=1 uv run npm exec -- vitest run "$@" --reporter=default \
+        --reporter=json "--outputFile.json=$json" >"$log" 2>&1; then
+        echo "round $round, seed $seed: $(uv run node -e "$counted" "$json")"
+        rm -f "$log" "$json"
     else
-        echo "round $round, seed $seed: failed, see $out/$seed.txt"
-        # The report of vitest on its failures, in full, as CI keeps no file: from its first
-        # section (failed suites, failed tests, errors outside a test) to its summary; all the
-        # output where it has none, e.g. once vitest itself failed.
-        report=$(sed -n -E '/Failed (Suites|Tests) [0-9]|Unhandled Errors/,$p' "$out/$seed.txt")
-        if [ -n "$report" ]; then printf '%s\n' "$report"; else cat "$out/$seed.txt"; fi
+        echo "round $round, seed $seed: failed, see $log"
+        # The whole log, as CI keeps no file: the JSON report holds no errors outside a test, as
+        # an unhandled rejection, nor anything once vitest itself failed.
+        cat "$log"
         failed="$failed $seed"
     fi
 done
