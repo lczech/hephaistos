@@ -206,6 +206,30 @@ def _write_record(paths: Paths, at: datetime, message: str) -> None:
         file.write(logs.json_text(record) + "\n")
 
 
+def test_config_and_status_with_text_not_utf8(
+    paths: Paths, client: TestClient, monkeypatch: pytest.MonkeyPatch, raw: str
+) -> None:
+    """A setting so set is refused, its layer broken; names and the locale, only shown, have `�`."""
+    (paths.config_dir / f"config.{raw}.toml").write_text("", encoding="utf-8")
+    monkeypatch.setenv("HEPHAISTOS_GUI_CODE_FONT", raw)
+    monkeypatch.setenv(f"HEPHAISTOS_{raw}", "1")
+    for name in ("LC_ALL", "LC_CTYPE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("LANG", raw)
+    shown = client.get("/api/config")
+    assert shown.status_code == 200, shown.text
+    [font] = [source for source in shown.json()["sources"] if source["kind"] == "variable"]
+    assert (font["state"], font["error"]) == (
+        "broken",
+        "HEPHAISTOS_GUI_CODE_FONT: must be UTF-8, not raw-\\xff",
+    )
+    assert shown.json()["other_hosts"] == [str(paths.config_dir / "config.raw-\ufffd.toml")]
+    assert {"name": "HEPHAISTOS_raw-\ufffd", "closest": None} in shown.json()["unknown_variables"]
+    status = client.get("/api/status")
+    assert status.status_code == 200, status.text
+    assert status.json()["about"]["locale"] == "raw-\ufffd"
+
+
 def test_config_says_what_it_applies(paths: Paths, client: TestClient) -> None:
     (paths.config_dir / "config.toml").write_text("[git]\ntimeout = 90\n", encoding="utf-8")
     shown = client.get("/api/config").json()

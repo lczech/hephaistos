@@ -17,6 +17,7 @@ from hephaistos.core.terminals import tmux
 from hephaistos.core.terminals.keeper import KeeperError
 from hephaistos.core.utils import git
 from hephaistos.core.utils.paths import SOURCE, own_checkout
+from hephaistos.core.utils.text import utf8
 from hephaistos.daemon import unit
 
 # What precedes the time zone in the path /etc/localtime links to: /usr/share/zoneinfo/Etc/UTC
@@ -53,7 +54,7 @@ class AboutJson(TypedDict):
 def _os() -> str | None:
     try:
         return platform.freedesktop_os_release().get("PRETTY_NAME")
-    except OSError:
+    except (OSError, UnicodeDecodeError):  # e.g. a file edited by hand, not UTF-8
         return None
 
 
@@ -113,7 +114,12 @@ def about(env: Mapping[str, str] = os.environ) -> AboutJson:
         systemd=unit.version(),
         os=_os(),
         kernel=platform.release(),
-        desktop=desktop,
-        locale=locale,
-        time_zone=_time_zone(env),
+        # Only shown: what the environment holds that is not UTF-8 as `�`.
+        desktop=_shown(desktop),
+        locale=_shown(locale),
+        time_zone=_shown(_time_zone(env)),
     )
+
+
+def _shown(text: str | None) -> str | None:
+    return None if text is None else utf8(text)

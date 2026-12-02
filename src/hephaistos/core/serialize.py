@@ -46,7 +46,7 @@ from hephaistos.core.utils import (
 )
 from hephaistos.core.utils.ids import Timestamp, id_datetime
 from hephaistos.core.utils.paths import DESKTOP_LOG_NAME, Paths, code_directory, tree_size
-from hephaistos.core.utils.text import number_text
+from hephaistos.core.utils.text import number_text, utf8
 from hephaistos.core.utils.times import iso_text
 
 
@@ -662,8 +662,9 @@ def config_json(directory: Path, hostname: str, env: Mapping[str, str] = os.envi
     found = config.layers(directory, hostname, env)
     loaded = config.merged(found)
     applied = config.settings()
+    # Names of files and variables are only shown: those not UTF-8 with `�`.
     return ConfigJson(
-        host=hostname,
+        host=utf8(hostname),
         settings=[
             SettingJson(
                 key=key,
@@ -684,9 +685,9 @@ def config_json(directory: Path, hostname: str, env: Mapping[str, str] = os.envi
             )
             for layer in found
         ],
-        other_hosts=[str(path) for path in config.other_hosts_files(directory, hostname)],
+        other_hosts=[utf8(str(path)) for path in config.other_hosts_files(directory, hostname)],
         unknown_variables=[
-            UnknownVariableJson(name=name, closest=closest)
+            UnknownVariableJson(name=utf8(name), closest=closest)
             for name, closest in config.unknown_variables(env).items()
         ],
     )

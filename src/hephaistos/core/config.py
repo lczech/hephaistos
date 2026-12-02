@@ -26,6 +26,7 @@ from typing import Annotated, Any, Literal, cast, get_args, get_origin, get_type
 from hephaistos.core.terminals.keeper import TERMINAL_VARIABLE
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import DESKTOP_VARIABLES, HOME_VARIABLE
+from hephaistos.core.utils.text import escaped, is_utf8
 
 
 class TimeFormat(StrEnum):
@@ -388,10 +389,7 @@ def _checked(leaf: _Leaf, value: object, where: str) -> object:
             raise ConfigError(f"{where} must be true or false, not {_value_text(value)}")
         return value
     if kind is str:
-        if not isinstance(value, str) or not value:
-            raise ConfigError(f"{where} must be text, not {_value_text(value)}")
-        _check_matches(leaf, value, where)
-        return value
+        return _checked_text(leaf, value, where)
     number = isinstance(value, int | float) and not isinstance(value, bool)
     if kind is float and number:
         value = float(cast("float", value))
@@ -401,6 +399,19 @@ def _checked(leaf: _Leaf, value: object, where: str) -> object:
         expected = "a number" if kind is float else "an integer"
         raise ConfigError(f"{where} must be {expected}, not {_value_text(value)}")
     _check_limits(leaf, value, where)
+    return value
+
+
+def _checked_text(leaf: _Leaf, value: object, where: str) -> str:
+    """Text, not empty, UTF-8 and as the patterns of the setting say; raises ConfigError otherwise.
+
+    Text that is not UTF-8, e.g. from a variable, would be used as it is, as a path or a name.
+    """
+    if not isinstance(value, str) or not value:
+        raise ConfigError(f"{where} must be text, not {_value_text(value)}")
+    if not is_utf8(value):
+        raise ConfigError(f"{where} must be UTF-8, not {escaped(value)}")
+    _check_matches(leaf, value, where)
     return value
 
 
