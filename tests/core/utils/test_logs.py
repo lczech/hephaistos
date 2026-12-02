@@ -191,6 +191,20 @@ def test_start_logs_uncaught_exceptions_in_threads(tmp_path: Path) -> None:
     assert logging.getLogger().handlers.count(handler) == 0
 
 
+def test_start_logs_at_its_level_also_from_loggers_set_lower(tmp_path: Path) -> None:
+    lower = logging.getLogger("hephaistos.test")
+    lower.setLevel(logging.DEBUG)
+    logs.start(logs.Setup(tmp_path, "cli", logging.WARNING))
+    try:
+        lower.info("left out")
+        lower.warning("kept")
+    finally:
+        logs.stop()
+        lower.setLevel(logging.NOTSET)
+    [path] = [path for _, path in logs.day_files(tmp_path)]
+    assert [line["message"] for line in _lines(path)] == ["kept"]
+
+
 WRITER = """
 import logging, sys
 from pathlib import Path

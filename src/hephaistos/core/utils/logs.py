@@ -219,6 +219,7 @@ def start(setup: Setup) -> DayFileHandler:
     root = logging.getLogger()
     root.setLevel(setup.level)
     for handler in handlers:
+        handler.setLevel(setup.level)  # also for loggers set lower than the root
         root.addHandler(handler)
         _installed.append(handler)
     sys.excepthook = _log_uncaught
