@@ -17,6 +17,7 @@ from typing import Literal, get_args
 from hephaistos.core.utils import git
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.paths import stat_or_none
+from hephaistos.core.utils.text import check_utf8, is_utf8, utf8
 
 type Kind = Literal["file", "directory", "symlink", "other"]
 type Field = Literal["size", "modified", "git"]
@@ -47,7 +48,7 @@ class Entry:
     name: str
     kind: Kind
     hidden: bool  # its name starts with `.`
-    target: str | None = None  # a symlink's, as it reads
+    target: str | None = None  # a symlink's, as it reads; bytes that are not UTF-8 as `�`
     to: Literal["file", "directory", "other"] | None = None  # a symlink's, followed; None if broken
     size: int | None = None  # in bytes, a file's
     items: int | None = None  # a directory's entries, with `size`; None if it cannot be listed
@@ -65,13 +66,17 @@ class Entry:
 class Listing:
     """A Directory's entries, by name; at most a limit of them, and how many there are.
 
-    `top` is the working tree it lies in, if `git` was asked for and it lies in one.
+    Entries whose names are not UTF-8 are left out, counted: they would be named again as they
+    are, never with their bytes replaced, which may name another. `top` is the working tree it
+    lies in, if `git` was asked for and it lies in one whose path is UTF-8: one that is not, e.g.
+    reached through a symlink, is no Checkout, as none is registered so.
     """
 
     path: Path
     entries: tuple[Entry, ...]
     count: int
     top: Path | None = None
+    skipped: int = 0  # entries left out, as their names are not UTF-8
 
 
 def _kind(mode: int) -> Kind:
@@ -97,9 +102,9 @@ def _items(path: str) -> int | None:
 
 
 def _target(path: Path) -> str | None:
-    """What a symlink reads; None if it is gone meanwhile, or cannot be read."""
+    """What a symlink reads, to show; None if it is gone meanwhile, or cannot be read."""
     try:
-        return str(path.readlink())
+        return utf8(str(path.readlink()))
     except OSError:
         return None
 
@@ -116,9 +121,13 @@ def _points_to(path: Path) -> Literal["file", "directory", "other"] | None:
 
 
 def checked(path: Path) -> Path:
-    """`path`, if it is an absolute path of a directory this user may list."""
+    """`path`, if it is an absolute path of a directory this user may list.
+
+    Raises NotUTF8Error for a path that is not UTF-8, as the paths of what it holds are not either.
+    """
     if not path.is_absolute():
         raise FilesError(f"not an absolute path: {path}", "invalid")
+    check_utf8(str(path), "path", "rename it")
     try:
         info = stat_or_none(path)
     except PermissionError:
@@ -230,9 +239,11 @@ def listing(path: Path, fields: frozenset[Field] = frozenset(), *, max_entries: 
         raise FilesError(f"{path}: No such file or directory", "missing") from None
     except OSError as error:
         raise FilesError(f"could not list {path}: {error.strerror}", "unreadable") from None
+    listed = [item for item in names if is_utf8(item.name)]
     statuses = _git(directory) if "git" in fields else None
-    entries = tuple(_entry(item, fields, statuses) for item in names[:max_entries])
-    return Listing(directory, entries, len(names), statuses.top if statuses else None)
+    entries = tuple(_entry(item, fields, statuses) for item in listed[:max_entries])
+    top = statuses.top if statuses and is_utf8(str(statuses.top)) else None
+    return Listing(directory, entries, len(listed), top, len(names) - len(listed))
 
 
 def _entry(item: os.DirEntry[str], fields: frozenset[Field], statuses: _Git | None) -> Entry:

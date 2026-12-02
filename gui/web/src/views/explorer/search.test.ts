@@ -51,8 +51,19 @@ describe("finding files by name", () => {
     expect(searchNote(found, undefined)?.text).toBe("first 1,000 shown");
   });
 
+  it("says how many paths the Server left out, as their names are not UTF-8", () => {
+    const listed = { path: "/r", paths: [], stopped: null, limit: null, skipped: 1 };
+    expect(searchNote(finding("x"), listed)).toEqual({
+      text: "1 path not shown: its name is not UTF-8",
+      title: "1 path not shown: its name is not UTF-8, nor what is below it",
+    });
+    expect(searchNote(finding("x"), { ...listed, skipped: 2 })?.title).toBe(
+      "2 paths not shown: their names are not UTF-8, nor what is below them",
+    );
+  });
+
   it("says where listing stopped", () => {
-    const listed = { path: "/r", paths: [], stopped: "time" as const, limit: 10 };
+    const listed = { path: "/r", paths: [], stopped: "time" as const, limit: 10, skipped: 0 };
     expect(searchNote(finding("x"), listed)).toEqual({
       text: "timed out after 10 s",
       title: "Listing timed out after 10 s (limit: files.search_seconds); find in a subfolder",

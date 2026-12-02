@@ -41,7 +41,13 @@ function serveDisk(): Request[] {
       if (!entries) {
         return json({ error: `${path}: No such file or directory`, checkout: null }, 404);
       }
-      const answer: Schemas["FilesJson"] = { path, top: null, entries, count: entries.length };
+      const answer: Schemas["FilesJson"] = {
+        path,
+        top: null,
+        entries,
+        count: entries.length,
+        skipped: 0,
+      };
       return json(answer);
     },
   });
@@ -67,6 +73,29 @@ describe("the Explorer View", () => {
     expect(screen.getByRole("heading")).toHaveTextContent("Explorer: me");
     expect(screen.getByText(".bashrc").closest("[data-hidden]")).not.toBeNull();
     expect(screen.getByText(".bashrc").closest("[data-ignored]")).toBeNull(); // not quieter
+  });
+
+  it("says how many entries the Server left out, as their names are not UTF-8", async () => {
+    serve({
+      "GET /api/info": () => json(info()),
+      "GET /api/repositories": () => json([]),
+      "GET /api/files": () => {
+        const answer: Schemas["FilesJson"] = {
+          path: "/s",
+          top: null,
+          entries: [entry("good")],
+          count: 1,
+          skipped: 3,
+        };
+        return json(answer);
+      },
+    });
+    renderWithQueries(<Explorer initial={{ path: "/s" }} />);
+    expect(
+      await screen.findByText("3 items not shown: their names are not UTF-8"),
+    ).toBeInTheDocument();
+    await expectSettled();
+    expect(screen.getByText("good")).toBeInTheDocument();
   });
 
   it("says when it cannot ask for the home directory, as a problem", async () => {

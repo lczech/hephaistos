@@ -30,6 +30,15 @@ export function counted(n: number, noun: string, more = false): string {
   return `${atLeast(n, more)} ${plural(n, noun, more)}`;
 }
 
+/**
+ * That a list leaves out what has names that are not UTF-8, as the Server does: it would ask for
+ * them again by names with those bytes replaced, which may be others. `3 files not shown: their
+ * names are not UTF-8`.
+ */
+export function skippedText(n: number, noun: string): string {
+  return `${counted(n, noun)} not shown: ${n === 1 ? "its name is" : "their names are"} not UTF-8`;
+}
+
 /** The words of a search: what is typed, apart at spaces. */
 export function searchWords(search: string | undefined): string[] {
   return search?.split(/\s+/).filter(Boolean) ?? [];

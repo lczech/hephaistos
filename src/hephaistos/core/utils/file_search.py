@@ -4,6 +4,7 @@ The GUI matches the paths itself, as typed, so that typing asks for nothing; the
 here (`matching`), with Python's regular expressions. Inside a working tree, git lists them
 (`git ls-files`), leaving out what it ignores; elsewhere, or with what git ignores, a walk does,
 breadth first. Neither goes into `.git` directories below the Directory, nor follows symlinks.
+Paths whose names are not UTF-8 are left out, counted, as for a Directory (`files`).
 Listing stops at a number of paths or after some seconds, saying which; only reads.
 """
 
@@ -19,6 +20,7 @@ from typing import Literal
 from hephaistos.core.utils import git
 from hephaistos.core.utils.errors import HephaistosError
 from hephaistos.core.utils.files import checked
+from hephaistos.core.utils.text import is_utf8
 
 type Stop = Literal["max_paths", "time"]
 
@@ -37,6 +39,7 @@ class Paths:
     paths: tuple[str, ...]
     stopped: Stop | None = None
     limit: float | None = None
+    skipped: int = 0  # paths left out, with what is below them, as their names are not UTF-8
 
 
 class _Stopped(Exception):  # noqa: N818 - not an error: listing is done
@@ -54,14 +57,25 @@ class _Listing:
         self.max_paths = max_paths
         self.deadline = time.monotonic() + seconds
         self.found: dict[str, None] = {}  # in order, once each
+        self.skipped: set[str] = set()  # the paths of names that are not UTF-8, as found
         self.left: deque[tuple[Path, str]] = deque()  # directories to walk, with their paths
 
-    def add(self, path: str) -> None:
-        """Adds a path, `src/` for a directory; stops at one more than the limit."""
+    def add(self, path: str) -> bool:
+        """Adds a path, `src/` for a directory; stops at one more than the limit.
+
+        Not one with a name that is not UTF-8: it counts as skipped, that of its shallowest such
+        directory for a path below one. Returns whether it is added.
+        """
+        if not is_utf8(path):
+            parts = path.split("/")
+            depth = next(index for index, part in enumerate(parts) if not is_utf8(part))
+            self.skipped.add("/".join(parts[: depth + 1]) + ("/" if depth < len(parts) - 1 else ""))
+            return False
         if path not in self.found:
             if len(self.found) >= self.max_paths:
                 raise _Stopped("max_paths")
             self.found[path] = None
+        return True
 
     def in_time(self) -> None:
         """Stops once the time is up."""
@@ -102,8 +116,7 @@ def _from_git(directory: Path, prefix: str, listing: _Listing) -> None:
         parts = path.rstrip("/").split("/")
         for depth in range(1, len(parts)):
             listing.add(f"{prefix}{'/'.join(parts[:depth])}/")
-        listing.add(f"{prefix}{path}")
-        if path.endswith("/"):
+        if listing.add(f"{prefix}{path}") and path.endswith("/"):
             listing.left.append((directory / path.rstrip("/"), f"{prefix}{path}"))
 
 
@@ -131,8 +144,8 @@ def _walk(directory: Path, prefix: str, listing: _Listing) -> None:
             folded = item.is_dir(follow_symlinks=False)
         except OSError:
             folded = False
-        listing.add(f"{prefix}{item.name}/" if folded else f"{prefix}{item.name}")
-        if folded and item.name != ".git":
+        added = listing.add(f"{prefix}{item.name}/" if folded else f"{prefix}{item.name}")
+        if added and folded and item.name != ".git":
             listing.left.append((Path(item.path), f"{prefix}{item.name}/"))
 
 
@@ -168,7 +181,7 @@ def paths(path: Path, *, hidden: bool, ignored: bool, max_paths: int, seconds: f
     except _Stopped as stop:
         stopped = stop.reason
     limit = {None: None, "max_paths": max_paths, "time": seconds}[stopped]
-    return Paths(directory, tuple(sorted(listing.found)), stopped, limit)
+    return Paths(directory, tuple(sorted(listing.found)), stopped, limit, len(listing.skipped))
 
 
 class PatternError(HephaistosError):

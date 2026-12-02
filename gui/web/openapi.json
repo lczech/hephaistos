@@ -407,11 +407,16 @@
             },
             "title": "Groups",
             "type": "array"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
           }
         },
         "required": [
           "branch",
           "groups",
+          "skipped",
           "commit"
         ],
         "title": "ChangesJson",
@@ -1129,12 +1134,17 @@
               }
             ],
             "title": "Next"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
           }
         },
         "required": [
           "diffs",
           "new",
-          "next"
+          "next",
+          "skipped"
         ],
         "title": "DiffsJson",
         "type": "object"
@@ -1547,6 +1557,10 @@
             "title": "Path",
             "type": "string"
           },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
           "top": {
             "anyOf": [
               {
@@ -1563,7 +1577,8 @@
           "path",
           "top",
           "entries",
-          "count"
+          "count",
+          "skipped"
         ],
         "title": "FilesJson",
         "type": "object"
@@ -2364,6 +2379,10 @@
             "title": "Paths",
             "type": "array"
           },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
           "stopped": {
             "anyOf": [
               {
@@ -2379,7 +2398,8 @@
           "path",
           "paths",
           "stopped",
-          "limit"
+          "limit",
+          "skipped"
         ],
         "title": "PathsJson",
         "type": "object"
@@ -3995,7 +4015,7 @@
   "info": {
     "summary": "This machine's server: what the CLI's `--json` shows, for GUIs.",
     "title": "hephaistos",
-    "version": "0.42"
+    "version": "0.43"
   },
   "openapi": "3.1.0",
   "paths": {

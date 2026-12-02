@@ -59,6 +59,7 @@ function serveDisk({ refused = false, paths, stopped, wait }: Serving = {}): Req
       const all = paths ?? pathsBelow(path);
       const hidden = query.get("hidden") !== "false";
       const answer: Schemas["PathsJson"] = {
+        skipped: 0,
         path,
         paths: all
           .filter((found) => hidden || !found.split("/").some((part) => part.startsWith(".")))

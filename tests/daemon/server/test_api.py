@@ -26,7 +26,7 @@ from hephaistos.daemon.server import token, web
 from hephaistos.daemon.server.app import create_app
 from hephaistos.daemon.server.guard import Counts
 from hephaistos.daemon.watcher.worker import PassFailed
-from support import FakeWatcher, cli_json, commit, foreign_clone, git
+from support import FakeWatcher, cli_json, commit, create, foreign_clone, git
 from support import clone as clone_of
 
 VERSION = "0.1.0 (test)"
@@ -351,6 +351,52 @@ def test_files_refused_by_the_system(
     )
 
 
+def test_files_with_names_not_utf8_are_left_out_counted(
+    client: TestClient, tmp_path: Path, raw: str
+) -> None:
+    """They would be asked for again by a name with their bytes replaced, which may be another."""
+    tmp_path = tmp_path / "listed"
+    tmp_path.mkdir()
+    (tmp_path / raw).write_text("", encoding="utf-8")
+    (tmp_path / "link").symlink_to(tmp_path / raw)
+    (tmp_path / "good").write_text("", encoding="utf-8")
+    response = client.get("/api/files", params={"path": str(tmp_path)})
+    assert response.status_code == 200, response.text
+    found = response.json()
+    assert (found["count"], found["skipped"]) == (2, 1)
+    entries = {entry["name"]: entry for entry in found["entries"]}
+    assert set(entries) == {"good", "link"}
+    assert entries["link"]["target"] == f"{tmp_path}/raw-\ufffd"  # only shown
+
+
+def test_a_listing_in_a_working_tree_not_utf8_names_no_top(
+    client: TestClient, tmp_path: Path, raw: str
+) -> None:
+    """Reached by a symlink of UTF-8, which git resolves: the listing still comes, without it."""
+    repo = create(tmp_path / raw)
+    (repo / "good").write_text("", encoding="utf-8")
+    (tmp_path / "alias").symlink_to(repo)
+    response = client.get("/api/files", params={"path": str(tmp_path / "alias"), "fields": ["git"]})
+    assert response.status_code == 200, response.text
+    found = response.json()
+    assert found["top"] is None
+    assert {entry["name"] for entry in found["entries"]} == {".git", "good"}
+    assert next(entry for entry in found["entries"] if entry["name"] == "good")["status"] == "?"
+
+
+def test_file_paths_not_utf8_are_left_out_counted(
+    client: TestClient, tmp_path: Path, raw: str
+) -> None:
+    tmp_path = tmp_path / "listed"
+    tmp_path.mkdir()
+    (tmp_path / raw).mkdir()
+    (tmp_path / raw / "below").write_text("", encoding="utf-8")
+    (tmp_path / "good").write_text("", encoding="utf-8")
+    response = client.get("/api/files/paths", params={"path": str(tmp_path)})
+    assert response.status_code == 200, response.text
+    assert (response.json()["paths"], response.json()["skipped"]) == (["good"], 1)
+
+
 def test_file_paths_as_the_cli_lists_them(client: TestClient, repo: Path) -> None:
     (repo / "src").mkdir()
     (repo / "src" / "new.txt").write_text("hello\n", encoding="utf-8")
@@ -427,8 +473,55 @@ def test_changes_of_a_clone_and_a_worktree(client: TestClient, repo: Path) -> No
     assert client.get("/api/changes", params=compared).json() == {
         "branch": None,
         "groups": [],
+        "skipped": 0,
         "commit": None,
     }
+
+
+def test_changes_with_paths_not_utf8_are_left_out_counted(
+    client: TestClient, repo: Path, raw: str
+) -> None:
+    [clone] = cli_json("clone", "list")
+    (repo / raw).write_text("x\n", encoding="utf-8")
+    (repo / "good").write_text("x\n", encoding="utf-8")
+    git(repo, "add", raw, "good")
+    commit(repo, "files")
+    (repo / raw).write_text("y\n", encoding="utf-8")
+    (repo / "good").write_text("y\n", encoding="utf-8")
+    (repo / f"{raw}.new").write_text("", encoding="utf-8")
+    found = client.get("/api/changes", params={"clone": clone["id"]})
+    assert found.status_code == 200, found.text
+    assert found.json()["skipped"] == 2
+    groups = {group["name"]: group for group in found.json()["groups"]}
+    assert [change["path"] for change in groups["unstaged"]["changes"]] == ["good"]
+    assert "untracked" not in groups
+    asked = {"clone": clone["id"], "from": "HEAD", "to": "working-tree"}
+    diffs = client.get("/api/diffs", params=asked)
+    assert diffs.status_code == 200, diffs.text
+    assert [diff["change"]["path"] for diff in diffs.json()["diffs"]] == ["good"]
+    assert diffs.json()["skipped"] == 1
+
+
+def test_a_symlink_to_a_path_not_utf8_shows_in_diffs(
+    client: TestClient, repo: Path, raw: str
+) -> None:
+    [clone] = cli_json("clone", "list")
+    (repo / "link").symlink_to(raw)
+    git(repo, "add", "link")
+    asked = {"clone": clone["id"], "from": "HEAD", "to": "working-tree", "new": True}
+    diffs = client.get("/api/diffs", params=asked)
+    assert diffs.status_code == 200, diffs.text
+    assert diffs.json()["new"] == {"link": "raw-\ufffd"}
+
+
+def test_changes_on_a_branch_not_utf8_are_refused(client: TestClient, repo: Path, raw: str) -> None:
+    [clone] = cli_json("clone", "list")
+    git(repo, "switch", "--quiet", "--create", raw)
+    found = client.get("/api/changes", params={"clone": clone["id"]})
+    assert (found.status_code, found.json()["error"]) == (
+        400,
+        "branch raw-\\xff is not UTF-8; rename it with `git branch -m`",
+    )
 
 
 def test_changes_refused(client: TestClient, repo: Path) -> None:
@@ -546,9 +639,10 @@ def test_diffs_of_a_comparison(client: TestClient, repo: Path) -> None:
         client.get("/api/diff", params={**asked, "path": name}).json()
         for name in ("a.txt", "b.txt")
     ]
-    assert found == {"diffs": each, "new": {"a.txt": "a.txt\n", "b.txt": "b.txt\n"}, "next": None}
+    new = {"a.txt": "a.txt\n", "b.txt": "b.txt\n"}
+    assert found == {"diffs": each, "new": new, "next": None, "skipped": 0}
     rest = client.get("/api/diffs", params={**asked, "skip": 1}).json()
-    assert rest == {"diffs": each[1:], "new": None, "next": None}
+    assert rest == {"diffs": each[1:], "new": None, "next": None, "skipped": 0}
 
 
 def test_history_in_pages_with_the_refs(client: TestClient, repo: Path) -> None:
@@ -765,6 +859,7 @@ def test_a_commit_amended_away(client: TestClient, repo: Path) -> None:
     assert found == {
         "branch": None,
         "groups": [],
+        "skipped": 0,
         "commit": {"name": old, "commit": None, "reachable": False, "amended_as": new},
     }
 

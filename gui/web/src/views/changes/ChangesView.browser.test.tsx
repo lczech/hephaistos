@@ -13,6 +13,7 @@ import { ChangesView } from "./ChangesView";
 async function changes(width: number) {
   localStorage.setItem("hephaistos.lists.changes.layout", '"lines"');
   const answer: Schemas["ChangesJson"] = {
+    skipped: 0,
     branch: { head: "abc", branch: "main", upstream: null, ahead: 0, behind: 0 },
     commit: null,
     groups: [

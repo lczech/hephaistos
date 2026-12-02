@@ -15,7 +15,7 @@ from typing import Literal
 
 from hephaistos.core.utils import git, processes
 from hephaistos.core.utils.errors import HephaistosError
-from hephaistos.core.utils.text import utf8
+from hephaistos.core.utils.text import check_utf8, is_utf8, utf8
 
 INDEX = "index"
 WORKING_TREE = "working-tree"
@@ -74,6 +74,7 @@ class Group:
     target: str  # and to
     changes: tuple[Change, ...]
     count: int  # all of them, also those beyond the limit
+    skipped: int = 0  # left out, as their paths are not UTF-8
 
 
 @dataclass(frozen=True)
@@ -82,6 +83,7 @@ class Changes:
 
     status: git.Status | None
     groups: tuple[Group, ...]
+    skipped: int = 0  # changes left out, as their paths are not UTF-8: in all groups
 
 
 def pathspec_for(path: str | None) -> list[str]:
@@ -91,6 +93,7 @@ def pathspec_for(path: str | None) -> list[str]:
     parts = PurePosixPath(path).parts
     if not parts or PurePosixPath(path).is_absolute() or ".." in parts:
         raise _outside(path)
+    check_utf8(path, "path", "rename it")
     return ["--", path]
 
 
@@ -319,23 +322,35 @@ def _group(  # noqa: PLR0913 - the group, then how to cut and count it
     limit: int,
     max_bytes: int,
 ) -> Group:
-    """A group of these changes, sorted, and cut to `limit`.
+    """A group of these changes, sorted, and cut to `limit`; those not UTF-8 left out.
 
     Only the untracked files and new directories within it are counted, so that those beyond the
     limit cost nothing.
     """
-    ordered = sorted(changes, key=lambda change: change.path)
+    ordered = sorted(_supported(changes), key=lambda change: change.path)
     shown = tuple(
         _untracked_counted(top, change.path, max_bytes) if change.status == "?" else change
         for change in ordered[:limit]
     )
-    return Group(name, base, target, shown, len(ordered))
+    return Group(name, base, target, shown, len(ordered), len(changes) - len(ordered))
+
+
+def _supported(changes: list[Change]) -> list[Change]:
+    """The changes whose paths, and original paths, are UTF-8.
+
+    A file is asked for again by its path: never with its bytes replaced, which may name another.
+    """
+    return [
+        change
+        for change in changes
+        if is_utf8(change.path) and (change.orig_path is None or is_utf8(change.orig_path))
+    ]
 
 
 def _status(top: Path, pathspec: list[str]) -> git.Status:
     """`git status` of the working tree or of a path in it, listing the files of new directories."""
     untracked = "all" if pathspec else "normal"
-    return git.parse_status(
+    status = git.parse_status(
         git.read(
             top,
             "--literal-pathspecs",
@@ -347,6 +362,8 @@ def _status(top: Path, pathspec: list[str]) -> git.Status:
             *pathspec,
         )
     )
+    git.check_names(status.branch, status.upstream)  # the Checkout is shown with them
+    return status
 
 
 def _diff(top: Path, arguments: list[str], pathspec: list[str]) -> list[Change]:
@@ -388,7 +405,7 @@ def changes(  # noqa: PLR0913 - the optional ones are keyword-only
     group = _group(top, "changes", base, target, found, limit=max_files, max_bytes=max_bytes)
     if base == WORKING_TREE:  # from it, they are deleted
         group = replace(group, changes=tuple(map(_untracked_deleted, group.changes)))
-    return Changes(status, (group,) if group.count else ())
+    return Changes(status, (group,) if group.count else (), group.skipped)
 
 
 def _status_groups(top: Path, pathspec: list[str], max_files: int, max_bytes: int) -> Changes:
@@ -414,7 +431,8 @@ def _status_groups(top: Path, pathspec: list[str], max_files: int, max_bytes: in
         group("unstaged", INDEX, WORKING_TREE, unstaged),
         group("untracked", INDEX, WORKING_TREE, _untracked(status)),
     )
-    return Changes(status, tuple(group for group in groups if group.count))
+    skipped = sum(group.skipped for group in groups)
+    return Changes(status, tuple(group for group in groups if group.count), skipped)
 
 
 @dataclass(frozen=True)
@@ -537,7 +555,7 @@ def _contents(top: Path, revision: str, path: str, max_bytes: int) -> str | None
         if not file.parent.resolve().is_relative_to(top.resolve()):
             return None
         if file.is_symlink():
-            return str(file.readlink())  # as git shows a symlink: its target
+            return utf8(str(file.readlink()))  # as git shows a symlink: its target, to show
         size = _file_size(file)
         if size is None or not file.is_file():
             return None
@@ -580,6 +598,7 @@ class Diffs:
     diffs: tuple[Diff, ...]
     new: dict[str, str | None] | None  # by path, the files' new versions, if asked for
     next: int | None  # where the next page starts, if there is one
+    skipped: int = 0  # files left out, as their paths are not UTF-8
 
 
 _PATCH_WORKERS = 8  # patches made at once: git mostly waits for the disk
@@ -605,7 +624,9 @@ def diffs(  # noqa: PLR0913 - the comparison, then how
     resolved = (_resolved(top, base), _resolved(top, target))
     arguments = diff_arguments(*resolved)
     found = [] if arguments is None else _diff(top, arguments, [])
-    listed = sorted(found, key=lambda change: change.path)[:max_files]
+    supported = _supported(found)
+    listed = sorted(supported, key=lambda change: change.path)[:max_files]
+    skipped = len(found) - len(supported)
 
     def made(change: Change) -> tuple[Diff, str | None]:
         found = Diff(change, _patch(top, arguments or [], change, max_bytes, context))
@@ -624,13 +645,13 @@ def diffs(  # noqa: PLR0913 - the comparison, then how
             for found, text in pool.map(made, listed[at : at + _PATCH_WORKERS]):
                 size = len((found.patch or "").encode()) + len((text or "").encode())
                 if page and held + size > max_bytes:
-                    return _page(page, at, new=new)
+                    return _page(page, at, skipped, new=new)
                 page.append((found, text))
                 held += size
                 at += 1
-    return _page(page, None, new=new)
+    return _page(page, None, skipped, new=new)
 
 
-def _page(page: list[tuple[Diff, str | None]], at: int | None, *, new: bool) -> Diffs:
+def _page(page: list[tuple[Diff, str | None]], at: int | None, skipped: int, *, new: bool) -> Diffs:
     texts = {found.change.path: text for found, text in page if found.change} if new else None
-    return Diffs(tuple(found for found, _ in page), texts, at)
+    return Diffs(tuple(found for found, _ in page), texts, at, skipped)

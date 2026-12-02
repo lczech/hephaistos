@@ -95,6 +95,20 @@ def test_lists_what_git_does_in_a_working_tree(tmp_path: Path) -> None:
     assert not [path for path in found.paths if ".git" in path.rstrip("/").split("/")[:-1]]
 
 
+@pytest.mark.parametrize("through_git", [True, False])
+def test_leaves_names_not_utf8_out_counted(tmp_path: Path, raw: str, *, through_git: bool) -> None:
+    """A directory so named counts once, with what is below it, whoever lists it."""
+    top = create(tmp_path / "top") if through_git else tmp_path / "top"
+    top.mkdir(exist_ok=True)
+    (top / raw).mkdir()
+    for name in ("a", "b"):
+        (top / raw / name).write_text("", encoding="utf-8")
+    (top / f"{raw}.txt").write_text("", encoding="utf-8")
+    (top / "good").write_text("", encoding="utf-8")
+    found = _paths(top, hidden=False)
+    assert (found.paths, found.skipped) == (("good",), 2)
+
+
 def test_walks_what_git_ignores_too_if_asked(tmp_path: Path) -> None:
     found = _paths(_repo(tmp_path), ignored=True)
     assert "build/out" in found.paths

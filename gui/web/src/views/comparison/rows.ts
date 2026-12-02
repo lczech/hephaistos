@@ -230,7 +230,7 @@ function withinRows(group: Group, untrackedDirectory: Change, making: Making): E
       making.nested
         ? directoryRows(group, changes, untrackedDirectory.path, inner)
         : changeRows(group, changes, untrackedDirectory.path, inner),
-    { more: moreText, loading: "Loading files…" },
+    { more: moreText, loading: "Loading files…", skipped: "file" },
   );
 }
 

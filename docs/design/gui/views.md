@@ -344,6 +344,8 @@ The Server lists every path below once as the row opens (`/api/files/paths`), an
 It finds what the tree would show: hidden entries only while they show; what git ignores only with the row's own toggle (`ignored` in the fragment), as ignored directories such as `node_modules` would drown the rest.
 The tree shows only the matches, in the directories holding them, each directory its own row, not joined, as each may be a match; a directory matched that holds no other match opens to all it holds.
 It shows the first 1,000 paths matched, in the order listed, and the row says so, as it says when listing stopped at `files.max_paths` or after `files.search_seconds`; its limit counts paths, not matches, as a name may match many times.
+Entries and paths that the Server leaves out, as their names are not UTF-8, are counted in a last row of their directory, and in the find row: "3 items not shown: their names are not UTF-8"; so are files in the Changes View and in the stack of the Diff View.
+Where all the changes of a comparison were left out, these Views say so, not that there are none.
 While it finds again, or lists the paths again below the same Directory, it shows what it found before, in the paths it found it in.
 Their rows show at once from the list, their fields once their directories' listings come; a directory holding matches is asked for once its row comes into view, or near it, not all at once.
 Until it has found something, it says it is finding, rather than show the whole tree.

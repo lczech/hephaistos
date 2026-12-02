@@ -257,7 +257,9 @@ export function ExplorerView({
   const loaded = new Map<string, Loaded<FileEntry>>(
     wanted.map((path, index) => {
       const answer = details[index]?.data ?? answers[index]?.data;
-      if (answer) return [path, { items: answer.entries, count: answer.count }];
+      if (answer) {
+        return [path, { items: answer.entries, count: answer.count, skipped: answer.skipped }];
+      }
       const failed = failures[index];
       return [path, failed ? { error: failed.message } : undefined];
     }),
@@ -280,7 +282,7 @@ export function ExplorerView({
       if (asked !== undefined) return asked;
       const ahead = client.getQueryState<Listing>(filesQuery({ path }).queryKey);
       if (ahead?.data === undefined || ahead.isInvalidated) return undefined;
-      return { items: ahead.data.entries, count: ahead.data.count };
+      return { items: ahead.data.entries, count: ahead.data.count, skipped: ahead.data.skipped };
     },
     opened,
     hidden: look.hidden,

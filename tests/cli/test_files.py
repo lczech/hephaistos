@@ -117,6 +117,14 @@ def test_says_what_is_not_listed(tmp_path: Path) -> None:
     assert "2 more entries not shown (limit: files.max_entries = 1)" in result.output
 
 
+def test_says_what_is_left_out_as_not_utf8(tmp_path: Path, raw: str) -> None:
+    directory = _directory(tmp_path)
+    (directory / raw).write_text("", encoding="utf-8")
+    result = runner.invoke(app, ["files", "list", str(directory)])
+    assert result.exit_code == 0, result.output
+    assert "1 entry with names that are not UTF-8 not shown" in result.output
+
+
 @pytest.mark.usefixtures("paths")
 def test_json_lists_entries_and_their_count(tmp_path: Path) -> None:
     directory = _directory(tmp_path)

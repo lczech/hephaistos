@@ -1,7 +1,7 @@
 {
   "api": {
     "major": 0,
-    "minor": 42
+    "minor": 43
   },
   "shapes": {
     "components": {
@@ -412,11 +412,16 @@
               },
               "title": "Groups",
               "type": "array"
+            },
+            "skipped": {
+              "title": "Skipped",
+              "type": "integer"
             }
           },
           "required": [
             "branch",
             "groups",
+            "skipped",
             "commit"
           ],
           "title": "ChangesJson",
@@ -1134,12 +1139,17 @@
                 }
               ],
               "title": "Next"
+            },
+            "skipped": {
+              "title": "Skipped",
+              "type": "integer"
             }
           },
           "required": [
             "diffs",
             "new",
-            "next"
+            "next",
+            "skipped"
           ],
           "title": "DiffsJson",
           "type": "object"
@@ -1552,6 +1562,10 @@
               "title": "Path",
               "type": "string"
             },
+            "skipped": {
+              "title": "Skipped",
+              "type": "integer"
+            },
             "top": {
               "anyOf": [
                 {
@@ -1568,7 +1582,8 @@
             "path",
             "top",
             "entries",
-            "count"
+            "count",
+            "skipped"
           ],
           "title": "FilesJson",
           "type": "object"
@@ -2369,6 +2384,10 @@
               "title": "Paths",
               "type": "array"
             },
+            "skipped": {
+              "title": "Skipped",
+              "type": "integer"
+            },
             "stopped": {
               "anyOf": [
                 {
@@ -2384,7 +2403,8 @@
             "path",
             "paths",
             "stopped",
-            "limit"
+            "limit",
+            "skipped"
           ],
           "title": "PathsJson",
           "type": "object"

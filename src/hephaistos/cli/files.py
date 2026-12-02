@@ -126,6 +126,13 @@ def list_(
             f"\n{number_text(left, 'more entry', 'more entries')} not shown"
             f" (limit: files.max_entries = {found.count - left:,})"
         )
+    _print_skipped(found.skipped, "entry", "entries")
+
+
+def _print_skipped(count: int, noun: str, plural: str | None = None) -> None:
+    """Says how many entries were left out, as their names are not UTF-8, if any."""
+    if count:
+        typer.echo(f"\n{number_text(count, noun, plural)} with names that are not UTF-8 not shown")
 
 
 HiddenOption = Annotated[
@@ -159,6 +166,7 @@ def _print_paths(found: file_search.Paths, shown: list[str], *, as_json: bool) -
         return
     for path in shown:
         typer.echo(path)
+    _print_skipped(found.skipped, "path")
     if found.stopped == "max_paths":
         typer.echo(
             f"\nStopped at {found.limit:,.0f} paths (limit: files.max_paths);"

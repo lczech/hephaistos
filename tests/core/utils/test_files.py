@@ -5,6 +5,7 @@ import pytest
 
 from hephaistos.core.utils import files
 from hephaistos.core.utils.files import FilesError
+from hephaistos.core.utils.text import NotUTF8Error
 from support import create, git
 
 
@@ -160,6 +161,12 @@ def test_says_what_git_says_in_a_working_tree(tmp_path: Path) -> None:
     inside = _by_name(files.listing(repo / "docs", frozenset({"git"}), max_entries=100))
     guide = inside["guide.md"]
     assert (guide.status, guide.index, guide.working_tree) == ("M", None, "M")
+
+
+def test_refuses_a_directory_whose_path_is_not_utf8(tmp_path: Path, raw: str) -> None:
+    (tmp_path / raw).mkdir()
+    with pytest.raises(NotUTF8Error, match=r"raw-\\xff is not UTF-8"):
+        files.listing(tmp_path / raw, max_entries=100)
 
 
 def test_keeps_a_staged_deletion_of_a_file_untracked_again(tmp_path: Path) -> None:

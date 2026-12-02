@@ -32,7 +32,7 @@ import { BarEnd, BarGroup, Refresh, Toggle, ViewBar } from "../../components/Vie
 import { FilesFolded, FilesUnfolded } from "../../drawnIcons";
 import { pathParts } from "../../paths";
 import { SINCE_HEAD, shortHash, WORKING_TREE } from "../../revisions";
-import { capitalised, listText, plural } from "../../text";
+import { capitalised, listText, plural, skippedText } from "../../text";
 import { useColorScheme } from "../../theme";
 import { useNow } from "../../useNow";
 import { type Params, paramValue } from "../address";
@@ -271,7 +271,15 @@ export function DiffView({
     // An error: above it.
     body = error ? null : <p className={styles.note}>Loading changes…</p>;
   } else if (groups.length === 0) {
-    body = <p className={styles.note}>{noChanges(compared ?? { commit: commit ?? "" })}</p>;
+    // None listed: none changed, or each one changed is left out, as its path is not UTF-8.
+    const { skipped } = listed.data;
+    body = (
+      <p className={styles.note}>
+        {skipped
+          ? `${skippedText(skipped, "file")}.`
+          : noChanges(compared ?? { commit: commit ?? "" })}
+      </p>
+    );
   } else {
     body = (
       <StackedDiff
@@ -285,6 +293,7 @@ export function DiffView({
         onFoldedChange={setFolded}
         findIn={found.findIn}
         onUntrackedOpen={setUntrackedOpen}
+        skipped={listed.data.skipped}
       />
     );
   }

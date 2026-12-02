@@ -25,6 +25,7 @@ const BRANCH = { head: "abc", branch: "main", upstream: "origin/main", ahead: 2,
 /** A Clone with staged, changed and new files, one an untracked directory, which holds two more. */
 function serveChanges(): Request[] {
   const answer: Schemas["ChangesJson"] = {
+    skipped: 0,
     branch: BRANCH,
     commit: null,
     groups: [
@@ -62,6 +63,7 @@ function serveChanges(): Request[] {
     ],
   };
   const inUntrackedDirectory: Schemas["ChangesJson"] = {
+    skipped: 0,
     branch: BRANCH,
     commit: null,
     groups: [
@@ -149,6 +151,44 @@ describe("the Changes View", () => {
     expect(screen.getByRole("button", { name: "Compare to: Working tree" })).toBeInTheDocument();
     // Its rows stay in one line, so it offers no layout toggle.
     expect(screen.queryByRole("button", { name: "Columns" })).toBeNull();
+  });
+
+  it("says how many changes the Server left out, as their paths are not UTF-8", async () => {
+    const answer: Schemas["ChangesJson"] = {
+      skipped: 2,
+      branch: BRANCH,
+      commit: null,
+      groups: [
+        {
+          name: "unstaged",
+          from: "index",
+          to: "working-tree",
+          changes: [change("good.txt", { added: 1, deleted: 0 })],
+          count: 1,
+        },
+      ],
+    };
+    serve({
+      "GET /api/info": () => json(info()),
+      "GET /api/repositories": () => json([repository("proj", [clone("proj")])]),
+      "GET /api/changes": () => json(answer),
+    });
+    renderWithQueries(<Changes initial={{ clone: "clone-proj" }} />);
+    await screen.findByText("good.txt");
+    await expectSettled();
+    expect(rows().at(-1)).toBe("2 files not shown: their names are not UTF-8");
+  });
+
+  it("says which changes it left out, not that there are none, where it left out all", async () => {
+    serve({
+      "GET /api/info": () => json(info()),
+      "GET /api/repositories": () => json([repository("proj", [clone("proj")])]),
+      "GET /api/changes": () => json({ skipped: 1, branch: BRANCH, commit: null, groups: [] }),
+    });
+    renderWithQueries(<Changes initial={{ clone: "clone-proj" }} />);
+    await screen.findByText("1 file not shown: its name is not UTF-8");
+    await expectSettled();
+    expect(screen.queryByText(/^No .*changes/)).toBeNull();
   });
 
   it("shows files renamed, copied and conflicted as such, conflicts as unmerged", async () => {
@@ -336,6 +376,7 @@ describe("the Changes View", () => {
     const hash = "c".repeat(40);
     const person = { name: "Lucas", email: "lucas@example.org", at: "2026-10-13T10:00:00Z" };
     const answer: Schemas["ChangesJson"] = {
+      skipped: 0,
       branch: null,
       commit: {
         name: hash,
@@ -405,6 +446,7 @@ describe("the Changes View", () => {
     const parent = "b".repeat(40);
     const person = { name: "Lucas", email: "lucas@example.org", at: "2026-10-13T10:00:00Z" };
     const ofCommit: Schemas["ChangesJson"] = {
+      skipped: 0,
       branch: null,
       commit: {
         name: hash,

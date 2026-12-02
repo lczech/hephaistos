@@ -3,6 +3,8 @@ import { type ChangesQuery, useChangesWithin } from "../../api/queries";
 import { foldedBy, unfolding, withFolded } from "../../components/files/folds";
 import { useListLayout } from "../../components/list/kept";
 import { useList } from "../../components/list/table";
+import { note, noteId } from "../../components/list/tree";
+import { skippedText } from "../../text";
 import { changesColumns, linesWidth } from "./columns";
 import { type Folds, partFolded, withPart } from "./folds";
 import {
@@ -27,6 +29,7 @@ interface Options {
   folded: Folds; // what is folded and opened, kept per Checkout
   onFoldedChange: (folded: Folds) => void;
   part?: string; // the View's part its directories fold in; else each group's own
+  skipped?: number; // changes left out, as their paths are not UTF-8: said in a last row
 }
 
 /**
@@ -56,6 +59,7 @@ export function useChangesTable(options: Options) {
     return {
       items: found.flatMap((other) => other.changes),
       count: found.reduce((sum, other) => sum + other.count, 0),
+      skipped: answer.data.skipped,
     };
   };
   const grouped = entries(groups, within, sorted, nested);
@@ -71,7 +75,14 @@ export function useChangesTable(options: Options) {
   );
   const total: Entry[] =
     totalled && groups.length > 0 ? [{ type: "total", groups, subRows: [] }] : [];
-  const listed = [...total, ...(ungrouped ? grouped.flatMap((group) => group.subRows) : grouped)];
+  const left: Entry[] = options.skipped
+    ? [note(noteId("", "skipped"), skippedText(options.skipped, "file"))]
+    : [];
+  const listed = [
+    ...total,
+    ...(ungrouped ? grouped.flatMap((group) => group.subRows) : grouped),
+    ...left,
+  ];
   const most = Math.max(0, ...linesListed(grouped));
   const folds = (entry: Entry) => (entry.type === "group" ? several : foldsWithin(entry));
   const vars = { "--lines-width": `${linesWidth(listed)}ch` } as const; // the List's

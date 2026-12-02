@@ -5,6 +5,7 @@
 import { useAtom } from "@tanstack/react-store";
 import type { SortingState } from "@tanstack/react-table";
 import { keptAtom } from "../../kept";
+import { skippedText } from "../../text";
 
 /** A row that says something instead of being one: that rows are asked for, why not, or more. */
 export type Note = { type: "note"; id: string; text: string; problem?: boolean; subRows: [] };
@@ -17,20 +18,31 @@ export function note(id: string, text: string, problem?: boolean): Note {
  * The ID of a note about a row's rows, `what` it says: apart from any row's, as it has a NUL,
  * which no name has; `:more` would be that of a file named so.
  */
-export const noteId = (id: string, what: "loading" | "error" | "more") => `${id}\0${what}`;
+export const noteId = (id: string, what: "loading" | "error" | "more" | "skipped") =>
+  `${id}\0${what}`;
 
-/** What a row opened holds, once asked for: some of its items, of how many; or why not. */
-export type Loaded<T> = { items: T[]; count: number } | { error: string } | undefined;
+/**
+ * What a row opened holds, once asked for: some of its items, of how many; or why not. `skipped`
+ * counts those left out, as their names are not UTF-8.
+ */
+export type Loaded<T> =
+  | { items: T[]; count: number; skipped?: number }
+  | { error: string }
+  | undefined;
 
-/** What the notes standing in for a row's items say: how many more, and while asked for. */
+/**
+ * What the notes standing in for a row's items say: how many more, and while asked for; and what
+ * those left out are, `file`, else `item`.
+ */
 export interface NoteTexts {
   more: (more: number, listed: number) => string;
   loading?: string; // `Loading files…`; else `Loading…`
+  skipped?: string;
 }
 
 /**
  * The rows within a row opened (`id`): its items' rows, then a note of how many more there are
- * than listed; or, while they are asked for or if they cannot be, a note saying so.
+ * than listed, and one of those left out; or, while they are asked for or if they cannot be, a note saying so.
  */
 export function loadedRows<T, R>(
   id: string,
@@ -44,6 +56,9 @@ export function loadedRows<T, R>(
   const shown: (R | Note)[] = rows(loaded.items);
   const left = loaded.count - loaded.items.length;
   if (left > 0) shown.push(note(noteId(id, "more"), texts.more(left, loaded.items.length)));
+  if (loaded.skipped) {
+    shown.push(note(noteId(id, "skipped"), skippedText(loaded.skipped, texts.skipped ?? "item")));
+  }
   return shown;
 }
 

@@ -125,6 +125,9 @@ One that fails to read otherwise, as a network filesystem may, gives 500 with wh
 `/api/files/paths?path=<absolute path>` is `files paths --json`: every path below a Directory, for the Explorer to find by name itself, as typed, asking nothing more.
 Hidden ones come unless `hidden=false`; what git ignores only with `ignored=true`.
 `stopped` says whether it stopped at `files.max_paths` or after `files.search_seconds`, and `limit` at how many.
+Both leave out entries whose names are not UTF-8, below a directory so named too, and count them in `skipped`, as `/api/changes` and `/api/diffs` do for files whose paths are not ([development](../../development.md#principles)): a client would ask for them again by a name with those bytes replaced, which may be another.
+The target of a symlink, only shown, has `�` for them.
+With `git`, `top` names the working tree that a Directory lies in, as git finds it, through symlinks; it is null where that path is not UTF-8, which no registered Checkout has, and the letters of git still come.
 
 ## Terminals
 

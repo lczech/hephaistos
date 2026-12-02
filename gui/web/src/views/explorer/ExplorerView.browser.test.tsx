@@ -53,6 +53,7 @@ function serveDisk() {
         worktree: fields.has("git") ? found.working_tree : null,
       }));
       const answer: Schemas["FilesJson"] = {
+        skipped: 0,
         path,
         top: fields.has("git") ? "/r" : null,
         entries,
@@ -71,6 +72,7 @@ function serveDisk() {
             : [`${prefix}${found.name}`],
         );
       const answer: Schemas["PathsJson"] = {
+        skipped: 0,
         path: "/r",
         paths: below("/r", "").sort(),
         stopped: null,

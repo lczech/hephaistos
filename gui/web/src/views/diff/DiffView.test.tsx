@@ -659,7 +659,7 @@ describe("the Diff View", () => {
      * returns what was asked: how many lists, and the paths of diffs, versions and untracked
      * directories.
      */
-    function serveAll(count = GROUP.count) {
+    function serveAll(count = GROUP.count, skipped = 0) {
       const asked = {
         lists: 0,
         diffs: [] as string[],
@@ -672,7 +672,7 @@ describe("the Diff View", () => {
           const path = new URL(request.url).searchParams.get("path");
           if (path === null) {
             asked.lists++;
-            return json({ branch: null, groups: [{ ...GROUP, count }], commit: null });
+            return json({ branch: null, groups: [{ ...GROUP, count }], commit: null, skipped });
           }
           asked.within.push(path);
           const files = [change({ path: "tmp/a.log", status: "?", added: 3, deleted: 0 })];
@@ -873,6 +873,35 @@ describe("the Diff View", () => {
       );
       expect(await screen.findByRole("figure")).toBeInTheDocument();
       expect(container.querySelector("[data-stale]")).toBeNull();
+    });
+
+    it("says nothing of files left out where the Server left none out", async () => {
+      serveAll();
+      renderWithQueries(<Diff initial={SINCE_HEAD} />);
+      await screen.findByText(/^Total: /);
+      await expectSettled();
+      expect(screen.queryByText(/not shown: (its|their)/)).toBeNull(); // none left out
+    });
+
+    it("says how many files the Server left out, as their paths are not UTF-8", async () => {
+      serveAll(GROUP.count, 2);
+      renderWithQueries(<Diff initial={SINCE_HEAD} />);
+      expect(
+        await screen.findByText("2 files not shown: their names are not UTF-8."),
+      ).toBeInTheDocument();
+    });
+
+    it("says which files it left out, not that none changed, where it left out all", async () => {
+      serve({
+        ...ASIDE,
+        "GET /api/changes": () => json({ branch: null, groups: [], commit: null, skipped: 1 }),
+        "GET /api/config": () => json(config()),
+      });
+      renderWithQueries(<Diff initial={SINCE_HEAD} />);
+      expect(
+        await screen.findByText("1 file not shown: its name is not UTF-8."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/^No .*changes/)).toBeNull();
     });
 
     it("says that more are not listed, past a setting, not at their end", async () => {

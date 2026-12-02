@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ChangesQuery, DiffQuery } from "../../api/queries";
 import { foldedBy, withFolded } from "../../components/files/folds";
 import { List, type ListHandle } from "../../components/list/List";
-import { counted } from "../../text";
+import { counted, skippedText } from "../../text";
 import changesStyles from "../comparison/changes.module.css";
 import { Lines } from "../comparison/columns";
 import { type Folds, partFolded, withPart } from "../comparison/folds";
@@ -72,6 +72,7 @@ interface Props {
   onFoldedChange: (folded: Folds) => void;
   findIn?: (path: string) => FileFind | undefined; // what each file's diff marks
   onUntrackedOpen?: (paths: readonly string[]) => void; // the untracked files open, in order
+  skipped?: number; // files the Server left out, as their paths are not UTF-8
 }
 
 /**
@@ -80,7 +81,7 @@ interface Props {
  * untracked files last, listed, each shown on asking. Files and directories fold.
  */
 export function StackedDiff(props: Props) {
-  const { groups, base, show, nested, folded, onFoldedChange, findIn } = props;
+  const { groups, base, show, nested, folded, onFoldedChange, findIn, skipped } = props;
   const rows = stackRows(groups, nested);
   const untracked = groups.flatMap((group) => {
     const changes = group.changes.filter(isUntracked);
@@ -133,6 +134,7 @@ export function StackedDiff(props: Props) {
           {moreText(more, Math.max(...cut.map((group) => group.changes.length)))}.
         </p>
       )}
+      {skipped ? <p className={styles.note}>{skippedText(skipped, "file")}.</p> : null}
     </>
   );
 }

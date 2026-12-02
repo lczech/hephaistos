@@ -82,6 +82,7 @@ export function ChangesView({ params, setParams, fragment, setFragment, setTitle
     onSortedChange: (next) => setFragment(withSorting(fragment, next, DEFAULT_SORT)),
     nested: look.nested,
     totalled: true,
+    skipped: changes.data?.skipped,
   });
   // A file's row opens its diff, as a link does.
   const openView = useOpenView();
@@ -105,13 +106,15 @@ export function ChangesView({ params, setParams, fragment, setFragment, setTitle
     return diff !== undefined && isShown(diff);
   };
   let message: string | null = null;
+  // None listed but some left out, as their paths are not UTF-8: the last row says so.
+  const none = groups.length === 0 && !changes.data?.skipped;
   if (checkout === undefined) {
     message = "No checkout: open Changes from a clone or worktree in Repositories.";
   } else if (changes.data === undefined) {
     message = error ? null : "Loading changes…"; // an error: above the table
   } else if (answeredCommit !== undefined) {
-    if (groups.length === 0 && shown?.commit) message = noChanges({ commit: answeredCommit });
-  } else if (groups.length === 0) {
+    if (none && shown?.commit) message = noChanges({ commit: answeredCommit });
+  } else if (none) {
     const { from, to } = answered;
     message = noChanges(from && to ? { from, to } : SINCE_HEAD);
   }

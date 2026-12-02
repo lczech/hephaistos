@@ -60,7 +60,7 @@ class ApiVersion(NamedTuple):
     minor: int
 
 
-API_VERSION = ApiVersion(0, 42)
+API_VERSION = ApiVersion(0, 43)
 
 
 class Ref(TypedDict):
@@ -914,6 +914,7 @@ class ChangesJson(TypedDict):
 
     branch: BranchJson | None
     groups: list[ChangeGroupJson]
+    skipped: int  # changes left out of the groups, as their paths are not UTF-8
     commit: ShownCommitJson | None
 
 
@@ -1185,6 +1186,7 @@ def changes_json(found: changes.Changes, commit: ShownCommitJson | None = None) 
             }
             for group in found.groups
         ],
+        skipped=found.skipped,
     )
 
 
@@ -1217,6 +1219,7 @@ class FilesJson(TypedDict):
     top: str | None  # the working tree it lies in, if git was asked for and it lies in one
     entries: list[FileEntryJson]
     count: int
+    skipped: int  # entries left out, not counted, as their names are not UTF-8
 
 
 def files_json(found: files.Listing) -> FilesJson:
@@ -1243,6 +1246,7 @@ def files_json(found: files.Listing) -> FilesJson:
             for entry in found.entries
         ],
         count=found.count,
+        skipped=found.skipped,
     )
 
 
@@ -1258,6 +1262,7 @@ class PathsJson(TypedDict):
     paths: list[str]
     stopped: file_search.Stop | None
     limit: float | None
+    skipped: int  # paths left out, with what is below them, as their names are not UTF-8
 
 
 def paths_json(found: file_search.Paths, paths: Sequence[str] | None = None) -> PathsJson:
@@ -1267,6 +1272,7 @@ def paths_json(found: file_search.Paths, paths: Sequence[str] | None = None) -> 
         paths=list(found.paths if paths is None else paths),
         stopped=found.stopped,
         limit=found.limit,
+        skipped=found.skipped,
     )
 
 
@@ -1291,12 +1297,16 @@ class DiffsJson(TypedDict):
     diffs: list[DiffJson]
     new: dict[str, str | None] | None  # by path, the files' new versions, if asked for
     next: int | None  # `skip` for the next page, if there is one
+    skipped: int  # files left out of all pages, as their paths are not UTF-8
 
 
 def diffs_json(found: changes.Diffs) -> DiffsJson:
     """A page of diffs, as the API gives it."""
     return DiffsJson(
-        diffs=[diff_json(diff) for diff in found.diffs], new=found.new, next=found.next
+        diffs=[diff_json(diff) for diff in found.diffs],
+        new=found.new,
+        next=found.next,
+        skipped=found.skipped,
     )
 
 

@@ -7,7 +7,7 @@ import { useState } from "react";
 import type { Schemas } from "../../api/client";
 import type { Match } from "../../components/find/pattern";
 import { basename } from "../../paths";
-import { atLeast, numberText } from "../../text";
+import { atLeast, numberText, skippedText } from "../../text";
 import { below, type Entry, type FileEntry, type Search } from "./rows";
 
 export const MAX_SHOWN = 1_000; // matches shown at most; no one steps through more
@@ -195,6 +195,11 @@ export function searchNote(
       text: `stopped at ${numberText(listed.limit ?? 0)} paths`,
       title: `Listing stopped at ${numberText(listed.limit ?? 0)} paths (limit: files.max_paths); find in a subfolder`,
     });
+  }
+  if (listed?.skipped) {
+    const text = skippedText(listed.skipped, "path");
+    const below = listed.skipped === 1 ? "it" : "them";
+    notes.push({ text, title: `${text}, nor what is below ${below}` });
   }
   if (notes.length === 0) return undefined;
   return {
