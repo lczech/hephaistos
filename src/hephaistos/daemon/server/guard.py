@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from fastapi import Request, Response, WebSocket
+from fastapi.security.utils import get_authorization_scheme_param
 from starlette.requests import HTTPConnection
 
 from hephaistos.core.db.sessions import read_session
@@ -86,10 +87,8 @@ def _wrong_token(given: str | None, token: str) -> str | None:
 
 def _given_token(request: Request) -> str | None:
     """The token in a request's Authorization header."""
-    scheme, _, credentials = request.headers.get("authorization", "").partition(" ")
-    if scheme.lower() == "bearer" and credentials.strip():
-        return credentials.strip()
-    return None
+    scheme, credentials = get_authorization_scheme_param(request.headers.get("authorization"))
+    return credentials if scheme.lower() == "bearer" and credentials else None
 
 
 def _refused(reason: str, status: int) -> Response:
