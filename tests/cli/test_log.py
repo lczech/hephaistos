@@ -17,7 +17,6 @@ from support import executable
 
 runner = CliRunner()
 
-NOW = datetime.now(UTC).replace(microsecond=123000)
 TRACEBACK = "Traceback (most recent call last):\n  File \"x.py\", line 1\nKeyError: 'branch'"
 
 
@@ -28,11 +27,19 @@ def _write(paths: Paths, at: datetime, message: str, level: str = "INFO", **fiel
         file.write(logs.json_text(record | fields) + "\n")
 
 
-def test_show(paths: Paths) -> None:
-    _write(paths, NOW - timedelta(days=1), "yesterday", "WARNING")
-    _write(paths, NOW - timedelta(minutes=2), "unexpected KeyError", "ERROR", error=TRACEBACK)
-    _write(paths, NOW - timedelta(minutes=1), "recorded clone.registered", event="e1")
-    with logs.day_file(paths.state_dir, NOW.date()).open("a", encoding="utf-8") as file:
+@pytest.mark.parametrize(
+    "now",
+    [
+        datetime(2026, 10, 8, 12, 0, 0, 123000, tzinfo=UTC),
+        datetime(2026, 10, 8, 0, 0, 30, 123000, tzinfo=UTC),  # records on the day before too
+    ],
+)
+def test_show(paths: Paths, now: datetime) -> None:
+    """At times of its own, not of the clock: the same whatever the time of day it runs."""
+    _write(paths, now - timedelta(days=1), "yesterday", "WARNING")
+    _write(paths, now - timedelta(minutes=2), "unexpected KeyError", "ERROR", error=TRACEBACK)
+    _write(paths, now - timedelta(minutes=1), "recorded clone.registered", event="e1")
+    with logs.day_file(paths.state_dir, now.date()).open("a", encoding="utf-8") as file:
         file.write("cut sho\n")
 
     result = runner.invoke(app, ["log", "show"])
@@ -49,11 +56,11 @@ def test_show(paths: Paths) -> None:
     assert reverse[1].endswith("ERROR cli[7] unexpected KeyError")
     brief = runner.invoke(app, ["log", "show", "--brief", "-n", "2", "--level", "error"])
     assert brief.stdout.splitlines()[1:] == ["    ↳ KeyError: 'branch'"]
-    ninety_seconds_before = (NOW - timedelta(seconds=90)).isoformat()
+    ninety_seconds_before = (now - timedelta(seconds=90)).isoformat()
     since = runner.invoke(app, ["log", "show", "--since", ninety_seconds_before, "--json"])
     [entry] = [json.loads(line) for line in since.stdout.splitlines()]
     assert entry["record"]["event"] == "e1"
-    assert entry["position"].startswith(f"{NOW.date()}:")
+    assert entry["position"].startswith(f"{(now - timedelta(minutes=1)).date()}:")  # its own day
 
 
 @pytest.mark.usefixtures("paths")
@@ -88,11 +95,11 @@ def test_pages_with_less_without_a_pager(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 def test_prune(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Its own time, not NOW, which is taken as the tests start: `prune` and the log read the
-    # clock as they run, and their day must be that of the files.
+    # The clock, as `prune` reads it as it runs; files kept or deleted with a day of margin, so
+    # that a midnight between this and the command changes nothing.
     now = datetime.now(UTC)
     today = now.date()
-    for days in (40, 8, 7, 0):
+    for days in (40, 9, 6, 0):  # not 8 or 7, beside the limit
         _write(paths, now - timedelta(days=days), f"{days} days ago")
     (paths.state_dir / "notes.txt").write_text("not a log", encoding="utf-8")
 
@@ -104,7 +111,7 @@ def test_prune(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
     declined = runner.invoke(app, ["log", "prune", "--keep", "7d"], input="n\n")
     assert declined.exit_code == 1
     assert declined.output.splitlines()[1].endswith(
-        f"{today - timedelta(days=40)} to {today - timedelta(days=8)}: 2 files"
+        f"{today - timedelta(days=40)} to {today - timedelta(days=9)}: 2 files"
     )
     assert len(logs.day_files(paths.state_dir)) == 4
 
@@ -112,13 +119,13 @@ def test_prune(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.exit_code == 0, result.output
     assert result.output.startswith("Deleted 2 log files (")
     assert [day for day, _ in logs.day_files(paths.state_dir)] == [
-        today - timedelta(days=7),
+        today - timedelta(days=6),
         today,
     ]
     assert (paths.state_dir / "notes.txt").exists()
     assert runner.invoke(app, ["log", "prune", "--keep", "7d"]).output == "Nothing to prune\n"
 
-    retention = dataclasses.replace(config.DEFAULTS.log, retention_days=0)
+    retention = dataclasses.replace(config.DEFAULTS.log, retention_days=1)  # today's, if it moved
     config.activate(dataclasses.replace(config.DEFAULTS, log=retention))
     everything = runner.invoke(app, ["log", "prune", "--yes"])
     assert everything.output.startswith("Deleted 1 log file (")
