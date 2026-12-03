@@ -135,13 +135,14 @@ describe("the note of a Terminal View", () => {
     const programs = Array.from({ length: 30 }, (_, i) => `python3-worker-${i}`);
     listed = { ...listed, still_running: programs };
     await act(() => client.invalidateQueries({ queryKey: KEYS.terminals }));
-    const kill = await waitFor(() => {
+    // The note's text, which the stream's `gone` brings, may come after the Kill button.
+    const said = await waitFor(() => {
       sayClosing();
-      return screen.getByRole("button", { name: "Kill processes" });
+      return screen.getByText(/^'python3-worker-0', /);
     });
-    const note = kill.closest("[role=status]") as HTMLElement; // on the same line
+    const note = said.closest("[role=status]") as HTMLElement;
+    const kill = within(note).getByRole("button", { name: "Kill processes" }); // on the same line
     expect(note.getBoundingClientRect().height).toBe(before);
-    const said = within(note).getByText(/^'python3-worker-0', /);
     expect(said.scrollWidth).toBeGreaterThan(said.clientWidth); // cut short
     expect(said.title).toBe(said.textContent); // whole in its tooltip
     expect(kill.getBoundingClientRect().right).toBeLessThanOrEqual(
