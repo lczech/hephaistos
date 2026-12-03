@@ -790,6 +790,15 @@ def test_input_larger_than_a_pipe_does_not_keep_a_timed_out_git(
     assert _ended(_child(repo, reaped))
 
 
+def test_stderr_not_utf8_reaches_the_error_byte_for_byte(tmp_path: Path) -> None:
+    """Kept by surrogateescape, for the caller to show; written by an alias, as git does not say."""
+    repo = create(tmp_path / "repo")
+    fails = "alias.fails=!printf 'bad object raw-\\377' >&2; exit 1"
+    with pytest.raises(GitError) as failed:
+        git_facts.read(repo, "-c", fails, "fails")
+    assert "bad object raw-\udcff" in str(failed.value)
+
+
 def test_large_input_reaches_git_intact(tmp_path: Path) -> None:
     repo = create(tmp_path / "repo")
     text = "line\r\n\udcff" * (1 << 16)  # CRLF, and a byte that is not UTF-8

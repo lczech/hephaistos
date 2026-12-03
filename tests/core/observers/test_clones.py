@@ -400,15 +400,18 @@ def test_a_remote_named_not_utf8_fails_its_clone(paths: Paths, repo: Path, raw: 
 
 
 def test_an_error_of_git_naming_bytes_not_utf8_is_recorded(
-    paths: Paths, repo: Path, raw: str
+    paths: Paths, repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """As git may write them on stderr, kept by surrogateescape (`test_git`): backslashed."""
     observer.observe(paths)
-    (repo / ".git" / "refs" / "heads" / raw).write_text("bad\n", encoding="utf-8")
+
+    def fails(_location: git_facts.Location) -> git_facts.Snapshot:
+        raise git_facts.GitError("git status failed: bad object raw-\udcff")
+
+    monkeypatch.setattr(git_facts, "snapshot", fails)
     result = observer.observe(paths)
     assert _kinds(result) == ["clone.failed"]
-    error = _state(paths, repo).error
-    assert error is not None
-    assert "raw-\\xff" in error  # as git names it, escaped
+    assert _state(paths, repo).error == "git status failed: bad object raw-\\xff"
 
 
 def test_a_worktree_named_not_utf8_by_git_is_left_alone(
