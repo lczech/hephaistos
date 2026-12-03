@@ -1122,8 +1122,20 @@ def test_a_shell_ended_by_a_signal_stays(set_up: Paths, keeper: TmuxKeeper, proj
 
 # Closing: what ignores SIGHUP runs on, and the Terminal stays, closing, while any of it is left.
 
-#: A program that ignores SIGHUP, as closing sends, then sleeps `$1` seconds.
-STUBBORN = "import signal, sys, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep({})"
+#: A program that sleeps `$1` seconds; run by `ignoring_sighup`, it ignores what closing sends.
+STUBBORN = "import time; time.sleep({})"
+
+
+def ignoring_sighup(*command: str) -> list[str]:
+    """`command` with SIGHUP ignored from its start: a shell ignores it, then execs it, and an
+    ignored signal stays so through exec. Ignored only once the program runs, it could die of
+    SIGHUP after tmux already shows it running, which is all `observed_running` waits for."""
+    return ["sh", "-c", 'trap "" HUP; exec "$@"', "sh", *command]
+
+
+def stubborn_command(seconds: float) -> list[str]:
+    """A command that ignores SIGHUP and runs `seconds`, as `python3`."""
+    return ignoring_sighup("python3", "-c", STUBBORN.format(seconds))
 
 
 def kill_after(seconds: float) -> None:
@@ -1136,7 +1148,7 @@ def stubborn(
     paths: Paths, keeper: TmuxKeeper, proj: Path, reaped: Reaped, seconds: float = 600
 ) -> TerminalState:
     """A Terminal whose program ignores SIGHUP and runs `seconds`, once observed running."""
-    command = ["python3", "-c", STUBBORN.format(seconds)]
+    command = stubborn_command(seconds)
     actions.create(paths, proj, name="stub", command=command, keeper=keeper)
     found = observed_running(paths, keeper, "stub", "python3")
     assert found.pid is not None
@@ -1415,7 +1427,7 @@ def test_a_closing_one_names_programs_as_tmux_does(
     kill_after(0.0)
     script = proj / "a-very-long-training-script.py"
     executable(script, f"#!/usr/bin/python3\n{STUBBORN.format(600)}\n")
-    actions.create(set_up, proj, name="stub", command=[str(script)], keeper=keeper)
+    actions.create(set_up, proj, name="stub", command=ignoring_sighup(str(script)), keeper=keeper)
     found = observed_running(set_up, keeper, "stub", "python3")
     assert found.pid is not None
     reaped.append(found.pid)
@@ -1697,7 +1709,7 @@ def test_one_whose_remains_cannot_be_told_keeps_its_row_and_the_others_go_on(
     """E.g. as systemd does not answer about its scope: what is left of it is unknown, not none,
     so it stays closing as it was, and the others are observed, and looked at while they close."""
     kill_after(0)
-    command = ["python3", "-c", STUBBORN.format(600)]
+    command = stubborn_command(600)
     pids: dict[str, int] = {}
     for name in ("stub", "other"):
         actions.create(set_up, proj, name=name, command=command, keeper=keeper)
@@ -1747,7 +1759,7 @@ def test_a_scope_systemd_does_not_answer_about_keeps_its_terminal(
     """A process in its scope that removed `HEPHAISTOS_TERMINAL`: while systemd does not answer,
     what is left is unknown, not none, so the Terminal stays closing; then it is found."""
     keeper = systemd_keeper
-    command = ["env", "-u", "HEPHAISTOS_TERMINAL", "python3", "-c", STUBBORN.format(600)]
+    command = ["env", "-u", "HEPHAISTOS_TERMINAL", *stubborn_command(600)]
     actions.create(set_up, proj, name="stub", command=command, keeper=keeper)
     found = observed_running(set_up, keeper, "stub", "python3")
     assert found.scoped
