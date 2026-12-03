@@ -142,14 +142,12 @@ export default defineConfig({
             // elsewhere, as no one looks at them there.
             screenshotFailures: Boolean(process.env.CI),
             // Also in CI only, a Playwright trace of each failed test: its actions, with snapshots
-            // of the page, and its requests. As `<project>-<test>-0-0.trace.zip`, named by the
-            // browser and the test, not the file, in `.vitest/attachments/traces/`, beside the
-            // files that Playwright records each test into; the workflow keeps only the traces.
+            // of the page, and its requests. Vitest's default place, `__traces__/<file>/` beside the
+            // test file, named by the browser and the test. No `tracesDir`: Vitest also gives that
+            // to each browser as where it records each test into, so the browsers running at once
+            // would write the same files there, and fail to zip a trace another one is writing.
             // Recording every test makes the browser tests about a fifth slower.
-            trace: {
-              mode: process.env.CI ? "retain-on-failure" : "off",
-              tracesDir: fileURLToPath(new URL(".vitest/attachments/traces", import.meta.url)),
-            },
+            trace: { mode: process.env.CI ? "retain-on-failure" : "off" },
             viewport: { width: 1280, height: 800 },
             instances: [
               ...browsers.map((browser) => ({ browser, provide: { fuzz } })),
