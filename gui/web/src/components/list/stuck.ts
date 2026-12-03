@@ -106,8 +106,23 @@ export function bandRow(
   if (line <= margin + 0.5) return undefined;
   const at = rowAt(measures, line);
   if (at === undefined) return undefined;
-  const past = (measures[at]?.end ?? 0) - line < pixel / 2 && at + 1 < measures.length;
+  const past = unseen((measures[at]?.end ?? 0) - line, pixel) && at + 1 < measures.length;
   return past ? at + 1 : at;
+}
+
+/**
+ * Whether the row after the band row comes in under the band (`height` high): it starts `at` below
+ * where the band starts, within it by at least half a device pixel (`pixel`, in CSS px). A row
+ * closer to the end of the band shows no device pixel under it: it lies below the band, as rows of
+ * fractional heights do, whose sum differs from the height of the band by too little to show.
+ */
+export function comesIn(at: number, height: number, pixel: number): boolean {
+  return at > 0 && !unseen(height - at, pixel);
+}
+
+/** Whether `distance` (CSS px) is less than half a device pixel (`pixel`), which none shows. */
+function unseen(distance: number, pixel: number): boolean {
+  return distance < pixel / 2;
 }
 
 /** The index of the row at `y`, as measured: a binary search. */

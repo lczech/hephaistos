@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bandRow, type Holding, rowAt, shapeOf, stuckRows } from "./stuck";
+import { bandRow, comesIn, type Holding, rowAt, shapeOf, stuckRows } from "./stuck";
 
 // src (holding inner and two files), inner (holding four files), then two files at the top level.
 const TREE: Holding[] = [
@@ -142,5 +142,26 @@ describe("the row of a band", () => {
 
   it("is the last row, under the line by less than half a device pixel, with none after it", () => {
     expect(bandRow(rows, 139.9, 0, 1)).toBe(2);
+  });
+});
+
+describe("the row after the band row", () => {
+  const AT_125 = 1 / 1.25; // a device pixel at a scale of 1.25, in CSS px
+
+  it("comes in under the band while it starts within it", () => {
+    expect(comesIn(1, 27.2, AT_125)).toBe(true);
+    expect(comesIn(27.2 - 0.5, 27.2, AT_125)).toBe(true); // more than half a device pixel in
+  });
+
+  it("lies below the band at its end, give or take what row heights sum to", () => {
+    // As Firefox measured, at a scale of 1.25: the row 27.199986 below, the band 27.199997 high.
+    expect(comesIn(27.199986, 27.199997, AT_125)).toBe(false);
+    expect(comesIn(27.200008, 27.199997, AT_125)).toBe(false);
+    expect(comesIn(27.2 - 0.39, 27.2, AT_125)).toBe(false); // less than half a device pixel in
+  });
+
+  it("is not in the band at its start or above", () => {
+    expect(comesIn(0, 27.2, 1)).toBe(false);
+    expect(comesIn(-3, 27.2, 1)).toBe(false);
   });
 });

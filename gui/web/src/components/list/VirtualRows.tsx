@@ -12,7 +12,7 @@ import { flushSync } from "react-dom";
 import { currentDevicePixelRatio } from "../../useDevicePixelRatio";
 import { cssVars } from "../cssVars";
 import styles from "./list.module.css";
-import { bandRow, rowAt, type Shape, type Stuck, stuckRows } from "./stuck";
+import { bandRow, comesIn, rowAt, type Shape, type Stuck, stuckRows } from "./stuck";
 
 // Not compiled by React's compiler (`web/vite.config.ts`): it refuses TanStack Virtual's
 // `useVirtualizer`, whose virtualizer stays the same object as what it shows changes. Drawn anew
@@ -220,7 +220,9 @@ export function VirtualRows({
       return index === undefined ? undefined : { index };
     const at = below.start + offsetOf(index + 1) - headerLine();
     const height = bandHeight.current;
-    return at > 0 && at < height ? { index, next: { index: index + 1, at, height } } : { index };
+    return comesIn(at, height, 1 / currentDevicePixelRatio())
+      ? { index, next: { index: index + 1, at, height } }
+      : { index };
   };
   const bandAt = bandIndex();
   const bandShown = bandAt === undefined ? null : band?.(bandAt);
