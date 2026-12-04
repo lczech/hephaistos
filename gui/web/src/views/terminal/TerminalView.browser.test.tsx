@@ -66,7 +66,12 @@ async function renderTerminalRight(client = new QueryClient(QUERY_DEFAULTS)): Pr
     </QueryClientProvider>,
   );
   // Its note, above it, drawn; a Terminal View has no bar.
-  return (await screen.findByText("connecting…")).closest("section") as HTMLElement;
+  const view = (await screen.findByText("connecting…")).closest("section") as HTMLElement;
+  // Shown: dockview hides the overlay of a Panel until it places it, in an animation frame,
+  // which a busy browser may draw long after the elements of the View are made: WebKit on two
+  // cores, about a second after.
+  await waitFor(() => expect(view).toBeVisible(), { timeout: 10_000 });
+  return view;
 }
 
 describe("the right-click menu of a Terminal View", () => {
