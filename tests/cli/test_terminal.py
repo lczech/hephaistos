@@ -42,6 +42,7 @@ from support import (
     says_signals,
     shell_script,
     slow_user_manager,
+    stubborn_command,
 )
 
 pytestmark = pytest.mark.tmux
@@ -444,8 +445,7 @@ def test_attach_refuses_a_lost_one_with_a_program_left(
     keeper: TmuxKeeper, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reaped: Reaped
 ) -> None:
     """Its new shell would end at once with systemd, as its old scope runs on."""
-    stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
-    ok("create", "-n", "api", "-d", str(tmp_path), "--detached", "--", "python3", "-c", stubborn)
+    ok("create", "-n", "api", "-d", str(tmp_path), "--detached", "--", *stubborn_command())
 
     def running() -> int | None:
         found = keeper.session("api")
@@ -926,11 +926,11 @@ def test_close_names_what_is_still_running(
     # Activated here: CliRunner calls the app, not `main.run`, which would read the environment.
     shown_soon = dataclasses.replace(config.DEFAULTS.terminals, kill_after_seconds=0.5)
     config.activate(dataclasses.replace(config.DEFAULTS, terminals=shown_soon))
-    stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
-    ok("create", "-n", "api", "-d", str(tmp_path), "--", "python3", "-c", stubborn)
+    ok("create", "-n", "api", "-d", str(tmp_path), "--", *stubborn_command())
 
     def pid() -> int | None:
-        return json.loads("\n".join(ok("show", "api", "--json")))["tpgid"]
+        shown = json.loads("\n".join(ok("show", "api", "--json")))
+        return shown["tpgid"] if shown["program"] == "python3" else None
 
     found = eventually(pid)
     assert found is not None
@@ -957,11 +957,11 @@ def test_a_lost_one_says_what_is_still_running(
     """What ignored SIGHUP as its server ended: `close` leaves it closing, `kill` ends it."""
     shown_at_once = dataclasses.replace(config.DEFAULTS.terminals, kill_after_seconds=0)
     config.activate(dataclasses.replace(config.DEFAULTS, terminals=shown_at_once))
-    stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
-    ok("create", "-n", "api", "-d", str(tmp_path), "--", "python3", "-c", stubborn)
+    ok("create", "-n", "api", "-d", str(tmp_path), "--", *stubborn_command())
 
     def pid() -> int | None:
-        return json.loads("\n".join(ok("show", "api", "--json")))["tpgid"]
+        shown = json.loads("\n".join(ok("show", "api", "--json")))
+        return shown["tpgid"] if shown["program"] == "python3" else None
 
     found = eventually(pid)
     assert found is not None
@@ -984,11 +984,11 @@ def test_kill_kills_what_a_lost_one_left_and_keeps_it(
     keeper: TmuxKeeper, tmp_path: Path, reaped: Reaped
 ) -> None:
     """What ignored SIGHUP as its server ended: killed, the Terminal stays lost, to be restored."""
-    stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
-    ok("create", "-n", "api", "-d", str(tmp_path), "--", "python3", "-c", stubborn)
+    ok("create", "-n", "api", "-d", str(tmp_path), "--", *stubborn_command())
 
     def pid() -> int | None:
-        return json.loads("\n".join(ok("show", "api", "--json")))["tpgid"]
+        shown = json.loads("\n".join(ok("show", "api", "--json")))
+        return shown["tpgid"] if shown["program"] == "python3" else None
 
     found = eventually(pid)
     assert found is not None
@@ -1008,11 +1008,11 @@ def test_one_that_closed_by_itself_says_what_is_still_running(
     keeper: TmuxKeeper, tmp_path: Path, reaped: Reaped
 ) -> None:
     """E.g. its session killed by hand: ended, its programs at once; `kill` ends them."""
-    stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
-    ok("create", "-n", "api", "-d", str(tmp_path), "--", "python3", "-c", stubborn)
+    ok("create", "-n", "api", "-d", str(tmp_path), "--", *stubborn_command())
 
     def pid() -> int | None:
-        return json.loads("\n".join(ok("show", "api", "--json")))["tpgid"]
+        shown = json.loads("\n".join(ok("show", "api", "--json")))
+        return shown["tpgid"] if shown["program"] == "python3" else None
 
     found = eventually(pid)
     assert found is not None

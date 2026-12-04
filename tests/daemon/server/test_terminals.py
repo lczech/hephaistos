@@ -60,6 +60,7 @@ from support import (
     kill_nothing,
     running,
     silent_client,
+    stubborn_command,
 )
 
 pytestmark = [pytest.mark.tmux, pytest.mark.usefixtures("keeper", "machine")]
@@ -253,18 +254,18 @@ def test_a_terminal_whose_program_ignores_sighup_is_closing(
     paths: Paths, tmp_path: Path, reaped: Reaped
 ) -> None:
     """Until killed; the Daemon is told to look at it each second."""
-    stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
     woken: list[bool] = []
     app = create_app(
         paths, Counts(), "0.1.0", FakeWatcher().observe, None, closing=lambda: woken.append(True)
     )
     headers = {"Authorization": f"Bearer {token.token(paths)}"}
     with TestClient(app, base_url=ORIGIN, headers=headers) as client:
-        terminal = created(client, tmp_path, name="api", command=["python3", "-c", stubborn])
+        terminal = created(client, tmp_path, name="api", command=stubborn_command())
 
         def pid() -> int | None:
             observer.observe(paths)
-            return client.get(f"/api/terminals/{terminal['id']}").json()["tpgid"]
+            shown = client.get(f"/api/terminals/{terminal['id']}").json()
+            return shown["tpgid"] if shown["program"] == "python3" else None
 
         found = eventually(pid)
         assert found is not None
@@ -563,12 +564,12 @@ def test_a_stream_of_one_that_closed_by_itself_says_it_ended(
 ) -> None:
     """Its session killed by hand while a program of it ignores SIGHUP: ended, not closed, as
     its row stays while what is left of it runs, which the Terminals name."""
-    stubborn = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)"
-    terminal = created(client, tmp_path, command=["python3", "-c", stubborn])
+    terminal = created(client, tmp_path, command=stubborn_command())
 
     def pid() -> int | None:
         found = client.get("/api/terminals").json()
-        return next(t["tpgid"] for t in found if t["id"] == terminal["id"])
+        shown = next(t for t in found if t["id"] == terminal["id"])
+        return shown["tpgid"] if shown["program"] == "python3" else None
 
     found = eventually(pid)
     assert found is not None

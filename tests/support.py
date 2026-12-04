@@ -339,6 +339,24 @@ def silent_client(pid_file: Path, *, ignoring_sigterm: bool = False) -> list[str
     return ["env", f"PID={pid_file}", f"TRAP={trap}", "sh", "-c", SILENT, "sh"]
 
 
+#: A Python program that sleeps the seconds given to `format`; run by `ignoring_sighup`, it
+#: ignores what closing sends.
+STUBBORN = "import time; time.sleep({})"
+
+
+def ignoring_sighup(*command: str) -> list[str]:
+    """`command` with SIGHUP ignored from its start: a shell ignores it, then execs it, and an
+    ignored signal stays so through exec. A program that ignored it itself could die of SIGHUP
+    after tmux already shows it running. A test waits for the program by its name: the shell may
+    not have ignored SIGHUP yet."""
+    return ["sh", "-c", 'trap "" HUP; exec "$@"', "sh", *command]
+
+
+def stubborn_command(seconds: float = 600) -> list[str]:
+    """A command that ignores SIGHUP and runs `seconds`, as `python3`."""
+    return ignoring_sighup("python3", "-c", STUBBORN.format(seconds))
+
+
 def running(pid_file: Path) -> bool:
     """Whether the child named in `pid_file` runs; one not reaped stays, a zombie."""
     return Path(f"/proc/{pid_file.read_text(encoding='utf-8').strip()}").exists()

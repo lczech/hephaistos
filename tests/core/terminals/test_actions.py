@@ -28,12 +28,14 @@ from hephaistos.core.utils.paths import Paths
 from hephaistos.core.utils.scopes import UserManager
 from support import (
     RAW,
+    STUBBORN,
     Gate,
     Reaped,
     Spawn,
     eventually,
     everything,
     executable,
+    ignoring_sighup,
     keeper_like,
     kill_nothing,
     process_state,
@@ -41,6 +43,7 @@ from support import (
     signal_own,
     slow_user_manager,
     stored,
+    stubborn_command,
     tmux,
 )
 
@@ -1121,21 +1124,6 @@ def test_a_shell_ended_by_a_signal_stays(set_up: Paths, keeper: TmuxKeeper, proj
 
 
 # Closing: what ignores SIGHUP runs on, and the Terminal stays, closing, while any of it is left.
-
-#: A program that sleeps `$1` seconds; run by `ignoring_sighup`, it ignores what closing sends.
-STUBBORN = "import time; time.sleep({})"
-
-
-def ignoring_sighup(*command: str) -> list[str]:
-    """`command` with SIGHUP ignored from its start: a shell ignores it, then execs it, and an
-    ignored signal stays so through exec. Ignored only once the program runs, it could die of
-    SIGHUP after tmux already shows it running, which is all `observed_running` waits for."""
-    return ["sh", "-c", 'trap "" HUP; exec "$@"', "sh", *command]
-
-
-def stubborn_command(seconds: float) -> list[str]:
-    """A command that ignores SIGHUP and runs `seconds`, as `python3`."""
-    return ignoring_sighup("python3", "-c", STUBBORN.format(seconds))
 
 
 def kill_after(seconds: float) -> None:
