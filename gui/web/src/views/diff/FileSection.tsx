@@ -32,7 +32,7 @@ import {
 } from "../comparison/rows";
 import { ViewLink } from "../ViewLink";
 import styles from "./DiffView.module.css";
-import type { FileFind } from "./diffFind";
+import type { FileFind, FileText } from "./diffFind";
 
 /** How the diffs show, the same for all files: the bar's choices, the code's themes. */
 export interface DiffShow {
@@ -58,6 +58,29 @@ function heightOf({ rows, separators, ends }: DiffRows): CssVars {
 export function guessedHeight(change: Change | undefined, show: DiffShow): CssVars {
   const known = change ?? { status: "M", added: 0, deleted: 0 };
   return heightOf(guessedRows(known, show.look, show.large));
+}
+
+/** A diff's height as its patch has it, with its new version's lines where known (`diffRows`). */
+function patchHeight(patch: string, look: DiffLook, newText: string | null | undefined): CssVars {
+  return heightOf(
+    diffRows(patch, look, typeof newText === "string" ? lineCount(newText) : undefined),
+  );
+}
+
+/** Whether the file changed more lines than a diff is shown for without asking. */
+function isLarge(change: Change | null | undefined, show: DiffShow): boolean {
+  return show.large !== undefined && (change ? (changedLines(change) ?? 0) : 0) > show.large;
+}
+
+/**
+ * A diff's height until it is drawn: as its patch has it where finding already holds that, so
+ * that it keeps its height once it comes, and a match below stays in view; else guessed. Lines
+ * that wrap still make it higher; a large diff keeps the guess, as it waits to be shown.
+ */
+function waitingHeight(change: Change | undefined, show: DiffShow, found?: FileText): CssVars {
+  return found && !isLarge(change, show)
+    ? patchHeight(found.patch, show.look, found.newText)
+    : guessedHeight(change, show);
 }
 
 /** Whether the element has come near the scrolled area, once; then stays so. */
@@ -113,10 +136,7 @@ export function FileBody(props: BodyProps) {
   }, [revealed, kept, showLarge]);
   const change = diff.data ? diff.data.change : known;
   const patch = diff.data?.patch;
-  const waiting =
-    show.large !== undefined &&
-    (change ? (changedLines(change) ?? 0) : 0) > show.large &&
-    !shownLarge;
+  const waiting = isLarge(change, show) && !shownLarge;
   // Both versions, where both are and the patch shows; an added or deleted file is all patch.
   const twoSided = change && !change.binary && !["A", "?", "D"].includes(change.status);
   const due = Boolean(twoSided && patch && !waiting && !diff.isPlaceholderData);
@@ -167,10 +187,7 @@ export function FileBody(props: BodyProps) {
   const pair = ready ?? shown;
   if (pair === undefined) return asking;
   // Its height as the patch has it, held until the renderer has drawn it.
-  const newText = pair.versions?.new;
-  const held = heightOf(
-    diffRows(pair.patch, show.look, typeof newText === "string" ? lineCount(newText) : undefined),
-  );
+  const held = patchHeight(pair.patch, show.look, pair.versions?.new);
   const rendered = (fallback?: ReactNode, onDrawn?: () => void) => (
     <LazyDiff
       patch={pair.patch}
@@ -234,7 +251,7 @@ export function FileSection({
   // The change once its diff came, as git has it now; the list's until then.
   const diff = useDiff(asked ? body.query : undefined);
   const change = diff.data ? (diff.data.change ?? undefined) : body.known;
-  const waiting = guessedHeight(change, body.show);
+  const waiting = waitingHeight(change, body.show, body.find?.file);
   const toggle = useFolding(section, folded, onFoldedChange);
   // Brought near, so asked for and drawn, once a match found in it is the current one: its diff
   // then brings the match into view.

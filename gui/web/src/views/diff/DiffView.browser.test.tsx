@@ -48,6 +48,7 @@ interface File {
   old: string | null;
   new: string;
   changed?: number; // lines changed each way, as its list says; 1 unless given
+  held?: Promise<void>; // its versions answered once this settles, at once unless given
 }
 
 /** A file of 10 lines with two lines added after line 5 and lines 8 and 9 removed, its patch
@@ -120,8 +121,9 @@ function serveFiles(files: Record<string, File>): string[] {
       asked.push(pathOf(request));
       return json({ change: change(pathOf(request)), patch: files[pathOf(request)]?.patch });
     },
-    "GET /api/diff/files": (request) => {
+    "GET /api/diff/files": async (request) => {
       const file = files[pathOf(request)];
+      await file?.held;
       return json({ old: file?.old, new: file?.new });
     },
     "GET /api/diffs": () => {
@@ -401,6 +403,45 @@ describe("finding in all files' diffs", () => {
       },
       { timeout: 10_000 },
     );
+  });
+});
+
+describe("finding in all files' diffs, a file above coming late", () => {
+  it("keeps a match it brought into view, once a file above it is drawn", async () => {
+    const names = ["a", "b", "c", "d", "e", "f"].map((name) => `${name}.txt`);
+    const lines = Array.from({ length: 28 }, (_, at) => 20 + at * 10);
+    const files = Object.fromEntries(names.map((name) => [name, changed(name, 300, lines)]));
+    const { promise: held, resolve: answer } = Promise.withResolvers<void>();
+    // The versions of e, above f and near it, come only once f is drawn: until then, e waits.
+    files["e.txt"] = { ...changed("e.txt", 300, lines), held };
+    serveFiles(files);
+    renderDiff({ width: 1000, height: 600 }, undefined, { find: "LINE 20", case: "1", word: "1" });
+    await drawn("a.txt");
+    await waitFor(() => expect(count()).toHaveTextContent("1 of 6"));
+    await userEvent.click(screen.getByRole("textbox", { name: "Find in the diff" }));
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}"); // round, to the last
+    expect(count()).toHaveTextContent("6 of 6");
+    const scroller = scrollerOf(screen.getByRole("region", { name: "a.txt" }));
+    const file = screen.getByRole("region", { name: "f.txt" });
+    // The current match, drawn in f and within the scrolled area.
+    const inView = () => {
+      const [range] = [...(CSS.highlights.get("hephaistos-found-current") ?? [])] as Range[];
+      expect(range?.toString(), findState(scroller)).toBe("LINE 20");
+      const host = range?.startContainer.getRootNode();
+      expect(file.contains(host instanceof ShadowRoot ? host.host : null)).toBe(true);
+      const line = range?.getBoundingClientRect();
+      const view = scroller.getBoundingClientRect();
+      expect(line?.top, findState(scroller)).toBeGreaterThan(view.top);
+      expect(line?.bottom, findState(scroller)).toBeLessThan(view.bottom);
+    };
+    await waitFor(inView, { timeout: 10_000 });
+    expect(
+      screen.getByRole("region", { name: "e.txt" }).querySelector("diffs-container"),
+    ).toBeNull();
+    act(() => answer());
+    await drawn("e.txt");
+    await frames(2);
+    inView();
   });
 });
 

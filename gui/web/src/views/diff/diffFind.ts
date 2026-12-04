@@ -19,6 +19,7 @@ interface FileMark {
 
 interface Lines {
   files: readonly FileText[];
+  byPath: Map<string, FileText>;
   lines: { path: string; line: DiffLine }[];
   texts: string[];
 }
@@ -33,6 +34,7 @@ interface Marks {
  * large diff waiting to be. */
 export interface FileFind extends DiffFind {
   revealed: boolean;
+  file: FileText | undefined; // its patch and new version, found in, once there
 }
 
 /** What a diff's find found, and which match is current. */
@@ -56,7 +58,8 @@ function linesOf(files: readonly FileText[]): Lines {
   const all = files.flatMap((file) =>
     diffLines(file.patch, file.newText).map((line) => ({ path: file.path, line })),
   );
-  const lines = { files, lines: all, texts: all.map(({ line }) => line.text) };
+  const byPath = new Map(files.map((file) => [file.path, file]));
+  const lines = { files, byPath, lines: all, texts: all.map(({ line }) => line.text) };
   madeOf.set(lines.texts, lines);
   return lines;
 }
@@ -163,6 +166,7 @@ export function useDiffFind(
         marks: marks.byFile.get(path) ?? NONE,
         current: currentMark?.path === path ? currentMark.mark : undefined,
         revealed: currentMark?.path === path && currentMark === stepped,
+        file: lines?.byPath.get(path),
         seen: currentMark?.path === path && currentMark === seen,
         onSeen: () => setSeen(currentMark),
         onShown: (inFile) =>
