@@ -684,8 +684,11 @@ describe("the renderer draws a diff", () => {
   });
 
   it("holding its place until its drawn lines are laid out", async () => {
-    // The sizes ResizeObserver reports of the renderer's elements, held back until let through.
+    // The sizes ResizeObserver reports of the elements of the renderer, held back until let
+    // through, then passed on as they come: more than one observer watches the diff, and the first
+    // report of one may come after the others were let through.
     const held: (() => void)[] = [];
+    let holding = true;
     const Observer = globalThis.ResizeObserver;
     vi.stubGlobal(
       "ResizeObserver",
@@ -695,7 +698,9 @@ describe("the renderer draws a diff", () => {
             const diffs = entries.filter((entry) => entry.target.localName === "diffs-container");
             const others = entries.filter((entry) => !diffs.includes(entry));
             if (others.length > 0) callback(others, observer);
-            if (diffs.length > 0) held.push(() => callback(diffs, observer));
+            if (diffs.length === 0) return;
+            if (holding) held.push(() => callback(diffs, observer));
+            else callback(diffs, observer);
           });
         }
       },
@@ -707,6 +712,7 @@ describe("the renderer draws a diff", () => {
     await act(async () => {}); // all React was told so far, done
     expect(diff.parentElement).toHaveClass(styles.holding ?? "");
     act(() => {
+      holding = false;
       for (const report of held.splice(0)) report();
     });
     await waitFor(() => expect(diff.parentElement).not.toHaveClass(styles.holding ?? ""));
