@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type CSSProperties, useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Schemas } from "../../api/client";
 import { diffRows, lineCount } from "../../components/diff/height";
 import { holdHighlighters } from "../../components/diff/testing";
@@ -439,7 +439,9 @@ describe("finding in all files' diffs, a file above coming late", () => {
       screen.getByRole("region", { name: "e.txt" }).querySelector("diffs-container"),
     ).toBeNull();
     act(() => answer());
-    await drawn("e.txt");
+    const diff = await drawn("e.txt");
+    // Its place let go, as the browser laid out its lines.
+    await waitFor(() => expect(diff.parentElement).not.toHaveClass(styles.holding ?? ""));
     await frames(2);
     inView();
   });
@@ -657,6 +659,57 @@ describe("the renderer draws a diff", () => {
       expect(drawnLines).toHaveLength(untracked.length);
     });
     expect(waiting).toEqual(places());
+  });
+
+  it("letting go of its place once drawn, also a place higher than the diff", async () => {
+    const highlighters = holdHighlighters();
+    serveFiles({ "a.txt": changed("a.txt", 40, [20]) });
+    renderDiff({ width: 1000, height: 3000 });
+    // What holds the place of the diff, around the renderer's element, which draws nothing yet.
+    const place = await waitFor(() => {
+      const diff = document.querySelector("diffs-container");
+      if (!(diff?.parentElement instanceof HTMLElement))
+        throw new Error("not given to the renderer");
+      return diff.parentElement;
+    });
+    // Held higher than the diff is drawn: as if its estimate were off.
+    place.style.setProperty("--rows", "1000");
+    const high = place.getBoundingClientRect().height;
+    highlighters.start();
+    const diff = await drawn("a.txt");
+    await waitFor(() => {
+      expect(place.getBoundingClientRect().height).toBe(diff.getBoundingClientRect().height);
+    });
+    expect(diff.getBoundingClientRect().height).toBeLessThan(high / 2);
+  });
+
+  it("holding its place until its drawn lines are laid out", async () => {
+    // The sizes ResizeObserver reports of the renderer's elements, held back until let through.
+    const held: (() => void)[] = [];
+    const Observer = globalThis.ResizeObserver;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class extends Observer {
+        constructor(callback: ResizeObserverCallback) {
+          super((entries, observer) => {
+            const diffs = entries.filter((entry) => entry.target.localName === "diffs-container");
+            const others = entries.filter((entry) => !diffs.includes(entry));
+            if (others.length > 0) callback(others, observer);
+            if (diffs.length > 0) held.push(() => callback(diffs, observer));
+          });
+        }
+      },
+    );
+    serveFiles({ "a.txt": changed("a.txt", 40, [20]) });
+    renderDiff({ width: 1000, height: 3000 });
+    const diff = await drawn("a.txt");
+    await waitFor(() => expect(held).not.toHaveLength(0));
+    await act(async () => {}); // all React was told so far, done
+    expect(diff.parentElement).toHaveClass(styles.holding ?? "");
+    act(() => {
+      for (const report of held.splice(0)) report();
+    });
+    await waitFor(() => expect(diff.parentElement).not.toHaveClass(styles.holding ?? ""));
   });
 
   it("only as it comes near in the element that scrolls", async () => {

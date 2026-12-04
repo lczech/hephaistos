@@ -73,7 +73,7 @@ interface Props {
   scheme: ColorScheme; // which of them, as the page is
   versions: Versions | undefined; // once known: to show where the file ends, and more of it
   find?: DiffFind;
-  onDrawn?: () => void; // each time the renderer has drawn lines of it
+  onDrawn?: (node: HTMLElement) => void; // each time the renderer has drawn lines of it, there
 }
 
 // The height of a line of code: that of the renderer, and ours to hold places for diffs
@@ -395,7 +395,7 @@ export default function Diff({ patch, look, themes, scheme, versions, find, onDr
   const onPostRender = (node: HTMLElement, diff: unknown, phase: PostRenderPhase) => {
     found(node, diff);
     // Told also while its highlighters start, drawing nothing.
-    if (phase !== "unmount" && node.shadowRoot?.querySelector("[data-line]")) onDrawn?.();
+    if (phase !== "unmount" && node.shadowRoot?.querySelector("[data-line]")) onDrawn?.(node);
   };
   // The renderer takes its line height once: a new one starts it anew.
   return (

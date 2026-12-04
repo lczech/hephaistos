@@ -188,7 +188,7 @@ export function FileBody(props: BodyProps) {
   if (pair === undefined) return asking;
   // Its height as the patch has it, held until the renderer has drawn it.
   const held = patchHeight(pair.patch, show.look, pair.versions?.new);
-  const rendered = (fallback?: ReactNode, onDrawn?: () => void) => (
+  const rendered = (fallback?: ReactNode, onDrawn?: (node: HTMLElement) => void) => (
     <LazyDiff
       patch={pair.patch}
       look={show.look}
@@ -208,20 +208,31 @@ export function FileBody(props: BodyProps) {
 }
 
 /**
- * Keeps the estimated height, at least, until the renderer has drawn what it holds: it is given
- * the diff at once, but draws it only once its highlighters have started, empty until then.
+ * Keeps the estimated height, at least, until the renderer has drawn what it holds and the browser
+ * has laid that out: it is given the diff at once, but draws it only once its highlighters have
+ * started, empty until then.
  */
 function Holding({
   estimate,
   children,
 }: {
   estimate: CssVars;
-  children: (drawn: () => void) => ReactNode;
+  children: (drawn: (node: HTMLElement) => void) => ReactNode;
 }) {
   const [held, setHeld] = useState(true);
+  const [drawn, setDrawn] = useState<HTMLElement>(); // the renderer's element, once it drew lines
+  // Lets go on the first size reported of the drawn diff, whatever it is, so that a diff lower than
+  // the estimate does not keep its place. Not before: let go before the drawn diff was laid out,
+  // the held height made WebKit move the scroll position at times, by a mechanism not confirmed.
+  useEffect(() => {
+    if (!held || drawn === undefined) return;
+    const laidOut = new ResizeObserver(() => setHeld(false));
+    laidOut.observe(drawn);
+    return () => laidOut.disconnect();
+  }, [held, drawn]);
   return (
     <div className={held ? styles.holding : undefined} style={cssVars(held ? estimate : {})}>
-      {children(() => setHeld(false))}
+      {children(setDrawn)}
     </div>
   );
 }

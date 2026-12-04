@@ -202,7 +202,7 @@ Each file is as high as its lines are likely to be until it comes near the scrol
 While finding, which asks for all files' patches at once, each file is as high as its patch makes it instead, so that a file above a match stepped to keeps its height once drawn, and the match stays in view.
 That holds without line wrap, as long lines wrapped make a file higher, and not for a file with more lines changed than `gui.diff.large_lines`, which keeps the guess.
 Asked for again, e.g. on focus or a live invalidation, a new patch shows once its versions came too; unchanged ones leave it as it is.
-It is held as high as its patch's rows and separators make it until the renderer has drawn its lines, so that it changes height once, if at all (`components/diff/height.ts`); the renderer draws none until its highlighters have started, a moment after the View opens.
+It is held as high as its patch's rows and separators make it until the renderer has drawn its lines and the browser has laid them out, so that it changes height once, if at all (`components/diff/height.ts`); the renderer draws none until its highlighters have started, a moment after the View opens.
 Once asked for, it is kept however far it is scrolled.
 Files show under their directories' headers, nested in their parents' as Changes nests them; the headers stay in view above the file's header and line up with it.
 A click on a file's or directory's header folds it, and another unfolds it, a directory's files as they were.
